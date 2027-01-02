@@ -242,9 +242,9 @@ export default class World3D implements World {
     this.scene.fog = this.sky.fog;
     const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`; // whose trail, worn ground, mess and shelters these are on this device
     if (run) tidyUp(run);
-    this.camp = new Camp(g, this.land, this.plants, this.tex, run); this.camp.yaw = () => this.yaw; this.camp.own = () => this.own; this.camp.spat = (k, far) => { if (!this.room) pop(k, fireFall(far)); }; this.drifts = new Drifts(g, this.land, this.camp, run); const finer = (x: number, y: number) => this.land.finer(x, y) || this.drifts.finer(x, y), cut = (x: number, y: number) => (this.land.relief.cuts.has(Math.floor(x * 2), Math.floor(y * 2)) ? CUTS : finer(x, y) ? 4 : 0);
+    this.camp = new Camp(g, this.land, this.plants, this.tex, run); this.camp.yaw = () => this.yaw; this.camp.own = () => this.own; this.camp.spat = (k, far) => { if (!this.room) pop(k, fireFall(far)); }; this.drifts = new Drifts(g, this.land, this.camp, run); const finer = (x: number, y: number) => this.land.finer(x, y) || this.drifts.finer(x, y), cut = (x: number, y: number) => (this.land.relief.cuts.has(Math.floor(x * 2), Math.floor(y * 2)) ? CUTS : finer(x, y) ? 4 : 0), banks = (x: number, y: number) => { const n = cut(x, y); return this.pressed?.banked(x, y) ? Math.max(6, n * 2) : n; };
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y), undefined, (x, y) => cut(x, y) > 0);
-    this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog, cut);
+    this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog, banks);
     this.puffs = new Puffs(200, this.tex.puff, this.sky.fog); this.wild = new Puffs(POOL, this.tex.puff, this.sky.fog); this.airs = new BeastAir(this.wild); this.sparks = new Puffs(300, null, this.sky.fog); this.smoke = new Smoke(this.tex.smoke, this.sky.fog); this.pilot = new Flame(0, this.tex.flame); this.pilot.mesh.visible = false;
     this.clumps = new Clumps((x, z) => this.floor(x / S, z / S), (x, y, z, big) => { this.powder(x, y, z, big); if (big > 0.4 && !this.room) clumpDown({ x: x / S, y: z / S }, big); });
     this.drips = new Drips((x, z) => this.floor(x / S, z / S), (x, y, z) => this.dripped(x, y, z));
@@ -1718,7 +1718,7 @@ export default class World3D implements World {
     this.hunt.update(dt, dark, this.now, U.snow.value, `${g.day}|${this.drifts.rev}|${g.lakeFrozen()}`, this.puffs, this.stalk || this.ui.paused() ? null : this.task?.id ?? null, { col: steamTone(dark, U.snow.value * 0.4), thin: steamThin(pace.level, this.fast()) });
     if (this.far.lay()) { this.marksKey = ''; this.setMarks(); }
     this.far.update(dt, C, { x: this.own.x, y: this.own.y - this.sunk, z: this.own.z, yaw: this.yaw, hip: 0.98, walking: this.walking, away: !!this.stalk || !!this.room }, !!this.stalk || !!g.s.quarry); this.tracks.update(dt); this.rubs.update(); this.mess.update();
-    this.contact.stand(`${this.plants.picked}|${this.camp.built}|${this.drifts.rev}|${g.lakeFrozen()}`, () => this.still()); const on = [...this.moving()]; this.contact.move(on); this.brush.update(dt, this.me, this.stalk ? [this.stalk.ground()] : on);
+    this.contact.stand(`${this.plants.picked}|${this.camp.built}|${this.drifts.rev}|${this.camp.wells.rev}|${g.lakeFrozen()}`, () => this.still()); const on = [...this.moving()]; this.contact.move(on); this.brush.update(dt, this.me, this.stalk ? [this.stalk.ground()] : on);
     this.trodden(); this.beastAir(dt, C, wind); this.puffs.update(dt, wind * 3.4 + 0.15); this.sparks.update(dt, wind * 2.5); this.smoke.update(dt, wind * 3.4 + 0.15, this.camp.plumes, C.position, this.sky.smoke);
     this.drips.u.light.value = mix(1, 0.22, dark); this.drips.update(dt, s.exit || this.ui.paused() ? null : dripGap(g.air, snowCover(g.season)), this.wet);
     const day = g.day, hour = g.hour, shed = U.shed.value, going = shedNow(s.seed, day, hour + 1, g.sky) - shedNow(s.seed, day, hour, g.sky); // a day and a half to slide off: this is what an hour takes

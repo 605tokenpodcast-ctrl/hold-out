@@ -131,12 +131,12 @@ describe('what leaves marks in it', () => {
   const tex = { prints: { lie: null, hide: null } } as unknown as Textures;
   it('prints: as deep as they are, or as there is room; flat where no one pushes it down', () => {
     const m = new Marks(tex, () => 0, 8), press = (m.inks.geometry as THREE.BufferGeometry).attributes.press; m.add('boot', 10, 10, 0, 0.3, 1, true, false, 0.12); expect(press.getX(0)).toBe(0);
-    m.snow = { on: true, begin: vi.fn(), take: () => 0.05 }; m.clear(); expect(m.snow.begin).toHaveBeenCalled(); m.add('boot', 10, 10, 0, 0.3, 1, true, false, 0.12, 0.4); m.add('boot', 10, 10, 0, 0.3, 1, true, false, 0.02); m.add('boot', 10, 10, 0, 0.3, 1, true);
+    const snow = m.snow = { on: true, begin: vi.fn(), take: () => 0.05, rise: () => {} }; m.clear(); expect(snow.begin).toHaveBeenCalled(); m.add('boot', 10, 10, 0, 0.3, 1, true, false, 0.12, 0.4); m.add('boot', 10, 10, 0, 0.3, 1, true, false, 0.02); m.add('boot', 10, 10, 0, 0.3, 1, true);
     expect(press.getX(0)).toBeCloseTo(0.05, 6); expect(press.getY(0)).toBeCloseTo(0.4, 6); expect(press.getX(1)).toBeCloseTo(0.02, 6); expect(press.getX(2)).toBe(0); m.done(); expect(m.inks.count).toBe(3); m.dispose();
   });
   it('furrows too', () => {
     const G = new Grooves(() => 0), bed = [0, 0.4, 0.8].map((x) => ({ x, z: 3, deep: 0.3 })), cut = (G.inks.geometry as THREE.BufferGeometry).attributes.cut, lay = () => G.lay([{ at: bed, half: 0.2, rim: 0.05, rough: 0.3, worn: 0 } as never]);
-    lay(); expect(cut.getW(0)).toBe(0); G.snow = { on: true, begin: vi.fn(), take: () => 0.1 }; lay(); expect(cut.getW(0)).toBe(1); expect((G.inks.geometry as THREE.BufferGeometry).attributes.place.getZ(0)).toBeCloseTo(0.1, 6); G.dispose();
+    lay(); expect(cut.getW(0)).toBe(0); G.snow = { on: true, begin: vi.fn(), take: () => 0.1, rise: () => {} }; lay(); expect(cut.getW(0)).toBe(1); expect((G.inks.geometry as THREE.BufferGeometry).attributes.place.getZ(0)).toBeCloseTo(0.1, 6); G.dispose();
   });
 });
 

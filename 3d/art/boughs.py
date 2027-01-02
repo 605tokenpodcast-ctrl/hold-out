@@ -55,11 +55,11 @@ def limbs(seed, L, spread):
         l *= r.uniform(0.70, 1.06); q = line(stem[i], s * a, l, 1, -s * r.uniform(0.1, 0.6)); e = r.choice([-1, 1]); u = 0.03 + 0.03 * r.random()
         while u < l - 0.045:
             e = -e; j = min(len(q) - 2, int(u / l * len(q))); d = q[j + 1] - q[j]; b = np.arctan2(d[0], d[1]) + e * np.radians(r.uniform(36, 54))
-            line(q[j], b, np.clip((0.05 + 0.26 * (l - u)) * r.uniform(0.7, 1.25), 0.05, 0.15), 2, -e * r.uniform(0.1, 0.5)); u += r.uniform(0.7, 1.3) * 0.027
-        y += r.uniform(0.65, 1.35) * 0.046
+            line(q[j], b, np.clip((0.07 + 0.30 * (l - u)) * r.uniform(0.75, 1.2), 0.06, 0.17), 2, -e * r.uniform(0.05, 0.35)); u += r.uniform(0.8, 1.2) * 0.050
+        y += r.uniform(0.75, 1.25) * 0.085
     return out
 
-FINE = 0.47                                                                              # so many dots of the picture, before it's halved, to one of the photograph: needles 2 cm long on a bough of 1.8 m
+FINE = 0.60                                                                              # so many dots of the picture, before it's halved, to one of the photograph: needles 2 cm long on a bough of 1.8 m
 def bough(col, face, cov, at, seed, L, spread):
     r = np.random.default_rng(seed + 50); lines = limbs(seed, L, spread); W = CELL
     def lay(p, a, size, foot, tip, deep):
@@ -78,7 +78,7 @@ def bough(col, face, cov, at, seed, L, spread):
         """Shoots end to end along a branch, the outermost first, since each year's needles lie over the foot of the next."""
         run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]); l = run[-1]; at_ = lambda s: A([np.interp(s, run, q[:, 0]), np.interp(s, run, q[:, 1])]); end = l; last = True
         while end > first * l + 0.012:
-            size = min(end - first * l * 0.5, r.uniform(0.085, 0.13)); a, b = at_(max(0, end - size)), at_(end); own = tone * r.uniform(0.86, 1.14)
+            size = min(end - first * l * 0.5, r.uniform(0.11, 0.17)); a, b = at_(max(0, end - size)), at_(end); own = tone * r.uniform(0.86, 1.14)
             lay(a, np.arctan2(*(b - a)), size * W, own * (0.5 if last else 0.72), own * (tip if last else 0.95), deep); end -= size * 0.8; last = False
     def wood(q, w0, w1, tone):
         pts = [(at[0] + x * W, at[1] - y * W) for x, y in q]
@@ -96,8 +96,8 @@ def bough(col, face, cov, at, seed, L, spread):
         for m in more[::2]: lay(m[0] + r.normal(0, 0.012, 2), np.arctan2(*(m[-1] - m[0])) + r.normal(0, 0.5), 0.12 * W, 0.13, 0.24, 0.0)
     for i in r.permutation(len(kin)):
         q, more = kin[i]; own = r.uniform(0.84, 1.16); wood(q, 0.007, 0.0025, 0.6)
-        for m in more: dress(m, own * r.uniform(0.82, 1.18), 0.55)
-        dress(q, own, 0.5, first=0.06)
+        for m in more: dress(m, own * r.uniform(0.78, 1.22), 0.8)
+        dress(q, own, 0.8, first=0.06)
     wood(lines[0][0], 0.013, 0.004, 0.8); dress(lines[0][0], 1.0, 0.5, first=0.10)
     return lines
 

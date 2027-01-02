@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { CUT, S, U } from './kit';
+import { DOWN, asks } from './snowmap';
 
 /** A patch of shade: its middle (metres), half its length and width, the way its length points (radians, as an object's own turn), how dark (0..1), and how high its owner is off the ground. */
 export interface Patch { x: number; z: number; long: number; wide: number; turn: number; dark: number; up?: number }
@@ -43,7 +44,7 @@ class Sheet {
     };
     for (let z = Math.floor((p.z - rz) / CELL) * CELL; z < p.z + rz; z += CELL) for (let x = Math.floor((p.x - rx) / CELL) * CELL; x < p.x + rx; x += CELL) {
       const cuts = finer(x, z), FINE = CELL / cuts; if (!cuts) { cell(x, z, CELL); continue; }
-      for (let v = z; v < z + CELL; v += FINE) for (let u = x; u < x + CELL; u += FINE) if (u < p.x + rx && u + FINE > p.x - rx && v < p.z + rz && v + FINE > p.z - rz) cell(u, v, FINE);
+      for (let j = 0; j < cuts; j++) for (let i = 0; i < cuts; i++) { const u = x + i * FINE, v = z + j * FINE; if (u < p.x + rx && u + FINE > p.x - rx && v < p.z + rz && v + FINE > p.z - rz) cell(u, v, FINE); }
     }
   }
   done() {
@@ -64,13 +65,14 @@ export class Contact {
     this.ground = (x, z) => floor(x / S, z / S); this.finer = (x, z) => finer(x / S, z / S);
     this.mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, side: THREE.DoubleSide,
-      blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, uniforms: { fogR: { value: new THREE.Vector2(10, 200) }, uEye: U.eye, uMe: U.me, uCut: U.cut },
-      vertexShader: 'attribute vec3 at; varying vec3 q; varying vec3 w; varying float z; void main() { q = at; w = position; vec4 v = viewMatrix * vec4(position, 1.0); z = -v.z; gl_Position = projectionMatrix * v; }',
+      blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, uniforms: { fogR: { value: new THREE.Vector2(10, 200) }, uEye: U.eye, uMe: U.me, uCut: U.cut, ...asks },
+      // (Where snow's banked up by a wall it lies on that: `finer` has it cut small enough there. What's finer still, the lip round a post, would stand out through it, so there it counts as a little nearer to the eye.)
+      vertexShader: DOWN + 'attribute vec3 at; varying vec3 q; varying vec3 w; varying float z; void main() { q = at; w = position; float h = pressed(w.xz, 0.1); w.y += max(h, 0.0); vec2 stir = textureLod(uDown, vec3((w.xz - uWinFar.xy) / uWinFar.z, 1.0), 4.0).rg; vec4 v = viewMatrix * vec4(w, 1.0); z = -v.z; gl_Position = projectionMatrix * v; vec4 c = projectionMatrix * vec4(v.xyz * (1.0 - min(0.5, 0.07 * uHere.z * smoothstep(0.0, 0.003, stir.x + stir.y) / length(v.xyz))), 1.0); gl_Position.z = c.z / c.w * gl_Position.w; }',
       // What the camera looks through fades out (#138), and its shade goes with it.
       // Darkest under the thing and gone well before the edge; blue-brown rather than black, as shade is.
       fragmentShader: 'varying vec3 q; varying vec3 w; varying float z; uniform vec2 fogR; uniform vec3 uEye, uMe; uniform float uCut; void main() { vec3 p = w + vec3(0.0, 0.5, 0.0), r = uMe - uEye; float t = clamp(dot(p - uEye, r) / dot(r, r), 0.0, 1.0), way = mix(smoothstep(' + CUT.wide.path[0].toFixed(2) + ', ' + CUT.wide.path[1].toFixed(2) + ', distance(p, uEye + r * t)), 1.0, smoothstep(0.86, 0.985, t)); way = mix(1.0, min(way, smoothstep(' + CUT.wide.eye[0].toFixed(2) + ', ' + CUT.wide.eye[1].toFixed(2) + ', distance(p, uEye))), step(0.5, uCut)); float d = 1.0 - min(1.0, length(q.xy)), k = way * q.z * d * d * (3.0 - 2.0 * d) * (1.0 - smoothstep(fogR.x, fogR.y, z)) * smoothstep(46.0, 30.0, z); gl_FragColor = vec4(1.0 - k * vec3(1.0, 0.97, 0.9), 1.0); }',
     });
-    this.still = new Sheet(this.mat, 6000); this.moving = new Sheet(this.mat, 900);
+    this.still = new Sheet(this.mat, 9000); this.moving = new Sheet(this.mat, 900);
     this.group.add(this.still.mesh, this.moving.mesh);
   }
   /** What stands still: asked for again only when `key` changes. */

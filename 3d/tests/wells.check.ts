@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Wells } from '../src/wells';
 
-const snow = (room: number, on = true) => { const s = { on, began: 0, at: [] as number[][], begin() { s.began++; s.at = []; }, take(x: number, z: number, r: number) { s.at.push([x, z, r]); return room; } }; return s; };
+const snow = (room: number, on = true) => { const s = { on, began: 0, at: [] as number[][], begin() { s.began++; s.at = []; }, take(x: number, z: number, r: number) { s.at.push([x, z, r]); return room; }, rise(x: number, z: number, r: number) { s.at.push([x, z, r]); } }; return s; };
 describe('what stands in the snow', () => {
   it('has a moat round each foot, no deeper than there is room for, and is laid again only when something has changed', () => {
     const W = new Wells(), s = snow(9), feet = [{ x: 4, z: 5, r: 0.08 }, { x: 6, z: 5, r: 0.02 }]; W.snow = s; const deep = (i: number) => (W.inks.geometry.attributes.foot.array as Float32Array)[i * 4 + 3];

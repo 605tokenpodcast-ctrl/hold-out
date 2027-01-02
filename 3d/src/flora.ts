@@ -388,9 +388,9 @@ const UNDER = { key: 'under', sway: HERBS, through: 0.8, fade: [20, 29] as [numb
 /** What lies on the ground, or close to it. */
 const LYING = { key: 'lying', through: 0, fade: [20, 29] as [number, number], snow: 1, more: { color: `${DUSTED(1)} diffuseColor.rgb *= 1.0 - 0.4 * uRained;` } }; // (rain darkens them as it does the ground they lie on)
 /** Dead grass and bracken raked up over a debris hut (./camp.ts): the same picture, lying still; or its loose leaves, on theirs. */
-export const rakedMat = (map: Picture = 'flora') => leaf({ key: 'raked', map, through: 0.35, cut: true, snow: 0, more: { color: `if (uSnow > 0.25 || uRime > 0.0) { // (snow holds on what lies nearly level, in crumbs; frost whitens the edges and the heads of it, and never a whole armful alike)
+export const rakedMat = (map: Picture = 'flora') => leaf({ key: 'raked', map, through: 0.35, cut: true, snow: 0, more: { color: `if (uSnow > 0.25 || uRime > 0.0) { // (a little snow holds on what lies nearly level, in crumbs: the rest of it is lumps with a shape of their own, camp.ts; frost whitens the edges and the heads of it, and never a whole armful alike)
   float clump = vnoise(vWP.xz * 5.0 + vWP.y * 6.0), crumb = 0.5 * vnoise(vec2(vWP.x * 31.0 + vWP.y * 17.0, vWP.z * 29.0 - vWP.y * 23.0)) + 0.5 * vnoise(vec2(vWP.z * 47.0 + vWP.x * 38.0, vWP.y * 61.0 - vWP.x * 19.0)), l = dot(diffuseColor.rgb, vec3(1.3));
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.96, 1.02), max(0.92 * smoothstep(0.3, 0.8, uSnow) * (1.0 - 0.75 * uShed) * smoothstep(0.68, 0.8, 0.6 * normalize(vWN).y + 0.32 * clump + 0.26 * crumb + 0.12 * min(l, 1.0)), uRime * 0.55 * smoothstep(0.35, 0.95, 0.5 * crumb + 0.3 * clump + 0.5 * min(l, 1.0))));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.96, 1.02), max(0.5 * smoothstep(0.3, 0.8, uSnow) * (1.0 - 0.75 * uShed) * smoothstep(0.74, 1.0, 0.6 * normalize(vWN).y + 0.32 * clump + 0.26 * crumb + 0.12 * min(l, 1.0)), uRime * 0.55 * smoothstep(0.35, 0.95, 0.5 * crumb + 0.3 * clump + 0.5 * min(l, 1.0))));
 }` } });
 /** `moss`: the photograph of it (photos.ts). */
 export function floraMats(moss: THREE.Texture | null = null): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'frond' | 'low' | 'turf' | 'drift' | 'brush' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {

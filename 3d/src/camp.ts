@@ -59,7 +59,7 @@ import { NARROW, firebed, fireMats, strewn, type FireMats } from './firebed';
 import { bent, carvedMan } from './things';
 import cairns from './art/cairns.json';
 import { blockSpot, gentle, onSlope, stacked } from './firewood';
-import { DRY, needleMat } from './needles';
+import { DRY, FADED, needleMat } from './needles';
 import { GRASS, rakedMat } from './flora';
 import type { Plants } from './plants';
 import type { Textures } from './paint';
@@ -189,8 +189,8 @@ export class CampMats {
     this.bough = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.bough, alphaTest: 0.42, side: THREE.DoubleSide }), { key: 'c-bough', snow: true, cut: true });
     // Boughs laid close on a roof, row over row: one skin with a picture that tiles, and a ragged strip of tips for its edges (../art/blender/thatch.py). Snow sits on what's uppermost first; none on the side seen from within.
     const lodge = `if (gl_FrontFacing && uSnow > 0.2) { float up = normalize(vWN).y, l = dot(diffuseColor.rgb, vec3(3.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97) * (0.72 + 0.4 * min(l * 1.6, 1.0)), 0.96 * smoothstep(0.0, 0.42, uSnow * (1.0 - 0.35 * uShed) * (0.42 + up * 0.5) - 0.7 + min(l * 1.3, 1.0) * 0.55 + (vnoise(vWP.xz * 2.6 + vWP.y * 2.0) - 0.5) * 0.45 + (vnoise(vWP.xz * 11.0 + vWP.y * 9.0) - 0.5) * 0.3)); }`;
-    this.thatch = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.thatch, normalMap: tex.thatchN, side: THREE.DoubleSide }), { key: 'c-thatch', cut: true, color: lodge, shine: { wet: 0.5 } });
-    this.eaves = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.eaves, alphaTest: 0.45, side: THREE.DoubleSide }), { key: 'c-eaves', cut: true, color: lodge });
+    this.thatch = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.thatch, normalMap: tex.thatchN, side: THREE.DoubleSide }), { key: 'c-thatch', cut: true, color: FADED + lodge, shine: { wet: 0.5 } });
+    this.eaves = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.eaves, alphaTest: 0.45, side: THREE.DoubleSide }), { key: 'c-eaves', cut: true, color: FADED + lodge });
     // Moss and turf laid over a cabin's roof poles, as on the old cabins at Lake Clark: the ground's own pictures of both, from three sides; its cut edges are earth (painted dark).
     this.sod = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key: 'c-sod', cut: true, shine: { wet: 0.5 }, uniforms: { uMoss: { value: tex.moss }, uTurf: { value: tex.turf } }, pars: 'uniform sampler2D uMoss, uTurf;', color: `{
       vec3 an = abs(normalize(vWN)); an *= an; an /= an.x + an.y + an.z;
@@ -219,7 +219,7 @@ export class CampMats {
     this.cut = lam({}, 'c-cut', false, 'diffuseColor.rgb *= (0.84 + 0.2 * vnoise(vec2(vWP.x + vWP.z * 0.7, vWP.y * 0.12 + vWP.z * 0.1) * 420.0)) * (0.86 + 0.22 * vnoise(vWP.xz * 45.0 + vWP.y * 60.0));');
     this.ember = new THREE.MeshBasicMaterial({ color: 0xff5a1c, toneMapped: false });
     this.window = new THREE.MeshBasicMaterial({ color: 0x0c0e12 });
-    this.rock = rockMat(tex, 'c-rock', false);
+    this.rock = rockMat(tex, 'c-rock', false, undefined, false, { foot: '0.0' });
     this.scorch = patch(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), { key: 'c-scorch', shine: { wet: 0.5 }, uniforms: FIRE_COLD.uniforms, pars: FIRE_COLD.pars, color: SCORCHED });
     /** Scanned things, outside and in a shelter; null when they didn't come. */
     this.scan = scanMat(tex, 'camp'); this.indoors = scanMat(tex, 'in');
@@ -1316,10 +1316,10 @@ export function boughWall(b: Build, M: CampMats, foot: [V, V], top: [V, V], out:
 const BED = [1.5, 1.9, 0.16] as const;
 /** Spruce boughs laid for a bed, `w` by `l`, humped in the middle, `high` at the most; `lie` is how high the ground is there. With something lying flat on them they're pressed down to less than `under`; and nothing of it comes above `lid` (a roof that slopes down over it). */
 export function boughBed(b: Build, M: CampMats, w: number, l: number, seed: number, high = 0.12, at: V = [0, 0, 0], lie: (x: number, z: number) => number = () => 0, under = 0, lid: (x: number, z: number) => number = () => Infinity) {
-  const nu = 10, nv = 18, g = new THREE.PlaneGeometry(w, l, nu, nv).rotateX(-Math.PI / 2), p = g.attributes.position, uv = g.attributes.uv, col = new Float32Array(p.count * 3);
+  const nu = 12, nv = 18, g = new THREE.PlaneGeometry(w, l, nu, nv).rotateX(-Math.PI / 2), p = g.attributes.position, uv = g.attributes.uv, col = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i), u = Math.abs(x / w * 2), v = Math.abs(z / l * 2), e = Math.max(0, (1 - u ** 4) * (1 - v ** 8)), rag = 0.05 * sway(x * 7, z * 6, seed), X = at[0] + x + rag * u ** 3 * Math.sign(x), Z = at[2] + z + rag * v ** 6 * Math.sign(z), k = 0.75 + 0.6 * e + 0.16 * sway(x * 5, z * 4, seed + 2);
-    p.setXYZ(i, X, Math.min(lid(X, Z), at[1] + lie(X, Z) + 0.012 + (under ? Math.min(high, under - 0.015) : high) * Math.sqrt(e) * (0.8 + 0.2 * sway(x * 6, z * 5, seed + 4))), Z); uv.setXY(i, (x + seed * 0.37) / TILE * 1.25, -z / TILE * 1.25); col.set([k * 1.05, k * 0.95, k * 0.72], i * 3);
+    const x = p.getX(i), z = p.getZ(i), u = Math.abs(x / w * 2), v = Math.abs(z / l * 2), e = Math.max(0, (1 - u ** 4) * (1 - v ** 8)), rag = 0.05 * sway(x * 7, z * 6, seed), c = 1 / Math.max(1, (u ** 3.5 + v ** 5) ** 0.25), X = at[0] + x * c + rag * u ** 3 * Math.sign(x), Z = at[2] + z * c + rag * v ** 6 * Math.sign(z), foot = 1 - Math.min(1, e / 0.2), k = 0.75 + 0.6 * e + 0.16 * sway(x * 5, z * 4, seed + 2);
+    p.setXYZ(i, X, Math.min(lid(X, Z), at[1] + lie(X, Z) + 0.012 - (at[1] + 0.05) * foot * foot + (under ? Math.min(high, under - 0.015) : high) * Math.sqrt(e) * (0.8 + 0.2 * sway(x * 6, z * 5, seed + 4))), Z); uv.setXY(i, (x + seed * 0.37) / TILE * 1.25, -z / TILE * 1.25); col.set([k * 1.05, k * 0.95, k * 0.72], i * 3);
   }
   // Wound the other way about, since it lies under a roof: no snow is drawn on a back face.
   const ix = g.index!.array; for (let i = 0; i < ix.length; i += 3) { const k = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = k; }
@@ -1390,10 +1390,13 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   const depth = [0, 0.07, 0.16, 0.28][done ? L.snow : 0];
   /** Bare earth inside, laid over the lie of the land. */
   const floor = (wide: number, long: number) => {
-    const X = 8, Z = 10, g = new THREE.PlaneGeometry(wide, long, X, Z).rotateX(-Math.PI / 2).translate(0, 0, zm), p = g.attributes.position;
-    // (Trodden down at its rim to what's round it, or on a slope its edge stood off the ground like a board's.)
-    for (let i = 0; i < p.count; i++) { const a = i % (X + 1), c = Math.floor(i / (X + 1)), rim = !a || a === X || !c || c === Z; if (a === 1 || a === X - 1) p.setX(i, Math.sign(p.getX(i)) * (wide / 2 - 0.13)); if (c === 1 || c === Z - 1) p.setZ(i, zm + Math.sign(p.getZ(i) - zm) * (long / 2 - 0.13)); const y = ground(p.getX(i), p.getZ(i)); p.setY(i, rim ? y - 0.03 : Math.max(0.05, y + 0.07)); }
-    g.computeVertexNormals(); return g;
+    const X = 14, Z = 22, g = new THREE.PlaneGeometry(wide, long, X, Z).rotateX(-Math.PI / 2), p = g.attributes.position, col = new Float32Array(p.count * 3), c = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      // Trodden in by your own feet: it wanders out over what's round it, and there's no step at its edge. Snow has blown in a little way.
+      const u = p.getX(i) / wide * 2, v = p.getZ(i) / long * 2, e = 1 - Math.max(Math.abs(u), Math.abs(v)), n = sway(u * 3.1, v * 4.3, seed + 15), x = u * wide / 2 * (1 + 0.05 * n), z = zm + v * long / 2 * (1 + 0.045 * sway(u * 4.1 + 2, v * 3.3, seed + 16)) - (L.snow ? 0.45 * clamp(v) : 0), into = ease(0, 0.22, e + 0.05 * n);
+      p.setXYZ(i, x, ground(x, z) + mix(-0.04, 0.032, Math.min(1, e / (L.snow ? 0.3 : 0.13))) + 0.006 * n * into, z); c.set('#62584a').lerp(new THREE.Color('#4e4336'), into).multiplyScalar(1 + 0.1 * sway(u * 7, v * 9, seed + 17)); c.toArray(col, i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return g;
   };
   if (type === 'leanto') {
     const back = z1 + 0.15, top = 1.72;
@@ -1501,7 +1504,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     if (depth && !L.tarp) {
       const nu = 34, nv = 30, g = new THREE.PlaneGeometry(1, 1, nu, nv), p = g.attributes.position, col = new Float32Array(p.count * 3), wide = 0.36 + 0.02 * L.snow;
       for (let i = 0; i < p.count; i++) {
-        const s = -p.getX(i), front = 0.02 + 0.7 * s * s, t = mix(front, 0.965, 0.5 - p.getY(i)), a = 0.5 + s * 2 * wide, [x, y, z] = heap(a, t, 1), n = sway(x * 1.3, z * 1.05, seed + 2), e = clamp((Math.min(0.5 - Math.abs(s), (t - front) * 2.2, (0.965 - t) * 1.6) - 0.05 - 0.05 * sway(x * 2.2 + y * 1.4, z * 2.5, seed + 6)) / 0.12);
+        const s = -p.getX(i), front = 0.02 + 0.7 * s * s, t = mix(front, 0.965, 0.5 - p.getY(i)), a = 0.5 + s * 2 * wide, [x, y, z] = heap(a, t, 1), n = sway(x * 1.3, z * 1.05, seed + 2), e = clamp((Math.min(0.5 - Math.abs(s), (t - front) * 2.2, (0.965 - t) * 1.6) - 0.05 - 0.05 * sway(x * 2.2 + y * 1.4, z * 2.5, seed + 6) - 0.035 * sway(x * 6.1 + y * 5.3, z * 7.7, seed + 7)) / 0.12);
         const up = e > 0 ? 0.02 + depth * Math.sqrt(e * (2 - e)) * (1 + 0.25 * n) + 0.045 * n : -0.22, th = a * Math.PI, ny = Math.sin(th) + 0.25, nx = -Math.cos(th), l = Math.hypot(nx, ny); p.setXYZ(i, x + nx / l * up, y + ny / l * up - 0.2 * clamp(1 - t / 0.1) ** 2, z);
         const low = e > 0 ? 0.55 * (1 - e) ** 1.5 + 0.1 * clamp(-n) : 1; for (let d = 0; d < 3; d++) col[i * 3 + d] = [0.72, 0.77, 0.85][d] * (1 - [0.30, 0.26, 0.20][d] * low); // (its edge is in its own shade)
       }
@@ -1526,7 +1529,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
       const f = done ? 1 : stage * 0.4;
       const sl = Math.hypot(w, top), nx = top / sl, ny = w / sl;
       if (done) {
-        b.add(M.earth, floor(w * 1.86, len - 0.1), '#5f4b34');
+        b.add(M.earth, floor(w * 1.86, len - 0.1));
         if (M.thatch.map) boughBed(b, M, w * 0.95, 1.9, seed, 0.1, [0, 0.08, z0 - 1.3], (x, z) => Math.max(0, ground(x, z)));
         else for (let i = 0; i < 12; i++) thatch([(r() - 0.5) * w, 0.12, z0 - 0.15 - r() * 0.9], 0.6, [1.4 + r() * 0.15, r() * 6, 0], 1);
         // The back: boughs stood against the end poles.
