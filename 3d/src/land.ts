@@ -155,13 +155,22 @@ export class Relief {
     this.cuts = new Cuts(w * 2, h * 2, (i, j, out) => this.carve(i, j, out));
     for (const o of world.objects) if (o.type === 'rocks' && this.stony(o.x * 2, o.y * 2)) { const q = hashXY(o.x, o.y, o.id), x = o.x + 0.5 + ((q & 15) / 15 - 0.5) * 0.54, y = o.y + 0.5 + (((q >>> 4) & 15) / 15 - 0.5) * 0.54; this.lies.set(o.y * w + o.x, [x, y, this.ledges.at(x, y)]); } // (where plants.ts puts it)
   }
-  /** How much of a shingle beach the ground is at a spot (0..1): along lakes, but for bogs, as far up as the waves of a fall storm reach. */
+  private still: Float32Array | null = null;
+  /** Corner by corner, whether the water nearest to it is a pond (1) or the lake (0): see sea.ts. */
+  get ponds(): Float32Array { return this.still ??= ponds(this); }
+  /** The same at a place in tiles. */
+  pond(x: number, y: number): number { return this.on(this.ponds, x, y); }
+  /** The same for its edge: most of a pond's is soft, but here and there a stretch is stony all the same. */
+  soft(x: number, y: number): number { const p = this.pond(x, y); return p && p * ease(0.68, 0.60, this.shingle.at(x * 0.085 + 210, y * 0.085 + 77)); }
+  /** How much of a pond's soft edge the ground is at a spot (0..1): peat in the water and by it, and wet moss a stride or two back from that. */
+  mire(x: number, y: number): number { const d = this.sample(this.toLake, x, y); return d > 3 ? 0 : this.soft(x, y) * ease(2.3, 1.1, d + (this.shingle.at(x * 0.45 + 31, y * 0.45 + 12) - 0.5) * 1.1); }
+  /** How much of a shingle beach the ground is at a spot (0..1): along lakes, but for bogs and ponds, where no wave is high enough to wash one clean, as far up as the waves of a fall storm reach. */
   beach(x: number, y: number): number {
     const { w, h, tiles } = this.world, D = this.toLake, t = tiles[clamp(Math.floor(y), 0, h - 1) * w + clamp(Math.floor(x), 0, w - 1)];
     const u = clamp(x - 0.5, 0, w - 1.001), v = clamp(y - 0.5, 0, h - 1.001), i = Math.floor(u), j = Math.floor(v), k = j * w + i, a = u - i, b = v - j;
     if (D[k] > 2 || t === Tile.Bog || t === Tile.Rock) return 0;
     const d = mix(mix(D[k], D[k + 1], a), mix(D[k + w], D[k + w + 1], a), b);
-    return ease(1.5, 0.95, d + (this.shingle.at(x * 0.45 + 31, y * 0.45 + 12) - 0.5) * 1.1);
+    return ease(1.5, 0.95, d + (this.shingle.at(x * 0.45 + 31, y * 0.45 + 12) - 0.5) * 1.1) * (1 - this.soft(x, y));
   }
   /** Tile-centre values, blended between centres, at a point in tiles. */
   private sample(a: ArrayLike<number>, x: number, y: number): number {
@@ -666,7 +675,7 @@ export class Land {
     this.wu.uMarks.value = this.marks;
     this.wu.uSize.value.set(w * S, h * S);
     // The lake's depth, for its colour and its edge; how far it is to a pressure ridge in the ice; how big the wind's waves come there; and whether it's the lake at all or a pond.
-    const n = R.n, m = h * 2 + 1, n2 = n * 2 - 1, m2 = m * 2 - 1, dep = new Uint8Array(n2 * m2 * 4), ridges = pressureRidges(R), push = ridges.near, grown = reach(R), still = ponds(R);
+    const n = R.n, m = h * 2 + 1, n2 = n * 2 - 1, m2 = m * 2 - 1, dep = new Uint8Array(n2 * m2 * 4), ridges = pressureRidges(R), push = ridges.near, grown = reach(R), still = R.ponds;
     for (let j = 0, i = 0; j < m2; j++) for (let k = 0; k < n2; k++, i++) { // (twice as fine as the land's corners, as its edge is)
       const a = (j >> 1) * n + (k >> 1), x = k & 1, y = (j & 1) * n, two = (f: Float32Array) => (f[a] + f[a + x] + f[a + y] + f[a + x + y]) / 4;
       dep[i * 4] = clamp(-R.at(k / 4, j / 4) / 4 * 255 + 32, 0, 255); dep[i * 4 + 1] = two(push) / RIDGE * 255; dep[i * 4 + 2] = two(grown) * 255; dep[i * 4 + 3] = two(still) * 255;
@@ -1138,6 +1147,8 @@ export class Land {
         // Lakes have worn a beach of pale shingle all along their shores, wider here and narrower there.
         const beach = R.beach(x, y);
         if (beach) { const o = (j * m + i) * 4, k = by[Tile.Sand], v = (q[o] + q[o + 1]) * beach; q[o] *= 1 - beach; q[o + 1] *= 1 - beach; q[o + 3] += v; r = mix(r, k.r, v); g = mix(g, k.g, v); b = mix(b, k.b, v); }
+        const mire = R.mire(x, y); // (what lies on it finer than this: `dressBanks`)
+        if (mire) { const o = (j * m + i) * 4, k = by[Tile.Bog], v = 1 - q[o + 2]; q[o] = mix(q[o], 0.3 * v, mire); q[o + 1] = mix(q[o + 1], 0.7 * v, mire); q[o + 3] *= 1 - mire; r = mix(r, k.r, mire * v); g = mix(g, k.g, mire * v); b = mix(b, k.b, mire * v); }
         const o = (j * m + i) * 4, z = q[o + 2] * (lee.get((cy * 2 + j) * R.n + cx * 2 + i) ?? 0), duff = by[Tile.Forest];
         if (z) { q[o] += z; q[o + 2] -= z; r = mix(r, duff.r, z); g = mix(g, duff.g, z); b = mix(b, duff.b, z); }
         const open = q[(j * m + i) * 4 + 1];

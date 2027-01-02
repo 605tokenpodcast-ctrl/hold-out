@@ -12,7 +12,7 @@ import { stirred, type Lain } from './stones';
 import type { Noise } from '../../src/game/art/noise';
 
 const srgb = (v: string) => new THREE.Color(v).toArray() as [number, number, number];
-const STONES = srgb('#7a7160'), WEED = srgb('#4f4a2c'), EARTH = srgb('#4b3a29'), FACE = [0.17, 0.16, 0.145];
+const STONES = srgb('#7a7160'), WEED = srgb('#4f4a2c'), EARTH = srgb('#4b3a29'), PEAT = srgb('#33271c'), MOSS = srgb('#566327'), RUSTY = srgb('#6e3f24'), FACE = [0.17, 0.16, 0.145];
 
 /** How many of their points they're drawn with: every one close to, every other one, every fourth. */
 const STEPS = [1, 2, 4];
@@ -64,6 +64,12 @@ export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N
     const bed = ease(0.20, 0.02, h + (s1 - 0.5) * 0.16 + (s2 - 0.5) * 0.14) * by, earth = ease(0.90, 0.66, up + (s1 - 0.5) * 0.1) * by * (1 - bed), keep = 1 - bed - earth, wet = ease(0.10, -0.03, h) * by;
     const weed = ease(0.5, 0.75, s2) * ease(-0.08, -0.3, h) * 0.7, sum = has[0] + has[1] + has[2] + has[3] || 1, all = 6 + wet, f = (0.8 + 0.4 * s1) ;
     v[k * 4] = (has[0] / sum * keep + earth * 0.55) * all; v[k * 4 + 1] = has[1] / sum * keep * all; v[k * 4 + 2] = has[2] / sum * keep * all; v[k * 4 + 3] = (has[3] / sum * keep + bed + earth * 0.45) * all;
+    const mire = rock || by ? 0 : R.mire(x, y); if (mire) {
+      // A pond's edge: black peat in the water and a hand's breadth above it, soaked; then wet moss, green with rusty hummocks in it, which thins out as it gets drier.
+      const y0 = P.getY(k) + (s1 - 0.5) * 0.14 + (s2 - 0.5) * 0.12, peat = ease(0.2, 0.06, y0) * mire, soaked = ease(0.24, 0.0, y0) * mire, to = 6 + soaked * 0.75;
+      const s3 = N.at(x * 2.6 + 70, y * 2.6 + 10), moss = ease(0.75, 0.3, y0 + (s3 - 0.5) * 0.7) * mire * 0.85, red = ease(0.56, 0.68, N.at(x * 3.4 + 7, y * 3.4 + 90));
+      for (let q = 0; q < 3; q++) has[4 + q] = mix(mix(has[4 + q], mix(MOSS[q], RUSTY[q], red) * (0.75 + 0.5 * s1), moss), PEAT[q] * f, peat); v[k * 4] = mix(v[k * 4] / all, 1, peat) * to; for (let q = 1; q < 4; q++) v[k * 4 + q] = v[k * 4 + q] / all * (1 - peat) * to;
+    }
     if (rock) {
       // A face too steep for soil is bare, as the ground's own shader has it elsewhere, and damp and dark, the more so late in the year. Soil and shade lie in the crack at its foot, and its brink is worn clean.
       const e = 0.5 / CUTS, C = R.cuts, dip = C.at(x - e, y) + C.at(x + e, y) + C.at(x, y - e) + C.at(x, y + e) - 4 * C.at(x, y), foot = ease(0.05, 0.22, dip), steep = ease(0.88, 0.7, up), t = (1 - 0.62 * foot) * (1 - ease(0.86, 0.6, up) * damp) * (1 + 0.12 * ease(-0.05, -0.2, dip));
