@@ -221,6 +221,7 @@ ground end it softly. It only reads where `World3D.lamp` is and points, so chang
 `shine` in a material's `patch()` gives it a gleam, wetness from rain (`dampNow` in `sky.ts`) and relief read from its own photo;
 all but the darkening is dropped from the fifth pace step down (`U.shine`).
 `finer.ts` parts the edges of the survivor's nearest triangles as they're loaded (at the title, on pace steps 0 and 1), so the outline is round close to and the download no bigger; straps, soles and buckles are left as they are. `wrists.ts` has the elbow swing and the fist roll till a hand can hold what it holds without its wrist bending further than one does. `fingers.ts` shuts and opens the gloves,
+`creases.ts` lays creases on sleeves and trouser legs as elbows, knees and shoulders bend: those of a tube of cloth bent over a limb by Blender's cloth (`art/blender/survivor/limb_cloth.py`), a little and far, in one small picture turned so that its middle is at the bend's inside. The corners move near to, and every dot is lit by the slope; on the farthest list of triangles (and so on slow devices) there are none. `tests/creases.check.ts` checks where they face and that they come and go without a jump.
 which are modelled with the hand flat.
 
 Whatever is built of wood is made of a `Grain` (`kit.ts`): a strip of `src/art/timber.webp`, bark or peeled, with rings on the

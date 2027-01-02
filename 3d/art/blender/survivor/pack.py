@@ -40,13 +40,22 @@ for name in ('bag', 'front', 'sideR', 'lid', 'flap', 'flapR'):
 v = H['bag'][0]; k = step(1.43, 1.452, v[:, 1]); cen = A([0, 0, .262]); v[:, [0, 2]] = v[:, [0, 2]] * (1 - .09 * k)[:, None] + cen[[0, 2]] * (.09 * k)[:, None]
 # What's in it doesn't press out at your back: that side lies flat against you.
 lie = np.interp(v[:, 1], [.990, .998, 1.03, 1.10, 1.20, 1.32, 1.40, 1.44, 1.468, 1.482], [.150, .138, .127, .124, .128, .132, .137, .143, .155, .175]) + .003; over_ = v[:, 2] - lie; v[:, 2] = lie + np.where(over_ < .012, .012 * np.exp(np.clip(over_ - .012, -1, 0) / .012), over_)
+# Carried for weeks, it's no box: full and round low down, its bottom drawn in under it with the corners hanging, a little to one side, and the lid askew over what's been stuffed in last.
+from scipy.interpolate import PchipInterpolator
+BELLY = PchipInterpolator([.955, .975, .988, 1.005, 1.03, 1.07, 1.12, 1.20, 1.30, 1.42, 1.60], [.74, .80, .86, .925, .99, 1.045, 1.065, 1.05, 1.015, 1., 1.])
+def sag(p):
+    x, y, z = p.T; tied = np.exp(-((y - 1.34) / .034) ** 2); b = BELLY(y) * (1 - .022 * tied);          # (the strap that holds the axe draws it in)
+    at_back = .128; deep = np.clip((z - at_back) / .25, 0, 1.2); q = np.stack([x * b, y, at_back + (z - at_back) * np.where(z > at_back, b, 1)], 1); low = step(1.13, .985, y)
+    q[:, 1] -= .017 * low * (x / .158) ** 2 * deep - .004 * low; q[:, 1] += (.040 * x + .003 * np.sin(z * 24)) * step(1.395, 1.46, y); q[:, 0] += (.006 * np.sin((y - 1.0) * 11) + .004 * np.sin(z * 20 + y * 9)) * step(1.47, 1.30, y) * step(.14, .22, z) * (1 - tied); q[:, 2] += .005 * np.sin(x * 21 + y * 14 + 1) * step(.25, .36, z) * step(1.44, 1.30, y); return q
+was_ = H['bag'][0].copy()
+for k_ in H: H[k_][0] = sag(H[k_][0])
 tri = lambda q: np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
 # ---- charts: each a piece of cloth on the flat, with the fine shape over it
 CH = []                                                              # name, kind, corners, triangles (fine), place on the flat (metres), how large it's painted, which part
 def chart(name, v, t, uv, kind, scale=1., part='pack'): use, t2 = np.unique(t, return_inverse=True); t2 = t2.reshape(-1, 3); CH.append(dict(name=name, v=v[use], t=t2, uv=uv[use], kind=kind, scale=scale, part=part, use=use)); return CH[-1]
 v, q, uv, _ = H['bag']; u = uv[:, 0]; M = np.flatnonzero(uv[:, 1] > 0)[0]; col_ = np.arange(len(v)) % M; t = tri(q); tc = col_[t]; wrap = (tc.max(1) - tc.min(1)) > M / 2
-fc = np.where(wrap[:, None] & (tc < 2), tc + M, tc); mid = fc.mean(1) / M * L; mid = np.where(mid > L / 2, mid - L, mid); far = np.abs(mid) > np.abs(SEAM).max(); y = v[t][:, :, 1].mean(1)
-hid = np.zeros(len(t), bool); m3 = v[t].mean(1)                                     # behind a pocket: not there
+fc = np.where(wrap[:, None] & (tc < 2), tc + M, tc); mid = fc.mean(1) / M * L; mid = np.where(mid > L / 2, mid - L, mid); far = np.abs(mid) > np.abs(SEAM).max(); y = was_[t][:, :, 1].mean(1)
+hid = np.zeros(len(t), bool); m3 = was_[t].mean(1)                                     # behind a pocket: not there
 hid |= (np.abs(m3[:, 0]) < .088) & (y > 1.046) & (y < 1.188) & (m3[:, 2] > .3); hid |= (np.abs(m3[:, 2] - .258) < .045) & (y > 1.046) & (y < 1.19) & (np.abs(m3[:, 0]) > .1); hid |= y > 1.462
 nv = norms(v, t)
 for name, s, sc in (('bag', ~far & ~hid, 1.), ('back', far & ~hid, .35)):
