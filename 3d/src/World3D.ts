@@ -505,8 +505,9 @@ export default class World3D implements World {
   /** What isn't there when a run starts, for `soon`, the likeliest first: a fire, camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
     const c = this.camp.mats, { wall, pack, floor, bough, heap, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, ...(this.walls.logs ? [this.walls.logs] : []), pack, floor, bough, heap, view, glint, rain, wick, haze, yard], camp = [...Object.values(c.fire ?? {}), ...this.you.stuffs.all, ...Object.values(c.laid ?? {}), ...Object.values(c.gear ?? {}), ...Object.values(c.ice ?? {}), ...(c.tool ? [c.tool] : []), ...(c.logs ? [c.logs] : []), ...c.all];
-    return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.animals.coming(), ...this.hunt.coming(), ...this.far.coming(), ...rideStuffs(), ...(modelReady('medic') ? [medic] : [])];
+    return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.animals.coming(), ...this.hunt.coming(), this.dazzle.coming, ...this.far.coming(), ...rideStuffs(), ...(modelReady('medic') ? [medic] : [])];
   }
+  private get dazzle() { return this.lampGlow ??= new LampGlow(this.you.lamp); }
   private pxH = 900; private pxFov = 56;
   private dead = false;
   private timers = new Set<number>();
@@ -1918,7 +1919,7 @@ export default class World3D implements World {
     this.lamp.intensity = on * 26;
     this.lamp.target.position.set(this.lamp.position.x - Math.sin(this.yaw) * 6, this.lamp.position.y - 1.5, this.lamp.position.z - Math.cos(this.yaw) * 6);
     const near = this.sky.near, hot = this.fires[0];
-    near.lampAt.value.copy(this.lamp.position); near.lampTo.value.copy(this.lamp.target.position).sub(this.lamp.position).normalize(); near.lampK.value = U.lamp.value = on; (this.lampGlow ??= new LampGlow(this.you.lamp)).update(on, this.camera.position);
+    near.lampAt.value.copy(this.lamp.position); near.lampTo.value.copy(this.lamp.target.position).sub(this.lamp.position).normalize(); near.lampK.value = U.lamp.value = on; this.dazzle.update(on, this.camera.position);
     near.fire.value.set(hot.position.x, hot.position.y, hot.position.z, Math.min(1, hot.intensity / less / 30) * dark);
     const far = Math.hypot(hot.position.x - this.me.x, hot.position.z - this.me.z); U.bounce.value.copy(hot.color).multiplyScalar(Math.min(0.25, hot.intensity / less * dark * mix(0.11, 0.18, U.snow.value) / (far * far + 10)));
     U.bounce.value.r += 0.024 * dark; U.bounce.value.g += 0.029 * dark; U.bounce.value.b += 0.040 * dark; // and a little starlight, so you can always make yourself out

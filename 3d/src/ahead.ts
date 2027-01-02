@@ -70,7 +70,7 @@ interface Part { part: THREE.Object3D; of: Speck; last: boolean }
 export type Coming = THREE.Material | (() => Speck);
 const speckOf = (m: THREE.Material): Speck => { const root = new Build().box(m, [0, 0, 0], [0.02, 0.02, 0.02]).group(); return { root, dispose() { for (const o of root.children) (o as THREE.Mesh).geometry.dispose(); } }; };
 /** Everything drawn in it, out of sight till its turn; what hangs on another comes before that one. */
-const partsOf = (root: THREE.Object3D) => { const all: THREE.Object3D[] = []; root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { all.unshift(o); o.frustumCulled = false; o.layers.disableAll(); } }); return all; };
+const partsOf = (root: THREE.Object3D) => { const all: THREE.Object3D[] = []; root.traverse((o) => { if ((o as THREE.Mesh).isMesh || (o as THREE.Sprite).isSprite) { all.unshift(o); o.frustumCulled = false; o.layers.disableAll(); } }); return all; };
 
 export class Ahead {
   private done = new Set<Coming>(); private made: Part[] = []; private asked: Part[] = []; private shown: Speck | null = null; private work = this.go();
