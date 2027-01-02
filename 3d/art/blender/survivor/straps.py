@@ -45,7 +45,7 @@ def lay(path, across, stiff, loop=False, upright=False, floor=None):
     h = maximum_filter1d(h, 3, axis=0, mode='wrap' if loop else 'nearest'); h = ease(h, stiff, loop); h = h * .55 + np.maximum(h, (h[:, :1] + h[:, -1:]) / 2) * .45
     return c0, T, N, X, h
 def curve(pts, m): p = A(pts, float); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; f = CubicSpline(s, p); q = f(np.linspace(0, s[-1], 400)); s2 = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; return np.stack([np.interp(np.linspace(0, s2[-1], m), s2, q[:, k]) for k in range(3)], 1)
-WEB = (.17, .0135); V, F, UV, ISL, KIND, WT = [], [], [], [], [], []                          # everything there is, in corners
+BELT = .75; WEB = (.17, .0135); V, F, UV, ISL, KIND, WT = [], [], [], [], [], []                          # everything there is, in corners
 def add(v, f, uv, isl, kind, soft=True):
     """`uv`: metres along and across; `isl`: which piece of the picture; `kind`: what's painted there. How it bends: as the coat under it does."""
     k = sum(len(q) for q in V); near, i = tree.query(v, k=24); w = np.exp(-(near / .02) ** 2) + 1e-9; w = (w[..., None] * (DW if soft else bare)[i]).sum(1); V.append(v); F.append(A(f) + k); UV.append(uv); ISL.append(np.full(len(v), isl) if np.isscalar(isl) else isl); KIND.append(np.full(len(v), kind)); WT.append(w / w.sum(1)[:, None])
@@ -91,6 +91,8 @@ m = 52; a = np.linspace(-np.pi, np.pi, m + 1)[:-1]; b_ = np.abs(a); path = np.st
 c4, T4, N4, X4, h4 = lay(path, wide[:, None] * rows, 1.3, loop=True, upright=True); cl = lambda q: np.concatenate([q, q[:1]]); sweep(cl(c4), cl(N4), cl(X4), cl(h4), cl(wide), cl(np.stack([np.tile(rows, (m, 1)), thick[:, None] * tall], 2)), 9, 3, soft=False, cuts=(13, 26, 39)); g = np.r_[0, np.cumsum(np.linalg.norm(np.diff(cl(c4), axis=0), axis=1))]
 for q in UV[-4:]: q[:, 0] = np.abs(q[:, 0] - g[26])                             # how far from the middle of the front: its other half is its mirror image
 V, F, UV, ISL, KIND, WT = (np.concatenate(q) for q in (V, F, UV, ISL, KIND, WT))
+# The belt is one stiff thing and goes as one. Bent as the coat is, which turns from the back's to the hips' within its height, its edges came out in scallops when you crouched.
+hoop = V[:, 1] < 1.1; WT[hoop] = 0; WT[hoop, names.index('spine')] = BELT; WT[hoop, names.index('pelvis')] = 1 - BELT
 # ---- which way each corner faces: round the turned edges, and across the cuts
 key = np.unique(np.round(V / .0002).astype(int), axis=0, return_inverse=True)[1].ravel(); t = V[F]; fn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); mid = tree.query(t.mean(1), k=30)[1]; flip = (fn * DN[mid].mean(1)).sum(1) < 0
 NS = np.zeros((key.max() + 1, 3))
