@@ -468,6 +468,8 @@ export default class World3D implements World {
   /** Whether all that `others` wants is there, and it only waits for you to stand still; and whether the device has still to be timed, as its card was taken at its word or may have been busy. */
   private settled = false; private trying = false; private untimed = false;
   settling() { return !!this.rest && (!this.settled || this.trying); }
+  /** Whether the card is making shaders, which takes of its time for the picture. */
+  making() { return (this.renderer.info.programs as unknown as Program[]).some((p) => !p.isReady()); }
   /** What throws a shadow has a short shader for that besides its own, which compile() leaves out: they're asked for here, as WebGLShadowMap will want them (no mist, onto a picture). Gives what to let go once they're in use. */
   private askShades(hidden = false): THREE.Material[] {
     const r = this.renderer, { scene } = this, mist = scene.fog, onto = r.getRenderTarget(), spare = new THREE.WebGLRenderTarget(1, 1), own: THREE.Material[] = [], cast: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [], all = new THREE.Scene();
@@ -1631,8 +1633,11 @@ export default class World3D implements World {
       }
     }
     if (this.rehearsing) { this.letShadesGo(); this.shades = this.askShades(); }
-    else if (this.rest) { if (!first) { playedIn(r, !this.ui.paused()); if (this.rest.next().done) this.rest = null; } }
-    else if (!this.stalk) this.soon.step(dt, C, this.want.copy(this.me).setY(this.me.y - 30), !this.walking && (this.intro?.t ?? 9) > 8);
+    else {
+      if (this.rest && !first) { playedIn(r, !this.ui.paused()); if (this.rest.next().done) this.rest = null; }
+      // (who sets off at once may walk for minutes before he stands still long enough for `rest` to be through: what camp needs is asked for meanwhile)
+      if (!first && !this.stalk && (!this.rest || this.settled && !this.trying)) this.soon.step(dt, C, this.want.copy(this.me).setY(this.me.y - 30), !this.rest && !this.walking && (this.intro?.t ?? 9) > 8);
+    }
     if (this.deep()) this.kept.draw(r, this.scene, C, U.sun.value, 1, this.inAir(), 0.07); else r.render(this.scene, C); this.soon.out(); this.halo(this.sky.dark, U.glowK.value, dt);
   }
   /**

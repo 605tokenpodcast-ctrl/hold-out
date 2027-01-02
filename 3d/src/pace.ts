@@ -77,6 +77,8 @@ export class Pace {
   private guessed = false; private trying = false; private failed = 0;
   /** How many slow spells it's let off lightly: it was timed and is up to everything, so a few late frames are more likely its card having slowed down to save power (an RTX 2060 does a second or two after a start) than the drawing. */
   private trust = 0;
+  /** It was timed, or is remembered, as up to everything. */
+  private quick = false;
   /** Average frame time before each step down in this run of steps, to notice a screen that's simply capped (power saving). */
   private trail: { level: number; ms: number }[] = [];
   private capped = 0;
@@ -88,7 +90,7 @@ export class Pace {
   constructor(private store: { get(): string | null; set(v: string): void }, phone: boolean, private day = 0, private calm = phone) {
     const m = /^(\d+)(?:h(\d+))?$/.exec(store.get() ?? ''), v = m ? Number(m[1]) : NaN;
     this.start = phone ? 2 : 0; this.level = v >= 0 && v < STEPS.length ? v : this.start;
-    this.known = v >= 0 && v < STEPS.length;
+    this.known = v >= 0 && v < STEPS.length; this.quick = this.known && v < 2;
     this.half = !!m?.[2] && day - Number(m[2]) <= 1;
   }
   /** Nothing is known of this device yet. */
@@ -101,7 +103,7 @@ export class Pace {
     if (this.known) return;
     this.known = true;
     const down = ms < QUICK ? 0 : ms < 21 ? 1 : ms < 30 ? 2 : ms < 45 ? 3 : 4;
-    if (!down) { this.trust = 2; return; }
+    this.quick = !down; if (!down) { this.trust = 2; return; }
     this.guessed = true; this.half = ms >= 45;
     this.go(Math.min(STEPS.length - 1, Math.max(this.level, down)));
   }
@@ -115,7 +117,8 @@ export class Pace {
   /** Whether to let this screen refresh go by without drawing, so many ms after the last frame drawn. */
   skip(since: number): boolean { return since < (this.half ? 26 : this.calm ? 10 : 0); }
 
-  tick(ms: number) {
+  /** `making`: shaders are being made on the side, which slows any card. One that's known to be up to everything isn't judged by that (an RTX 2060 went down four steps while its camp was made ready). */
+  tick(ms: number, making = false) {
     if (ms > 700) { this.times.length = 0; this.t = 0; return; } // a hidden tab, or a one-off hitch
     if (this.wait > 0) { this.wait -= ms; return; }
     this.t += ms; this.times.push(ms);
@@ -124,6 +127,7 @@ export class Pace {
     this.times = []; this.t = 0; this.rate = Math.round(1000 / mean);
     const slow = late > (this.half ? 0.18 : 0.22) || mean > (this.half ? 40 : 20.5);
     if (this.trying) { this.trying = false; if (slow) { this.guessed = ++this.failed < 2; this.half = true; this.best = 2; this.go(this.level); return; } this.best = 0; } // guessed right: straight back, and one more try in case something else was in the way
+    if (slow && making && this.quick) { this.bad = this.good = 0; return; }
     if (this.capped && mean < this.capped * 1.15) return;
     this.capped = 0;
     // The average counts as well as the share of late frames: a few long hangs among quick frames is a chip that can't keep up.
