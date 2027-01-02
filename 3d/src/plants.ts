@@ -22,7 +22,7 @@ import { DETAIL, model, modelReady, ranged, tiered, type Model } from './models'
 import { needleMat } from './needles';
 import { Felled, wayDown, type Fell, type Tree } from './felled';
 import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
-import { Roots } from './roots';
+import { Roots, SINKS } from './roots';
 import { BoulderSnow, capOf, heaped, type Boulders } from './rocks';
 import { GROUND, heap, onGround, rockMat, scan, scanMat, scanned, type Lay, type Scan } from './scans';
 import type { Textures } from './paint';
@@ -184,7 +184,7 @@ export class Plants {
     onGround(land.relief);
     this.mats = {
       bark: lam({ map: tex.bark }, { key: 'bark', sway: TRUNK, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color!.replace('* (1.0 - 0.75 * uShed);', '* (1.0 - 0.75 * uShed) * smoothstep(0.30, 0.46, vColor.g); // (up in the crown the boughs have caught it)')}`, bump: CARVED }),
-      fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } }, pars: 'uniform sampler2D uMoss, uLitter; float gHigh = 0.5, gCut = 1.0, gRim = 0.0;', bump: `${CARVED}\n${CAPPED}`, color: LYING }),
+      fell: lam({ map: tex.bark }, { key: 'fell', cut: true, ...SINKS, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } }, pars: 'uniform sampler2D uMoss, uLitter; float gHigh = 0.5, gCut = 1.0, gRim = 0.0;', bump: `${CARVED}\n${CAPPED}`, color: LYING }),
       standing: lam({ map: tex.bark }, { key: 'standing', sway: SNAGS, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, pars: `${FOOT.pars} float gRelief = 0.5;`, color: `${STANDING}\n${FOOT.color}\n${STANDING_SNOW}`, bump: CARVED }),
       birch: lam({ map: tex.birch }, birchBark(tex.bark)), stub: lam({ map: tex.birch }, birchBark(tex.bark, true)), // one shader for both
       // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
@@ -248,7 +248,7 @@ export class Plants {
     this.makeSmall();
     this.makeBeyond();
     this.boulders = [...this.spots.values()].filter((sp) => sp.o.type === 'rocks' || sp.o.type === 'deadfall'); this.heaped = new BoulderSnow(land); this.group.add(this.heaped.mesh);
-    this.rooted = new Roots(land.relief, [...this.spots.values()].filter((sp) => isTree(sp.o.type) && sp.s > 0.72).map((sp) => ({ id: sp.o.id, x: sp.x / S, y: sp.z / S, r: 0.15 * Math.hypot(sp.m[0], sp.m[2]) })));
+    this.rooted = new Roots(land.relief, [...this.spots.values()].filter((sp) => isTree(sp.o.type) && sp.s > 0.72).map((sp) => ({ id: sp.o.id, x: sp.x / S, y: sp.z / S, r: 0.15 * Math.hypot(sp.m[0], sp.m[2]), stands: () => g.amountOf(sp.o) > 0 })));
     const over = this.inst(this.rooted.geo, this.mats.fell, 1, false); over.setMatrixAt(0, this.m.identity()); over.count = 1;
   }
   private boulders: Spot[]; private heaped: BoulderSnow;
