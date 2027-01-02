@@ -25,24 +25,32 @@ export function taken(c: { h: number; r: number; thick: number }, d: number) {
 /** How far from a crown it's still reckoned with (metres). */
 const FAR = 12;
 
-/** The map for a country `w` by `h` metres. `ground`: its height at a place in metres. */
+/** What a map was made of, for the next time: how thick each dot is, and every crown by its numbers. */
+const kept = new WeakMap<THREE.DataTexture, { sum: Float32Array; was: Map<number, Crown> }>();
+/** More crowns than this come or gone (a fall of leaves), and it's all reckoned again. */
+const FEW = 200;
+/** The map for a country `w` by `h` metres. `ground`: its height at a place in metres. `old`: the last one, which is put right where crowns have come or gone; with none of either it's left as it is. */
 export function canopyMap(w: number, h: number, crowns: Iterable<Crown>, ground: (x: number, z: number) => number, old: THREE.DataTexture | null = null): THREE.DataTexture {
-  const W = Math.round(w / DOT), H = Math.round(h / DOT), sum = new Float32Array(W * H);
+  const W = Math.round(w / DOT), H = Math.round(h / DOT), same = old && old.image.width === W && old.image.height === H, had = same ? kept.get(old) : undefined, now = new Map<number, Crown>();
+  for (const c of crowns) now.set((Math.round(c.x * 64) * 65536 + Math.round(c.z * 64)) * 131072 + Math.round(c.h * 32) * 128 + Math.round(c.thick * 100), c); // (its place, height and thickness in one number: how wide it is goes by its height)
+  const come: Crown[] = [], gone: Crown[] = []; if (had) { for (const [k, c] of now) if (!had.was.has(k)) come.push(c); for (const [k, c] of had.was) if (!now.has(k)) gone.push(c); if (!come.length && !gone.length) return old!; }
+  const part = had && come.length + gone.length <= FEW, sum = part ? had.sum : new Float32Array(W * H), D = part ? old!.image.data as unknown as Uint16Array : null;
   // (What each size of crown takes is worked out once, by the square of how far off a dot lies, in eighths of a metre squared.)
   const sizes = new Map<number, Float32Array>(), N = FAR * FAR * 8;
-  for (const c of crowns) {
+  for (const [all, by] of [[part ? come : [...now.values()], 1], [part ? gone : [], -1]] as const) for (const c of all) {
     const h = Math.round(c.h * 2), r = Math.round(c.r * 8), key = (h * 64 + r) * 128 + Math.round(c.thick * 100); let t = sizes.get(key);
     if (!t) { t = new Float32Array(N); const like = { h: h / 2, r: r / 8, thick: c.thick }; for (let i = 0; i < N; i++) t[i] = taken(like, Math.sqrt((i + 0.5) / 8)); sizes.set(key, t); }
     const x0 = Math.max(0, Math.floor((c.x - FAR) / DOT)), x1 = Math.min(W - 1, Math.floor((c.x + FAR) / DOT)), z0 = Math.max(0, Math.floor((c.z - FAR) / DOT)), z1 = Math.min(H - 1, Math.floor((c.z + FAR) / DOT));
-    for (let j = z0; j <= z1; j++) for (let i = x0, dz = (j + 0.5) * DOT - c.z; i <= x1; i++) { const dx = (i + 0.5) * DOT - c.x, q = (dx * dx + dz * dz) * 8 | 0; if (q < N) sum[j * W + i] += t[q]; }
+    for (let j = z0; j <= z1; j++) for (let i = x0, dz = (j + 0.5) * DOT - c.z; i <= x1; i++) { const dx = (i + 0.5) * DOT - c.x, q = (dx * dx + dz * dz) * 8 | 0; if (q >= N) continue; const k = j * W + i; if (!part) sum[k] += t[q]; else if (i && j && i < W - 1 && j < H - 1) { sum[k] += by * t[q]; D![k * 2] = THREE.DataUtils.toHalfFloat(Math.max(0, Math.min(4, sum[k]))); } }
   }
+  if (part) { had.was = now; old!.needsUpdate = true; return old!; } // (what the wood is on the whole, past its edge, is no other for a few trees)
   // Past its edge the wood goes on, no thicker or thinner than elsewhere: the outermost dots, which reach on for ever, are what it is on the whole.
   let all = 0, n = 0; for (const s of sum) if (s > 0.05) { all += s; n++; }
   for (let i = 0; i < W; i++) sum[i] = sum[(H - 1) * W + i] = all / (n || 1); for (let j = 0; j < H; j++) sum[j * W] = sum[j * W + W - 1] = all / (n || 1);
-  const to = THREE.DataUtils.toHalfFloat, same = old && old.image.width === W && old.image.height === H, d = same ? old.image.data as unknown as Uint16Array : new Uint16Array(W * H * 2);
+  const to = THREE.DataUtils.toHalfFloat, d = same ? old.image.data as unknown as Uint16Array : new Uint16Array(W * H * 2);
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i; d[k * 2] = to(Math.min(4, sum[k])); if (!same) d[k * 2 + 1] = to(ground((i + 0.5) * DOT, (j + 0.5) * DOT)); }
   const t = same ? old : new THREE.DataTexture(d, W, H, THREE.RGFormat, THREE.HalfFloatType);
-  t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+  t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; kept.set(t, { sum, was: now }); return t;
 }
 
 /** The same for one place on the ground (metres), for the eye that gets used to it: 1 in the open. */

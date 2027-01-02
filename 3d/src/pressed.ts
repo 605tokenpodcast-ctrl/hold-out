@@ -2,7 +2,7 @@
  * Snow that's really pushed down: by boots and snowshoes, hooves and paws, the toboggan, and your legs as you wade. Everything that has gone into
  * the snow near you is drawn from straight above into a picture of how far down it went (`Pressed.draw`), and the ground there is drawn in
  * pieces fine enough to follow it, in place of its own squares. So a print has walls that hide its floor and throw their shade into it.
- * Looks only. Farther off, on ice and on drifts, and on devices short of time, prints lie flat on the ground as they always have (fx.ts, grooves.ts).
+ * Looks only. It goes into drifts too (drifts.ts). Farther off, on ice, and on devices short of time, prints lie flat on the ground as they always have (fx.ts, grooves.ts).
  */
 import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
@@ -11,7 +11,8 @@ import { SWEPT, deepAt, packed } from '../../src/sim/winter';
 import { Tile } from '../../src/sim/world';
 import { FIRES } from './firemarks';
 import { S, clamp, patch, type Patch } from './kit';
-import { CUTS, isLake, type Land } from './land';
+import type { Drifts } from './drifts';
+import { CUTS, SWEEP, isLake, type Land } from './land';
 import { DOWN, EDGE, FAR, NEAR, ORDER, P, asks, rimOff, type Bearing } from './snowmap';
 
 const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
@@ -36,7 +37,7 @@ const PIECE = {
     float a = position.x, b = position.z; vec4 w = a + b <= 1.0 ? vec4(1.0 - a - b, a, b, 0.0) : vec4(0.0, 1.0 - b, 1.0 - a, a + b - 1.0), lie = vec4(0.0), k; vec3 c, tone = vec3(0.0);
     for (int i = 0; i < 4; i++) { k = sqLie[i]; c = floor(vec3(k.w / 65536.0, mod(k.w / 256.0, 256.0), mod(k.w, 256.0))) / 255.0; tone += c * c * w[i]; lie += vec4(k.x, k.y, sqrt(max(0.0, 1.0 - k.y * k.y - k.z * k.z)), k.z) * w[i]; }
     vec2 at = sq.xy + (sq.z > 0.0 ? vec2(a, b) * normal.y * ${CELL.toFixed(1)} : vec2(0.0)); vCover = sqCover * w; vColor = vec4(tone, 1.0);
-    wpp = vec4(at.x, lie.x + (sq.z > 0.0 ? pressed(at, sq.z) : 0.0), at.y, 1.0); wnn = lie.yzw; transformed = wpp.xyz - vec3(0.0, position.y * 0.07, 0.0);
+    wpp = vec4(at.x, lie.x, at.y, 1.0); wnn = lie.yzw; ${SWEEP.main} if (sq.z > 0.0) wpp.y += pressed(at, sq.z); transformed = wpp.xyz - vec3(0.0, position.y * 0.07, 0.0);
     transformedNormal = normalMatrix * wnn; vNormal = normalize(transformedNormal);
   }`,
 };
@@ -112,7 +113,8 @@ export class Layer implements Bearing {
   readonly at = new Set<number>();
   /** Those of them something's heaped up on. */
   readonly heaped = new Set<number>();
-  constructor(private of: Pressed) {}
+  /** `smooth`: all it has is broad and even, so where there's nothing else the ground needn't be drawn any finer than from afar. */
+  constructor(private of: Pressed, readonly smooth = false) {}
   get on() { return this.of.on; }
   /** All of it is about to be laid again. */
   begin() { this.at.clear(); this.heaped.clear(); this.of.stale(); }
@@ -143,8 +145,8 @@ export class Pressed {
   private fine = new Map<number, Float32Array>(); private rooms = new Map<number, number>();
   private dirty = true; private laid = true; private at = new THREE.Vector2(1e9, 0); private eye = new THREE.Vector2(1e9, 0); private till = 0; private worn = -1; private lay = '';
 
-  /** `other`: ground someone else draws at a point in tiles (drifts and what moose have trodden). */
-  constructor(private g: Game, private land: Land, private other: (x: number, y: number) => boolean) {
+  /** `other`: ground someone else draws at a point in tiles (what moose have trodden). `over`: what lies on the ground and can be pushed down with it (drifts.ts). */
+  constructor(private g: Game, private land: Land, private other: (x: number, y: number) => boolean, private over: Pick<Drifts, 'has' | 'points' | 'hole' | 'finer'> | null = null) {
     this.wide = g.world.w * 2; this.material = pressedGround(land.spec);
     // (Never seen: it's here so that the pieces' shader is made with all the others at the start (World3D.makeShaders), also where the pace only gets to them later on.)
     this.ink(this.rim); const first = new THREE.Mesh(piece(1), this.material); first.geometry.instanceCount = 1; first.visible = false; first.receiveShadow = true; first.frustumCulled = false; this.group.add(this.first = first);
@@ -157,7 +159,14 @@ export class Pressed {
     const at = this.rim.geometry.attributes.rim as THREE.InstancedBufferAttribute; let n = 0; for (const s of out) if (n < at.count) at.setXYZ(n++, (s % W + 0.5) * CELL, (Math.floor(s / W) + 0.5) * CELL, CELL / 2);
     if (!n) at.setXYZ(n++, 0, 0, 0); (this.rim.geometry as THREE.InstancedBufferGeometry).instanceCount = n; at.needsUpdate = true; // (one of no size is always drawn, so its shader is made at the start)
   }
-  layer(): Layer { const l = new Layer(this); this.layers.push(l); return l; }
+  /** Asked before it's settled what ground is drawn from here: whoever heaps up what has been walked on does it now (mounds.ts). */
+  humps: ((me: THREE.Vector3) => void) | null = null;
+  /** Whether anyone but `own` has left marks somewhere, so far round it (metres), on ground that can all be drawn from here. */
+  marked(own: Layer, x: number, z: number, r: number): boolean {
+    let some = false; for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) { if (!this.room(i, j)) return false; some ||= this.layers.some((l) => l !== own && l.at.has(j * this.wide + i)); }
+    return some;
+  }
+  layer(smooth = false): Layer { const l = new Layer(this, smooth); this.layers.push(l); return l; }
   /** Something that draws marks into the snow (`intoSnow`). */
   ink(o: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>) { o.frustumCulled = false; this.marks.add(o); this.inked.push(o.material); }
 
@@ -183,7 +192,7 @@ export class Pressed {
   room(i: number, j: number): number {
     const k = j * this.wide + i, had = this.rooms.get(k); if (had !== undefined) return had;
     const { w, h, tiles } = this.g.world, x = i >> 1, y = j >> 1, R = this.land.relief; let v = 9;
-    if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1 || this.other((i + 0.5) / 2, (j + 0.5) / 2)) v = 0;
+    if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1 || this.other((i + 0.5) / 2, (j + 0.5) / 2) || this.over?.finer((i + 0.5) / 2, (j + 0.5) / 2) && !this.over.has(k)) v = 0;
     else if (R.cuts.has(i, j)) v = 9; // (it goes by the very spot there: `roomAt`)
     else {
       const t = tiles[y * w + x]; if (isLake(t) || t === Tile.Creek) v = 0;
@@ -227,22 +236,22 @@ export class Pressed {
 
   /** Which squares are drawn finely, and how finely. */
   private pick(me: THREE.Vector3, eye: THREE.Vector3) {
-    this.laid = false; this.at.set(me.x, me.z); this.eye.set(eye.x, eye.z);
-    const W = this.wide, want: { s: number; d: number }[] = [], seen = new Set<number>();
-    for (const l of this.layers) for (const s of l.at) {
-      if (seen.has(s) || !this.room(s % W, Math.floor(s / W))) continue; seen.add(s);
+    this.humps?.(me); this.laid = false; this.at.set(me.x, me.z); this.eye.set(eye.x, eye.z);
+    const W = this.wide, want: { s: number; d: number }[] = [], seen = new Set<number>(), plain = new Set<number>();
+    for (const l of [...this.layers].sort((a, b) => +a.smooth - +b.smooth)) for (const s of l.at) {
+      if (seen.has(s) || !this.room(s % W, Math.floor(s / W))) continue; seen.add(s); if (l.smooth) plain.add(s);
       const d = Math.hypot((s % W + 0.5) * CELL - me.x, (Math.floor(s / W) + 0.5) * CELL - me.z); if (d < REACH) want.push({ s, d });
     }
     if (want.length > KEPT) { want.sort((a, b) => a.d - b.d); want.length = KEPT; }
     const cut = want.filter((q) => this.cut(q.s)); if (cut.length > CUT) { cut.sort((a, b) => a.d - b.d); const over = new Set(cut.slice(CUT)); want.splice(0, want.length, ...want.filter((q) => !over.has(q))); }
     const now = new Set(want.map((q) => q.s)); for (const s of [...this.fine.keys()]) if (!now.has(s)) this.give(s);
-    for (const { s } of want) if (!this.fine.has(s)) { const d = new Float32Array(KNOWN * (this.cut(s) ? BITS : 1)); this.fine.set(s, d); this.land.hole(s, true); this.ask(s, d); } // (in that order: it tells how the ground lies once it's drawn from here)
+    for (const { s } of want) if (!this.fine.has(s)) { const d = new Float32Array(KNOWN * (this.cut(s) ? BITS : 1)); this.fine.set(s, d); this.land.hole(s, true); this.over?.hole(s, true); this.ask(s, d); } // (in that order: it tells how the ground lies once it's drawn from here)
     this.rims(now); const many = this.mesh.map(() => 0);
     // (One with no size to it is always drawn, or the shader would be made at the first print.)
     const small = this.bits.map(() => 0); for (const m of this.mesh) { this.about(m, 'sq').setXYZ(0, 0, 0, -1); }
     many[many.length - 1] = 1;
     for (const { s } of want) {
-      const x = s % W * CELL, z = Math.floor(s / W) * CELL, d = Math.hypot(x + CELL / 2 - eye.x, z + CELL / 2 - eye.z), l = d < AWAY[0] ? 0 : d < AWAY[1] ? 1 : 2;
+      const x = s % W * CELL, z = Math.floor(s / W) * CELL, d = Math.hypot(x + CELL / 2 - eye.x, z + CELL / 2 - eye.z), l = plain.has(s) || d >= AWAY[1] ? 2 : d < AWAY[0] ? 0 : 1;
       const known = this.fine.get(s)!; if (known.length > KNOWN) {
         const m = this.bits[l], sq = this.about(m, 'sq'), to = ABOUT.map(([k]) => this.about(m, k).array as Float32Array), blur = CELL / CUTS / FINE_CUT[this.step][l] * 0.7;
         for (let b = 0; b < BITS; b++) { const n = small[l]++; sq.setXYZ(n, x + b % CUTS * CELL / CUTS, z + Math.floor(b / CUTS) * CELL / CUTS, blur); for (let k = 0; k < 16; k++) { to[0][n * 16 + k] = known[b * KNOWN + k]; to[1][n * 16 + k] = known[b * KNOWN + 16 + k]; } }
@@ -254,13 +263,13 @@ export class Pressed {
     [...this.mesh, ...this.bits].forEach((m, k) => { const l = k % this.mesh.length, n = (k < this.mesh.length ? many : small)[l]; m.geometry.instanceCount = n; m.visible = n > 0; for (const k of ['sq', ...ABOUT.map((q) => q[0])]) { const a = this.about(m, k); a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } });
   }
   private about(m: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>, k: string) { return m.geometry.attributes[k] as THREE.InstancedBufferAttribute; }
-  private give(s: number) { this.fine.delete(s); this.land.hole(s, false); }
+  private give(s: number) { this.fine.delete(s); this.land.hole(s, false); this.over?.hole(s, false); }
   private corner = new Float32Array(12); private points = new Float32Array(12 * (CUTS + 1) ** 2);
-  private cut(s: number) { return this.land.relief.cuts.has(s % this.wide, Math.floor(s / this.wide)); }
+  private cut(s: number) { return this.land.relief.cuts.has(s % this.wide, Math.floor(s / this.wide)) || !!this.over?.has(s); }
   private ask(s: number, to: Float32Array) {
     const i = s % this.wide, j = Math.floor(s / this.wide), D = this.corner;
     if (to.length > KNOWN) { // each bit of it, by the very points it's cut to
-      const D = this.points; if (!this.land.points(s, D)) return;
+      const D = this.points; if (this.over?.has(s)) this.over.points(s, D); else if (!this.land.points(s, D)) return;
       for (let b = 0; b < BITS; b++) for (let k = 0; k < 4; k++) { const o = ((Math.floor(b / CUTS) + (k >> 1)) * (CUTS + 1) + b % CUTS + (k & 1)) * 12, t = b * KNOWN + k * 4; to[t] = D[o]; to[t + 1] = D[o + 1]; to[t + 2] = D[o + 3]; to[t + 3] = inOne(D[o + 8], D[o + 9], D[o + 10]); for (let q = 0; q < 4; q++) to[t + 16 + q] = D[o + 4 + q]; }
       return;
     }

@@ -49,13 +49,14 @@ import {
 import type { Ui } from '../../src/ui/ui';
 import type { World } from './host';
 import { Build, S, U, clamp, cutMid, dispose, ease, mix, treeGone, WHOLE } from './kit';
-import { freeTextures, makeTextures, type Textures } from './paint';
+import { freeTextures, makeTextures, painted, type Textures } from './paint';
 import { CUTS, Land } from './land';
 import { UPRIGHT, fallenAs, fallenReady } from './logs';
 import { Plants, TURN, isTree, leafOn, type Spot } from './plants';
 import { BODY } from './figure';
 import { DETAIL, freeModels, modelReady } from './models';
-import { Sky } from './sky';
+import { SKY_AHEAD, Sky } from './sky';
+import { photosReady } from './photos';
 import { Camp, inHearth, ringOf } from './camp';
 import { beatsIn, begin, lastsFor, packOff, saysOf, type Act, type Doing as Showing } from './acts';
 import { ACTS, actFor, loadActs } from './acts/late';
@@ -86,6 +87,7 @@ import { treeDown } from './bodysounds';
 import type { Fell } from './felled';
 import { AWAY, Doing, LASTS, LAYING, TOOL, deedOf, from, type Place } from './deeds';
 import { cough, pop } from './firenoise';
+import { HandOver, shown } from './handover';
 import { HuntLook, jobSpot, type JobSpot } from './hunt3d';
 import { lieOf } from './guts';
 import type { Press } from './wake';
@@ -99,6 +101,7 @@ import { Tracks, wade } from './tracks';
 import { Contact, type Patch } from './contact';
 import { Brush } from './brush';
 import { Drifts } from './drifts';
+import { Wade } from './wade';
 import { FarCountry } from './far3d';
 import { Grooves } from './grooves';
 import { Pressed, loose } from './pressed';
@@ -148,12 +151,16 @@ const RADIO_MS = 5200;
 const OWED = 75;
 /** And how long an animal may be (seconds): one that's heard and not there for longer would be stranger than a stop. */
 const LATE = 20;
+/** What has come into sight together: the kinds whose shaders are still to be asked for, and those asked for. */
+interface Comer { kinds: THREE.Object3D[]; come: THREE.Mesh[]; late: Program[]; isReady(): boolean }
 /** How much wider your eyes open in the dark while the headlamp isn't ready: without it a night in the woods was all but black, for up to a minute if it fell right after the start. */
 const PEER = 3;
 /** How white the country is to the eye, by the depth of its snow (0..1): a first thin fall that leaves grass and bare patches throws back nearly as much of the moon and a fire as deep snow does. */
 export const whiteBy = (snow: number) => ease(0.03, 0.5, snow);
 /** A layer nothing is on but for what's drawn by itself, once (`drawOnly`). */
 const OWN = 9;
+/** About how many stops raise() makes, for the bar. */
+const STEPS = 190;
 /** A press this short and still is a tap (as in the shared interface). */
 const TAP_MS = 350, SLOP = 10;
 const turnBy = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -181,7 +188,7 @@ export default class World3D implements World {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 1200);
   private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private far!: FarCountry; private grooves!: Grooves; private pressed!: Pressed; private contact!: Contact; private drifts!: Drifts; private glow = new Glow(); private shimmer = new Shimmer(); private brush = new Brush();
-  private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs; private wild!: Puffs; private airs!: BeastAir; private smoke!: Smoke; private drips!: Drips; private clumps!: Clumps; private rubs!: Rubs; private shafts!: Shafts; private beam = new Beam(); private lampGlow: LampGlow | null = null;
+  private marks!: Marks; private wade!: Wade; private puffs!: Puffs; private sparks!: Puffs; private wild!: Puffs; private airs!: BeastAir; private smoke!: Smoke; private drips!: Drips; private clumps!: Clumps; private rubs!: Rubs; private shafts!: Shafts; private beam = new Beam(); private lampGlow: LampGlow | null = null;
   /** A flame that's never lit. three.js throws the flames' shader out with the last of them, so without this each new fire had it made again. */
   private pilot!: Flame;
   private you!: Person;
@@ -216,7 +223,7 @@ export default class World3D implements World {
   private mark!: THREE.Mesh;
   private lastTile = -1; private minuteAcc = 0; private saveAcc = 0; private gain = 0; private heading = { x: 0, y: 0 };
   private mirror!: Mirror; private painted!: Shore; private frames = 0; private ready = false; private soon!: Ahead;
-  private seasonKey = '';
+  private seasonKey = ''; private turning: Generator<void, void, void> | null = null; private minuteWas = 0;
 
   // ---------- Set-up ----------
 
@@ -229,46 +236,56 @@ export default class World3D implements World {
   init(data: unknown) {
     const d = data as { game: Game; ui: Ui; early?: boolean };
     this.g = d.game; this.ui = d.ui; this.early = !!d.early;
-    (d.ui as unknown as { scene: World3D }).scene = this;
   }
 
-  create(renderer: THREE.WebGLRenderer) {
-    const g = this.g, w = g.world;
-    this.renderer = renderer;
-    this.tex = makeTextures();
+  create(renderer: THREE.WebGLRenderer) { for (const _ of this.raise(renderer)); }
+  /** The run has its world. Till then whoever builds it (host.ts, warm.ts) leaves it alone, or lets it go. */
+  up = false;
+  /**
+   * Sets up the world, stopping for breath: on a PC with a slow processor it's ten seconds all told, and a page that stands still that long looks as if it had hung. What's left for while
+   * the graphics card makes its shaders (waits) is the finely cut ground further off.
+   */
+  *raise(renderer: THREE.WebGLRenderer): Generator<void, void, void> {
+    const g = this.g, w = g.world; let n = 0; const on = () => {  this.waiting(Math.min(1, n++ / STEPS), PARTS.world); };
+    this.renderer = renderer; on(); yield;
+    if (photosReady()) for (const _ of painted()) { on(); yield; } this.tex = makeTextures(); on(); yield;
     this.expo = new Float32Array(w.w * w.h);
     for (let y = 0; y < w.h; y++) for (let x = 0; x < w.w; x++) this.expo[g.idx(x, y)] = exposureOf((a, b) => g.tileAt(a, b), x, y);
-    this.land = new Land(w, this.tex);
-    this.plants = new Plants(g, this.land, this.tex);
-    this.sky = new Sky(g); this.sky.clouds.ask(renderer); this.land.sea.ask(renderer); this.sky.floor = (x, z) => this.floor(x / S, z / S);
+    this.land = new Land(w, this.tex, true); for (const _ of this.land.rise()) { on(); yield; }
+    on(); yield; this.plants = new Plants(g, this.land, this.tex); on(); yield;
+    if (photosReady()) for (const _ of painted(SKY_AHEAD)) { on(); yield; } this.sky = new Sky(g); on(); yield; this.sky.clouds.ask(renderer); this.land.sea.ask(renderer); this.sky.floor = (x, z) => this.floor(x / S, z / S);
     this.mirror = new Mirror(this.land); this.painted = new Shore(); this.land.wu.uShore.value = this.painted.tex; this.land.wu.uAt.value = this.painted.aim;
-    this.scene.fog = this.sky.fog;
+    this.scene.fog = this.sky.fog; on(); yield;
     const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`; // whose trail, worn ground, mess and shelters these are on this device
     if (run) tidyUp(run);
     this.camp = new Camp(g, this.land, this.plants, this.tex, run); this.camp.yaw = () => this.yaw; this.camp.own = () => this.own; this.camp.spat = (k, far) => { if (!this.room) pop(k, fireFall(far)); }; this.drifts = new Drifts(g, this.land, this.camp, run); const finer = (x: number, y: number) => this.land.finer(x, y) || this.drifts.finer(x, y), cut = (x: number, y: number) => ((R, i, j) => (R.cuts.has(i, j) ? R.boggy(i, j) ? CUTS / 2 : CUTS : finer(x, y) ? 4 : 0))(this.land.relief, Math.floor(x * 2), Math.floor(y * 2)), banks = (x: number, y: number) => { const n = cut(x, y); return this.pressed?.banked(x, y) ? Math.max(6, n * 2) : n; };
-    this.marks = new Marks(this.tex, (x, y) => this.floor(x, y), undefined, (x, y) => cut(x, y) > 0);
+    const snowy = (x: number, y: number) => this.floor(x, y) + this.plants.heaps.high(x, y); // (on a mound of snow they lie on that)
+    this.marks = new Marks(this.tex, snowy, undefined, (x, y) => cut(x, y) > 0); this.marks.afloat = (x, y) => this.land.pooled(x, y) > 0.03;
+    this.wade = new Wade(this.land, (x, y) => g.inBounds(Math.floor(x), Math.floor(y)) && g.tileAt(Math.floor(x), Math.floor(y)) === Tile.Creek, this.tex); this.land.group.add(this.wade.mesh);
     this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog, banks);
     this.puffs = new Puffs(200, this.tex.puff, this.sky.fog); this.wild = new Puffs(POOL, this.tex.puff, this.sky.fog); this.airs = new BeastAir(this.wild); this.sparks = new Puffs(300, null, this.sky.fog); this.smoke = new Smoke(this.tex.smoke, this.sky.fog); this.pilot = new Flame(0, this.tex.flame); this.pilot.mesh.visible = false;
     this.clumps = new Clumps((x, z) => this.floor(x / S, z / S), (x, y, z, big) => { this.powder(x, y, z, big); if (big > 0.4 && !this.room) clumpDown({ x: x / S, y: z / S }, big); });
     this.drips = new Drips((x, z) => this.floor(x / S, z / S), (x, y, z) => this.dripped(x, y, z));
     this.shafts = new Shafts(() => this.crowns(), (x, z) => this.floor(x / S, z / S));
     this.animals = new Animals(g, {
-      floor: (x, y) => this.floor(x, y), eased: (x, y) => this.land.eased(x, y), tree: (x, y) => this.treeOn(x, y),
+      floor: (x, y) => this.floor(x, y), bed: this.bed, eased: (x, y) => this.land.eased(x, y), tree: (x, y) => this.treeOn(x, y),
       heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
     });
-    this.grooves = new Grooves((x, y) => this.floor(x, y)); this.marks.group.add(this.grooves.mesh);
+    this.grooves = new Grooves(snowy); this.marks.group.add(this.grooves.mesh);
     this.tracks = new Tracks(g, this.marks, run, (x, y) => !!this.treeOn(x, y), this.grooves); this.rubs = new Rubs(g, this.camp.mats, (x, y) => this.floor(x, y));
-    this.pressed = new Pressed(g, this.land, finer); this.land.group.add(this.pressed.group); for (const o of [this.marks, this.grooves]) { o.snow = this.pressed.layer(); this.pressed.ink(o.inks); }
+    this.pressed = new Pressed(g, this.land, (x, y) => this.land.finer(x, y), this.drifts); this.land.group.add(this.pressed.group); for (const o of [this.marks, this.grooves]) { o.snow = this.pressed.layer(); this.pressed.ink(o.inks); }
     this.mess = new Mess(g, (x, y) => this.floor(x, y), run, (x, y) => { const i = Math.floor(x), j = Math.floor(y); return !g.inBounds(i, j) || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(i, j)) || (g.objIndex.get(g.idx(i, j)) ?? []).some((o) => g.amountOf(o) > 0) || this.camp.solids.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + 0.3); }, () => this.camp.mats.scan);
     this.far = new FarCountry(g, this.land, this.plants, this.tracks, this.animals, this.camp, (x, y) => this.floor(x, y), () => this.crowns(), this.sky.fog, (x, y, off) => sound.call(off ? 'brush' : 'snap', { x, y }, off ? 0.8 : 0.4));
-    this.far.worn.snow = this.pressed.layer(); this.pressed.ink(this.far.worn.inks); this.camp.wells.snow = this.pressed.layer(); this.pressed.ink(this.camp.wells.inks); this.press();
+    this.far.worn.snow = this.pressed.layer(); this.pressed.ink(this.far.worn.inks); this.camp.wells.snow = this.pressed.layer(); this.pressed.ink(this.camp.wells.inks);
+    const humps = this.plants.mounds, heap = humps.snow = this.pressed.layer(true); this.pressed.ink(humps.ink.inks); humps.onSend = () => this.pressed.stale(); this.plants.heaps.onNew = () => this.tracks.shifted(); this.pressed.humps = (me) => humps.press(me.x, me.z, (x, z, r) => this.pressed.marked(heap, x, z, r)); this.press();
     this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev; this.plants.banked = (x, y) => this.drifts.at(x, y); this.plants.onFell = (e, o, way) => this.crash(e, o, way);
-    this.you = new Person('you', this.tex); rime(g, 9);
+    this.you = new Person('you', this.tex); this.you.body.wear.wade.value = this.wade.boots; rime(g, 9);
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = !o.userData.small; o.receiveShadow = true; } });
     this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y)); this.rides.water = this.animals.water = this.camp.water = (x, z) => this.land.sea.heightAt(x, z);
     for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xff9f56, 0, 16, FIRE_DECAY); this.fires.push(l); this.scene.add(l); }
     this.lamp.castShadow = true; this.lamp.shadow = this.casts.shade as unknown as THREE.SpotLightShadow; this.sky.sun.shadow.autoUpdate = false;
-    this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming(), this.early ? Math.max(2, (navigator.hardwareConcurrency || 4) - 2) : 1);
+    this.hand = new HandOver(renderer); this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming(), this.early ? Math.max(2, (navigator.hardwareConcurrency || 4) - 2) : 1);
+    this.soon.known = () => !(this.owing = this.owing.filter((p) => !p.isReady())).length; this.soon.gave = (o) => { this.hand.add([(o as THREE.Mesh).material].flat().flatMap(shown)); };
     this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false, toneMapped: false }));
     this.mark.visible = false; this.mark.renderOrder = 30;
     this.hunt = new HuntLook(g, this.camp.mats, (x, y) => this.floor(x, y)); this.scene.add(this.hunt.group);
@@ -279,6 +296,8 @@ export default class World3D implements World {
     for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; let n = 0; for (let d = 1; d < 16; d++) { const x = Math.floor(g.s.x + Math.sin(a) * d), y = Math.floor(g.s.y - Math.cos(a) * d); if (g.inBounds(x, y) && [Tile.Water, Tile.Deep].includes(g.tileAt(x, y))) n++; } if (n > best) { best = n; this.cam.yaw = a + 0.35; } }
     this.yaw = -this.cam.yaw;
     look3d.yaw = this.cam.yaw;
+
+    on(); yield; for (const _ of this.land.turn(g.season)) { on(); yield; } on(); yield; for (const _ of this.land.cuts(g.s.x, g.s.y, renderer.extensions.has(OWN_TIME) ? 24 : Infinity)) { on(); yield; }
 
     this.introDue = !this.ui.touring && g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
     // A tree felled takes its shade with it straight away (#135: a sharpened axe fells one inside the hour).
@@ -299,6 +318,8 @@ export default class World3D implements World {
     this.cam.y = this.me.y;
     // The game was closed on an animal: it didn't wait.
     if (g.s.quarry && !this.ui.touring) { g.loose(null); this.ui.save(); }
+    this.up = true; (this.ui as unknown as { scene: World3D }).scene = this; // (the shared interface does without a world till it's there)
+    this.note?.next();
   }
 
   resize(w: number, h: number) {
@@ -327,7 +348,7 @@ export default class World3D implements World {
   /** Snow's pushed down for real (pressed.ts) on what has the time for it. */
   private press() {
     if (!this.pressed.set(this.renderer, pace.level, this.fast())) return; const g = this.g, w = g.world.w;
-    this.tracks.loose = this.pressed.on ? (x, y) => loose(g, x, y, (this.land.shade[Math.floor(y) * w + Math.floor(x)] ?? 0) / 255) : null; this.tracks.shifted(); this.far.relay(); this.camp.stood(undefined, true);
+    this.tracks.loose = this.pressed.on ? (x, y) => loose(g, x, y, (this.land.shade[Math.floor(y) * w + Math.floor(x)] ?? 0) / 255) : null; this.tracks.shifted(); this.far.relay(); this.camp.stood(undefined, true); this.plants.mounds.press(0, 0, () => false);
   }
   /** Metres off at which the ground starts to be drawn coarsely. */
   private fineTo = 0;
@@ -394,8 +415,8 @@ export default class World3D implements World {
     if (!r.extensions.has(OWN_TIME)) { if (this.early || this.told > 1) return false; if (!this.told++) { this.waiting(0); this.note?.creep(); } this.came = this.frames; return true; } // (here they're all made at the first picture, and the page stands still for it: so that's said first, and given the time to be seen)
     if (!this.asked && !this.note && !this.early) { this.waiting(0); return true; } // (said before anything's asked for: the page may have no time for it then)
     if (!this.asked) { playedIn(r, false); this.asked = true; this.rest = null; this.rehearse(); return true; }
-    const all = r.info.programs as unknown as Program[], done = all.reduce((n, p) => n + +p.isReady(), 0), on = done < all.length || this.pictures === null || this.pictures.length > 0 || this.readUp(all, this.early ? 8 : 40); // (read only once they're all there: asked anything while it's still making some, Windows answered after eleven seconds)
-    if (on) this.handOver(this.early ? 8 : 24);
+    const all = r.info.programs as unknown as Program[], done = all.reduce((n, p) => n + +p.isReady(), 0), on = done < all.length || !this.land.whole || this.pictures === null || this.hand.wants(this.pictures) || this.readUp(all, this.early ? 8 : 40); // (read only once they're all there: asked anything while it's still making some, Windows answered after eleven seconds)
+    if (on) { const t = performance.now(), ms = this.early ? 8 : 24; for (const _ of this.land.cuts(this.g.s.x, this.g.s.y)) if (performance.now() - t > ms) break; if (performance.now() - t < ms) this.handOver(ms); }
     if (on) { this.waiting(all.reduce((n, p) => n + 0.9 * +p.isReady() + 0.09 * +this.met.has(p), 0) / all.length); this.came = this.frames; } return on;
   }
   private came = 0;
@@ -407,40 +428,39 @@ export default class World3D implements World {
   private pictures: THREE.Texture[] | null = null;
   /** Hands the graphics card the pictures of what's in sight (bark, cloth, ground) while its shaders are being made, for about `ms`: all together, unpacked one after another, they're a second's stop at the first draw. */
   private handOver(ms: number) {
-    const t = performance.now();
     if (!this.pictures) {
       const all = new Set<THREE.Texture>(), { properties } = this.renderer as unknown as { properties: { get(m: THREE.Material): { uniforms?: Record<string, THREE.IUniform> } } };
       const add = (x: THREE.Texture | null | undefined) => { if (x?.isTexture && x.version > 0 && !x.isRenderTargetTexture && !(x as THREE.DepthTexture).isDepthTexture && x.image && (x.image as { complete?: boolean }).complete !== false) all.add(x); };
       // (what a shader takes in is known once it's asked for: what's been added to three.js' own materials too)
       this.scene.traverseVisible((o) => { for (const m of [(o as THREE.Mesh).material ?? []].flat()) { for (const v of Object.values(m)) add(v as THREE.Texture); for (const u of Object.values(properties.get(m).uniforms ?? {})) for (const v of [u?.value].flat()) add(v as THREE.Texture); } });
-      this.pictures = [...all];
+      this.pictures = [...all]; this.hand.add(this.pictures, true);
     }
-    while (this.pictures.length && performance.now() - t < ms) this.renderer.initTexture(this.pictures.shift()!);
+    this.hand.step(performance.now(), this.early ? 2 : 4, ms);
   }
   private note: WaitBar | null = null; private told = 0;
   /** Says over the picture that isn't there yet how far its shaders are (0..1): under the page that tells how it starts, for whoever's done with that sooner. */
-  private waiting(k: number) {
-    if (k >= 1 || this.early) { this.note?.end(true); this.note = null; return; }
+  private waiting(k: number, to = PARTS.shaders) {
+    if (k >= 1 && to === PARTS.shaders || this.early) { this.note?.end(true); this.note = null; return; }
     if (!this.note) this.renderer.domElement.after((this.note = new WaitBar(true)).el);
-    this.note.move(k, PARTS.shaders);
+    this.note.move(k, to);
   }
   /** Asks for the shaders of whatever `each` goes through, as part of `scene`. What has no shape yet is left out: three.js would take it for a thing without normals, and then draw all else of that stuff (the whole ground) so too. */
   private ask(each: (f: (o: THREE.Object3D) => void) => void, scene: THREE.Object3D = this.scene, eye: THREE.Camera = this.camera) { this.renderer.compile({ traverse: (f: (o: THREE.Object3D) => void) => { each((o) => { if ((o as THREE.Mesh).geometry?.attributes.position) f(o); }); }, traverseVisible() { /* its lights are the scene's own */ } } as unknown as THREE.Object3D, eye, scene as THREE.Scene); }
   /** Goes through a whole picture, with whatever would be drawn for it only asked for. What's drawn once and kept has then still to be drawn. */
   private rehearse() {
-    const r = this.renderer, draw = r.render; this.rehearsing = true;
-    try { r.render = (scene: THREE.Object3D, eye: THREE.Camera) => { this.ask((f) => { scene.traverseVisible(f); }, scene, eye); }; this.frame(0); if (this.deep()) { this.kept.ask(r); this.rays?.ask(r); } this.ask((f) => { this.scene.traverse((o) => { if (brief((o as THREE.Mesh).material)) f(o); }); }); } finally { r.render = draw; this.rehearsing = false; r.setRenderTarget(null); }
+    const r = this.renderer, draw = r.render; this.rehearsing = this.sky.clouds.blind = true;
+    try { r.render = (scene: THREE.Object3D, eye: THREE.Camera) => { this.ask((f) => { scene.traverseVisible(f); }, scene, eye); }; this.frame(0); if (this.deep()) { this.kept.ask(r); this.rays?.ask(r); } this.ask((f) => { this.scene.traverse((o) => { if (brief((o as THREE.Mesh).material)) f(o); }); }); } finally { r.render = draw; this.rehearsing = this.sky.clouds.blind = false; r.setRenderTarget(null); }
     this.redraw();
   }
   private rest: Generator<void, void, void> | null = null;
   /** What's still wanted once there's a picture: what's hidden, and then all of it again as the lamps light it (or as the day does, if a run opens by night), a few at a time so the game runs on meanwhile. All of it is drawn with once while you stand still, as a driver finishes a shader only then. */
   private *others(): Generator<void, void, void> {
     const r = this.renderer, was = this.lamps()[0].visible, all: THREE.Object3D[] = [], more = this.everything(), cores = navigator.hardwareConcurrency || 4, few = this.early ? cores + 2 : Math.max(2, Math.min(6, cores >> 1)); // (no more than it can be at: a run that starts has to wait for what's under way)
-    all.push(...oneOfEach(this.scene)); more.free(); // (taken out again: what was listed of it is still there to ask for)
+    all.push(...oneOfEach(this.scene)); this.hand.add(all.flatMap((o) => [(o as THREE.Mesh).material].flat().flatMap(shown))); more.free(); // (taken out again: what was listed of it is still there to ask for)
     // (asked for as they'd be by another light, they're asked for as they are once more: three.js draws a thing with the shader it was asked for last, and would wait for it)
     const as = (lit: boolean, f: () => void, what: THREE.Object3D[] = []) => { const now = this.lamps()[0].visible; this.light(lit); try { f(); } finally { this.light(now); if (lit !== now) this.ask((f) => { what.forEach(f); }); } };
     const made = () => r.info.programs as unknown as Program[], busy = () => made().reduce((n, p) => n + +!p.isReady(), 0);
-    this.settled = this.trying = false; this.letShadesGo(); this.shimmer.ask(r, this.camera);
+    this.settled = this.trying = false; this.letShadesGo(); this.shimmer.ask(r, this.camera); this.glow.ask(r);
     let t = performance.now(), may = 4; const late = () => performance.now() - t > may, back = (had = t) => { t = performance.now(); may = clamp((t - had) / 10, 4, 40); }; // (what it may take of a picture's time: no more than is hardly noticed, and no less, or it'd take a slow device minutes)
     // (What's in sight as the lamps light it goes first: dusk, or a first fire, wants all of that at once, and what's hidden comes one thing at a time.)
     const now = oneOfEach(this.scene, true), seen = new Set(now), later = all.filter((o) => !seen.has(o));
@@ -520,6 +540,7 @@ export default class World3D implements World {
   private fast() { return view.canBeSharp && view.dpr === 1; }
 
   destroy() {
+    if (!this.up) { this.dead = true; this.waiting(1); for (const o of Object.values(this)) if (o !== this.g && o !== this.ui && o !== this.renderer && typeof (o as { dispose?: unknown } | null)?.dispose === 'function') (o as { dispose(): void }).dispose(); if (this.tex) freeTextures(this.tex); freeModels(); freeFur(); freeSkins(); freeRides(); return; } // (only half there)
     // #131: nothing scheduled for this run may land after it's gone (a job finishing, the end card, the medic's words).
     this.dead = true;
     for (const t of this.timers) window.clearTimeout(t);
@@ -529,7 +550,7 @@ export default class World3D implements World {
     this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.canopy?.dispose(); if (CANOPY.map.value === this.canopy) { CANOPY.map.value = null; CANOPY.k.value.z = 0; } this.mess.dispose(); this.room?.dispose(); this.soon.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
-    this.land.dispose(); this.kept.dispose(); this.rays?.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.pressed.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.shimmer.dispose(); this.brush.dispose(); this.puffs.dispose(); this.wild.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.beam.dispose(); this.lampGlow?.dispose(); this.casts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
+    this.wade.dispose(); this.land.dispose(); this.kept.dispose(); this.rays?.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.pressed.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.shimmer.dispose(); this.brush.dispose(); this.puffs.dispose(); this.wild.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.beam.dispose(); this.lampGlow?.dispose(); this.casts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
     for (const o of [this.mark, this.pilot.mesh]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex); freeModels(); freeFur(); freeSkins(); freeRides();
   }
@@ -537,6 +558,8 @@ export default class World3D implements World {
   // ---------- The map underfoot ----------
 
   private floor(x: number, y: number) { return this.bare(x, y) + this.drifts.at(x, y); }
+  /** Where feet and hooves come down: on the bottom, where water stands in a bog. */
+  private bed = (x: number, y: number) => this.floor(x, y) - this.land.pooled(x, y);
   /** The same with none of what the wind has banked up (#277): how a shelter keeps you out goes by that. */
   private bare(x: number, y: number) { return this.land.floor(x, y, this.g.lakeFrozen()); }
   /** The wind in what grows (wind.ts): the tops of a wood feel nearly all of it, whatever gets down to you. */
@@ -567,6 +590,7 @@ export default class World3D implements World {
     const s = this.stalk?.place ?? this.g.s, G = this.gave, far = Math.hypot(s.x * S - this.me.x, s.y * S - this.me.z) > 3; this.me.set(s.x * S, this.floor(s.x, s.y) + this.land.eased(s.x, s.y), s.y * S);
     if (far || this.stalk || this.room || this.g.s.exit) { G.x = G.z = 0; this.coast.still(); } // (somewhere else all at once: the step you took for a job stays behind)
     this.own.copy(this.me); if (G.x || G.z) { this.own.x += G.x; this.own.z += G.z; this.own.y = this.floor(this.own.x / S, this.own.z / S) + this.land.eased(this.own.x / S, this.own.z / S); }
+    this.own.y -= this.land.pooled(this.own.x / S, this.own.z / S);
   }
 
   /** Paths you've packed, slush under the snow, and ground worn bare round your camp. */
@@ -1332,6 +1356,7 @@ export default class World3D implements World {
   private thirst = { next: 0, at: -1e9, rasp: false };
 
   frame(ms: number) {
+    if (!this.land.whole && !this.rehearsing) for (const _ of this.land.cuts()); // (nobody waited for it: without it there are square holes in the ground)
     const g = this.g, s = g.s, dt = Math.min(ms, 100) / 1000, real = Math.min(ms, 500) / 1000, paused = this.ui.paused();
     this.now = performance.now();
     U.time.value += real;
@@ -1470,9 +1495,15 @@ export default class World3D implements World {
   private trod(F: Landing) {
     const g = this.g, left = F.foot === 0, limp = bodyMotion(g.s.survivor, g.s.frostbite).limp && left;
     if (F.v > 0.3 && !this.stalk) { quicken(running(F.v, this.laden)); if (this.room) stepIn(this.room.walled, limp, squelch(g.s.survivor.wetness)); else sound.walk(g, limp, this.far.drags); tread(this.laden, left); this.steps++; this.lastFoot = left ? -0.09 : 0.09; }
-    if (!this.room && !this.stalk && !g.s.exit && !F.toes) this.print(F, left); // (toes alone: `tracks.kneel`)
+    if (this.room || this.stalk || g.s.exit) return;
+    if (this.wade.step(F.x, F.z, F.v)) this.spatter(F); else if (!F.toes) this.print(F, left); // (toes alone: `tracks.kneel`)
   }
   private steps = 0; private lastFoot = 0;
+  /** A few drops thrown up by a foot that comes down in water. */
+  private spatter(F: Landing) {
+    const c = mix(0.8, 0.2, this.sky.dark), u = F.x / S, w = F.z / S, y = this.bed(u, w) + this.wade.deep(u, w), any = () => Math.random() - 0.5, v = Math.min(2, F.v); if (v < 0.3) return;
+    for (let i = 0; i < 3 + 3 * v; i++) this.puffs.add(F.x + any() * 0.16, y + 0.02, F.z + any() * 0.16, any() * 1.1, 0.5 + Math.random() * 0.7 * v, any() * 1.1, 0.3, 0.014, 0.022, 0.55, [c, c, c], 7);
+  }
   private print(F: Landing, left: boolean) {
     const g = this.g, x = F.x / S, y = F.z / S, was = this.prints[F.foot], tx = Math.floor(x), ty = Math.floor(y);
     if (Math.hypot(x - was.x, y - was.y) < 0.05 || !g.inBounds(tx, ty)) return; // (in its own print)
@@ -1493,9 +1524,9 @@ export default class World3D implements World {
   }
 
   /** The ground by you, from your own feet, for planting them on a slope. */
-  private under = (dx: number, dz: number) => this.floor((this.own.x + dx) / S, (this.own.z + dz) / S) - this.own.y;
+  private under = (dx: number, dz: number) => this.bed((this.own.x + dx) / S, (this.own.z + dz) / S) - this.own.y;
   /** And how high open water stands there. */
-  private pool = (dx: number, dz: number) => { const x = (this.own.x + dx) / S, y = (this.own.z + dz) / S, t = this.g.tileAt(Math.floor(x), Math.floor(y)); return !isWater(t) || this.g.lakeFrozen() ? null : (t === Tile.Creek ? this.land.relief.creekAt(x, y) : 0) - this.own.y; };
+  private pool = (dx: number, dz: number) => { const x = (this.own.x + dx) / S, y = (this.own.z + dz) / S, t = this.g.tileAt(Math.floor(x), Math.floor(y)); return this.land.pooled(x, y) ? this.floor(x, y) - this.own.y : !isWater(t) || this.g.lakeFrozen() ? null : (t === Tile.Creek ? this.land.relief.creekAt(x, y) : 0) - this.own.y; };
   /** Whether you're on your snowshoes (#197): out of doors, with snow to walk on. */
   private shod() { return !this.room && shod(this.g) && snowCover(this.g.season) > 0.25; }
   /** How deep the snow is you're lifting your feet through, 0..1 (none on a packed trail, on snowshoes or on a crust). */
@@ -1583,7 +1614,7 @@ export default class World3D implements World {
     const R = this.you.root;
     if (this.room) R.position.copy(this.room.at); else { R.position.copy(this.own); R.position.y -= this.sunk; }
     R.rotation.y = this.yaw + this.facingYou(dt, R.position);
-    this.you.update(dt, this.now, st); const had = this.steps; for (const F of this.you.landings()) this.trod(F); this.hunt.wear(this.you, dt, !!this.room);
+    this.you.update(dt, this.now, st); this.wade.update(dt, this.room || this.stalk || s.exit || this.lying ? null : this.own, this.you.soles()); const had = this.steps; for (const F of this.you.landings()) this.trod(F); this.hunt.wear(this.you, dt, !!this.room);
     if (busy && !this.room && this.tracks.loose) for (const shin of this.you.kneeling()) this.tracks.kneel(shin.map((p) => ({ x: p.x, z: p.z, deep: this.floor(p.x / S, p.z / S) - p.y })));
     if (this.steps !== had) {
       const stir = depth || (under > 0.06 ? under * 1.4 : 0);
@@ -1705,9 +1736,11 @@ export default class World3D implements World {
     this.land.nearIce();
     const season = `${g.day}|${Math.floor(g.hour)}|${Math.round(g.season)}`;
     if (season !== this.seasonKey) {
-      this.seasonKey = season; this.land.setSeason(g.season); this.setMarks();
+      this.seasonKey = season; const had = this.turning, { land } = this; this.turning = (function* () { if (had) yield* had; yield* land.turn(g.season, g.s.x, g.s.y); })(); this.setMarks();
       const ice = iceState(g.season); this.land.setIce(ice);
     }
+    // (As the season turns the ground changes its colours a little with every picture. If the clock was put on by a quarter of a day at once, nobody has seen it as it was.)
+    if (this.turning) { const t = performance.now(), leapt = !this.frames || Math.abs(g.s.minute - this.minuteWas) > 360; do if (this.turning.next().done) { this.turning = null; break; } while (leapt || performance.now() - t < 5); } this.minuteWas = g.s.minute;
     const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 2 ? 2 : pace.level < 3 ? 1 : pace.level < 5 ? 0.1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0; wu.uFresh.value = clamp(this.sky.air.snow * 2);
     this.stirWater(r, dt); this.land.surf(r, dt, C.position, this.sky.air.wind, pace.level, this.fast(), this.land.relief.toLake[g.idx(g.tx, g.ty)] < 40);
     if (this.drifts.watch()) this.tracks.shifted();
@@ -1867,34 +1900,37 @@ export default class World3D implements World {
     this.light(lit); try { ask(); for (const o of kinds) for (const m of [(o as THREE.Mesh).material].flat()) { const p = properties.get(m).currentProgram; if (p) all.add(p); } } finally { this.light(was); if (lit !== was) ask(); }
     hurry(this.renderer, [...all].map((p) => p.program)); return [...all];
   }
-  private knew = -1; private veils = new Veils();
+  private knew = -1; private veils = new Veils(); /** What's new in camp has these still to come, by the other light than it was first seen in. */ private owing: Program[] = [];
   /** What's new in camp shows once its shader is made: a moment late, and not after a stop. */
   private unveil() {
     if (!this.renderer.extensions.has(OWN_TIME)) return;
     if (this.knew !== this.camp.built) {
       this.knew = this.camp.built; this.veils.clear(this.comers); // (each thing's own, looked at afresh)
-      if (this.frames) for (const o of oneOfEach(this.camp.group, true)) { const of = this.programs(o, this.lamps()[0].visible); if (of.some((p) => !p.isReady())) this.camp.group.traverse((q) => { if ((q as THREE.Mesh).material === (o as THREE.Mesh).material) this.veils.put(q.layers, of, this.now + OWED * 1000); }); }
+      if (this.frames) for (const o of oneOfEach(this.camp.group, true)) { const now = this.lamps()[0].visible; this.owing.push(...this.programs(o, !now)); const of = this.programs(o, now); if (of.some((p) => !p.isReady())) this.camp.group.traverse((q) => { if ((q as THREE.Mesh).material === (o as THREE.Mesh).material) this.veils.put(q.layers, of, this.now + OWED * 1000); }); }
     }
     this.veils.lift(this.now);
   }
-  private seen = new WeakSet<THREE.Object3D>(); private comers = new Set<THREE.Layers>(); private brought: THREE.Texture[] = [];
+  private seen = new WeakSet<THREE.Object3D>(); private comers = new Set<THREE.Layers>(); private comes: Comer[] = []; private hand!: HandOver;
   /** So does all that comes along, animals, what's left of one, medics, whoever flies by: each is there once its shaders are made, by any light and for its shadow, and its pictures handed over. Of what's new in camp only the shadow's are asked for here. */
   private greet() {
     const r = this.renderer; if (!r.extensions.has(OWN_TIME)) return; if (!this.rest && this.shades.length) this.letShadesGo(); // (the shaders themselves are kept, host.ts)
     const come: THREE.Mesh[] = [], camp: THREE.Mesh[] = [], into = (all: THREE.Mesh[]) => (o: THREE.Object3D) => { if ((o as THREE.Mesh).isMesh && !this.seen.has(o)) { this.seen.add(o); all.push(o as THREE.Mesh); } };
     for (const box of [this.animals.group, this.far.group, this.camp.beasts, this.hunt.group, this.rides.group, this.high.group, this.mess.group]) box.traverse(into(come)); this.camp.group.traverse(into(camp));
-    if (this.frames && come.length + camp.length) {
-      const { properties } = r as unknown as { properties: { get(m: THREE.Material): { programs?: Map<string, Program> } } }, lit = this.lamps()[0].visible, kinds = oneOfEach(come), made = r.info.programs as unknown as Program[], had = new Set(made);
-      if (kinds.length) try { for (const on of [!lit, lit]) { this.light(on); this.ask((f) => { kinds.forEach(f); }); } } finally { this.light(lit); }
-      this.shades.push(...this.askShades(true, [...come, ...camp]));
-      const wants = new Set(made.filter((p) => !had.has(p))); for (const k of kinds) for (const m of [(k as THREE.Mesh).material].flat()) {
-        for (const p of properties.get(m).programs?.values() ?? []) wants.add(p); for (const t of Object.values(m)) if ((t as THREE.Texture | null)?.isTexture && (t as THREE.Texture).image) this.brought.push(t as THREE.Texture);
-      }
-      const late = [...wants].filter((p) => !p.isReady()), till = this.now + LATE * 1000; hurry(r, late.map((p) => p.program));
-      if (late.length) for (const o of camp) this.veils.put(o.layers, late, till);
-      if (late.length || this.brought.length) for (const o of come) { this.comers.add(o.layers); this.veils.put(o.layers, [...late, { isReady: () => !this.brought.length }], till); }
+    const made = r.info.programs as unknown as Program[], till = this.now + LATE * 1000, late = (had: Set<Program>, and: Program[] = []) => { const all = [...new Set([...made.filter((p) => !had.has(p)), ...and])].filter((p) => !p.isReady()); hurry(r, all.map((p) => p.program)); return all; };
+    if (this.frames && camp.length) { const had = new Set(made); this.shades.push(...this.askShades(true, camp)); const all = late(had); if (all.length) for (const o of camp) this.veils.put(o.layers, all, till); }
+    if (this.frames && come.length) {
+      const kinds = oneOfEach(come), pictures = [...new Set(kinds.flatMap((k) => [(k as THREE.Mesh).material].flat().flatMap(shown)))].filter((t) => !this.hand.has(t)), it: Comer = { kinds, come, late: [], isReady: () => !it.kinds.length && it.late.every((p) => p.isReady()) && !this.hand.wants(pictures) };
+      this.hand.add(pictures, true); this.comes.push(it); for (const o of come) { this.comers.add(o.layers); this.veils.put(o.layers, [it], till); }
     }
-    if (this.brought.length) r.initTexture(this.brought.shift()!); // (one to a picture, for each takes its time; one that's there already takes none)
+    // One kind's shaders to a picture, and the next kind's only once the last are nearly there. A dozen at once take every core the computer has: with all of a jay's the game stood still for half a second, four times over.
+    // (Most of a body's kinds share theirs: those that bring none are gone through in the same picture.)
+    const { properties } = r as unknown as { properties: { get(m: THREE.Material): { programs?: Map<string, Program> } } }, lit = this.lamps()[0].visible;
+    for (const it = this.comes[0], end = performance.now() + 4; it && performance.now() < end && it.late.reduce((n, p) => n + +!p.isReady(), 0) < 2;) {
+      const k = it.kinds.shift(), had = new Set(made); if (!k) { this.comes.shift(); break; }
+      try { for (const on of [!lit, lit]) { this.light(on); this.ask((f) => { f(k); }); } } finally { this.light(lit); } if (!it.kinds.length) this.shades.push(...this.askShades(true, it.come));
+      const more = late(had, [(k as THREE.Mesh).material].flat().flatMap((m) => [...properties.get(m).programs?.values() ?? []])); it.late.push(...more); if (more.length) break;
+    }
+    this.hand.step(this.now);
     this.veils.lift(this.now);
   }
   private lamps(): THREE.Light[] { return [...this.fires, this.lamp]; }

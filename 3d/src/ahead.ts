@@ -20,37 +20,39 @@ export const room = (playing: boolean, cores = navigator.hardwareConcurrency || 
 const SOON = 90;
 /** How many may go now. `slow`: those on their way for longer than SOON, which are really being made; `fresh`: those just sent; `kept`: how many of the last eight were there in no time. A browser doesn't keep all of them, so one that's being made among many kept holds up none of the others. */
 export const may = (most: number, slow: number, fresh: number, kept: number) => (kept < 3 ? most - slow - fresh : slow < most ? most * 6 - fresh : 0);
-const limits = new WeakMap<object, (most: number) => void>();
+const limits = new WeakMap<object, (most: number, playing: boolean) => void>();
 /** Says whether `r`'s picture is being played in: fewer are made at once then. */
-export const playedIn = (r: THREE.WebGLRenderer, playing: boolean) => limits.get(r.getContext())?.(room(playing));
+export const playedIn = (r: THREE.WebGLRenderer, playing: boolean) => limits.get(r.getContext())?.(room(playing), playing);
 const firsts = new WeakMap<object, (all: Iterable<WebGLProgram>) => void>();
 /** These are wanted in the picture: of all that wait their turn, they go first. */
 export const hurry = (r: THREE.WebGLRenderer, all: Iterable<WebGLProgram>) => firsts.get(r.getContext())?.(all);
 /**
- * Hands the graphics card its shaders a few at a time, first come first served, but for one that's wanted on the spot.
+ * Hands the graphics card its shaders a few at a time, first come first served while somebody plays, but for one that's wanted on the spot. While a run waits for all of them the longest
+ * go first: the ground's alone takes a PC ten seconds and more, and sent near the end it kept all the others' time waiting for it.
  * Those a browser has kept from an earlier visit are there in no time: while some of the last few were, many more go at once.
  * (three.js asks for a shader and goes on. Later it asks whether that's ready, or for something only a finished one can tell.)
  */
 export function inTurn(gl: WebGL2RenderingContext) {
   if (!gl.getExtension(ASIDE)) return; // made on the spot, as they're asked for
-  const DONE = 0x91b1, queue = new Set<WebGLProgram>(), at = new Map<WebGLProgram, number>(), { linkProgram, getProgramParameter, deleteProgram, useProgram } = gl; let most = room(false), last: boolean[] = [], timer: ReturnType<typeof setTimeout> | 0 = 0;
-  const send = (p: WebGLProgram) => { queue.delete(p); at.set(p, performance.now()); linkProgram.call(gl, p); };
+  const DONE = 0x91b1, queue = new Set<WebGLProgram>(), at = new Map<WebGLProgram, number>(), { linkProgram, getProgramParameter, deleteProgram, useProgram } = gl; let most = room(false), waited = true, last: boolean[] = [], timer: ReturnType<typeof setTimeout> | 0 = 0;
+  const send = (p: WebGLProgram) => { queue.delete(p); long.delete(p); eager.delete(p); at.set(p, performance.now()); linkProgram.call(gl, p); };
   const on = () => {
     timer = 0; if (gl.isContextLost()) { queue.clear(); at.clear(); return; }
     const t = performance.now(); for (const [p, from] of at) if (getProgramParameter.call(gl, p, DONE)) { at.delete(p); last = [...last.slice(-7), t - from < SOON]; }
     const slow = [...at.values()].filter((from) => t - from > SOON).length; let n = may(most, slow, at.size - slow, last.filter(Boolean).length);
-    for (const p of queue) { if (n-- <= 0) break; send(p); }
+    for (const p of waited && n > 0 && n < queue.size ? [...queue].sort((a, b) => +eager.has(b) - +eager.has(a) || long.get(b)! - long.get(a)!) : queue) { if (n-- <= 0) break; send(p); }
     if (queue.size) timer = setTimeout(on, 4);
   };
+  const long = new Map<WebGLProgram, number>(), eager = new Set<WebGLProgram>(), lengthOf = (p: WebGLProgram) => (gl.getAttachedShaders(p) ?? []).reduce<number>((n, s) => n + (gl.getShaderSource(s)?.length ?? 0), 0);
   const first = <A extends unknown[], R>(f: (p: WebGLProgram, ...a: A) => R) => (p: WebGLProgram, ...a: A): R => { if (queue.has(p)) send(p); return f.call(gl, p, ...a); };
-  gl.linkProgram = (p) => { queue.add(p); if (!timer) on(); };
+  gl.linkProgram = (p) => { long.set(p, lengthOf(p)); queue.add(p); if (timer) return; if (waited) timer = setTimeout(on, 0); else on(); }; // (what's asked for in one breath is looked at together)
   gl.getProgramParameter = (p: WebGLProgram, k: number): unknown => { if (queue.has(p)) { if (k === DONE) return false; send(p); } return getProgramParameter.call(gl, p, k); };
-  gl.deleteProgram = (p) => { if (p) { queue.delete(p); at.delete(p); } deleteProgram.call(gl, p); };
+  gl.deleteProgram = (p) => { if (p) { queue.delete(p); at.delete(p); long.delete(p); eager.delete(p); } deleteProgram.call(gl, p); };
   gl.useProgram = (p) => { if (p && queue.has(p)) send(p); useProgram.call(gl, p); };
   gl.getProgramInfoLog = first(gl.getProgramInfoLog); gl.getUniformLocation = first(gl.getUniformLocation); gl.getAttribLocation = first(gl.getAttribLocation);
   gl.getActiveUniform = first(gl.getActiveUniform); gl.getActiveAttrib = first(gl.getActiveAttrib); gl.getUniformBlockIndex = first(gl.getUniformBlockIndex);
-  limits.set(gl, (n) => { most = n; });
-  firsts.set(gl, (all) => { const some = [...all].filter((p) => queue.delete(p)), rest = [...queue]; queue.clear(); for (const p of [...some, ...rest]) queue.add(p); });
+  limits.set(gl, (n, playing) => { most = n; waited = !playing; });
+  firsts.set(gl, (all) => { const some = [...all].filter((p) => queue.delete(p)), rest = [...queue]; queue.clear(); for (const p of some) eager.add(p); for (const p of [...some, ...rest]) queue.add(p); });
 }
 /** What's kept out of sight till its shaders are made, or till it has waited long enough. */
 export class Veils {
@@ -108,6 +110,7 @@ export class Ahead {
   }
   private *draw({ part, of, last }: Part): Generator<void, void, number> {
     this.shown = of; part.layers.enable(0); this.put(of.root); yield;
+    while (!this.known()) yield; // (by lamplight all else in sight is drawn so too)
     if (!this.lamps[0].visible) { this.light(true); this.put(of.root); yield; } // lamps that are out add nothing to the picture
     part.layers.disableAll(); this.out(); this.shown = null; if (last) of.dispose();
   }
@@ -119,7 +122,11 @@ export class Ahead {
   private taken(m: Coming): Part[] { const of = typeof m === 'function' ? m() : speckOf(m), all = partsOf(of.root); if (!all.length) of.dispose(); return all.map((part, i) => ({ part, of, last: i === all.length - 1 })); }
   private next(): Coming | null { for (const m of this.all()) if (!this.done.has(m)) { this.done.add(m); return m; } return null; }
   private light(on: boolean) { for (const l of this.lamps) l.visible = on; }
-  private ask(part: THREE.Object3D) { const lit = this.lamps[0].visible; for (const on of [!lit, lit]) { this.light(on); this.r.compile(part, this.eye, this.scene); } }
+  /** Whether everything in sight can be drawn by lamplight: what's just been built may have its shaders by day alone. */
+  known: () => boolean = () => true;
+  /** Told of each thing as it's asked for: it has pictures too. */
+  gave: (part: THREE.Object3D) => void = () => { };
+  private ask(part: THREE.Object3D) { this.gave(part); const lit = this.lamps[0].visible; for (const on of [!lit, lit]) { this.light(on); this.r.compile(part, this.eye, this.scene); } }
   private coming() { return (this.r.info.programs as unknown as { isReady(): boolean }[]).reduce((n, p) => n + +!p.isReady(), 0); }
   private put(root: THREE.Object3D) { root.position.copy(this.under); this.scene.add(root); }
   /** The graphics card was taken away and is back, without the shaders it had. */

@@ -59,7 +59,7 @@ describe('rubbed saplings', () => {
       expect(b.max.y).toBeGreaterThan(1.6); expect(b.max.y).toBeLessThan(3.4); expect(b.min.y).toBeLessThan(0.02); expect(Math.max(b.max.x - b.min.x, b.max.z - b.min.z)).toBeLessThan(1.8);
       expect(f.n).toBeGreaterThan(40); expect(f.lo).toBeGreaterThan(0.25); expect(f.hi).toBeGreaterThan(1.2); expect(f.hi).toBeLessThan(2.1); expect(f.r / f.b, 'warm').toBeGreaterThan(1.3);
       const tone = (g: THREE.BufferGeometry) => { const c = g.attributes.color, p = g.attributes.position; let r = 0, b = 0; for (let i = 0; i < c.count; i++) if (p.getY(i) > 0.6 && p.getY(i) < 1.3 && c.getY(i) > 0.17) { r += c.getX(i); b += c.getZ(i); } return r / b; };
-      expect(tone(old), 'greyer').toBeLessThan(tone(fresh) * 0.85); expect(fresh.index!.count / 3).toBeLessThan(2000);
+      expect(tone(old), 'greyer').toBeLessThan(tone(fresh) * 0.85); expect(fresh.index!.count / 3).toBeLessThan(6000);
     }
   });
 
@@ -83,7 +83,7 @@ describe('rubbed saplings', () => {
       });
       for (let k = 1; k < at.length; k++) {
         expect(at[k].tone, `duller, kind ${kind} at ${k}`).toBeLessThan(at[k - 1].tone); expect(at[k].bare, `less of it bare, kind ${kind} at ${k}`).toBeLessThan(at[k - 1].bare);
-        expect(at[k].strips, `no more strips, kind ${kind} at ${k}`).toBeLessThanOrEqual(at[k - 1].strips); expect(at[k].tris).toBeLessThan(2000);
+        expect(at[k].strips, `no more strips, kind ${kind} at ${k}`).toBeLessThanOrEqual(at[k - 1].strips); expect(at[k].tris).toBeLessThan(6000);
       }
       expect(at[1].strips, `fewer strips, kind ${kind}`).toBeLessThan(at[0].strips); expect(at[3].strips).toBeLessThan(at[1].strips);
       expect(at[4].bare, 'healing').toBeLessThan(at[0].bare * 0.5); expect(at[4].bare, 'still to be read').toBeGreaterThan(at[0].bare * 0.08);

@@ -32,7 +32,7 @@ const CAN_WAIT = 0.5;
 /** And of the pieces of the groove a load of meat leaves (#255). */
 const DRAWN = 300;
 /** How far each goes down through loose snow, as a share of all there is; and the most a small one ever does (metres). */
-const SINKS: Partial<Record<PrintKind, number>> = { boot: 0.75, snowshoe: 0.24, hoof: 0.95, bear: 0.7, paw: 0.5, hare: 0.2, lope: 0.22, bird: 0.1, drag: 0.35 };
+const SINKS: Partial<Record<PrintKind, number>> = { boot: 0.75, snowshoe: 0.24, hoof: 0.95, bear: 0.7, paw: 0.5, hare: 0.34, lope: 0.3, bird: 0.1, drag: 0.35 };
 /** An animal that has just put a foot down: what it leaves, how long that is (metres), and how much of its weight comes on it beside others that leave the like. */
 const FEET: Partial<Record<string, { kind: PrintKind; len: number; k: number }>> = { moose: { kind: 'hoof', len: 0.165, k: 1.05 }, deer: { kind: 'hoof', len: 0.085, k: 0.8 }, bear: { kind: 'bear', len: 0.3, k: 1 }, wolf: { kind: 'paw', len: 0.13, k: 1 }, fox: { kind: 'paw', len: 0.065, k: 0.6 }, otter: { kind: 'paw', len: 0.07, k: 0.7 }, hare: { kind: 'paw', len: 0.055, k: 0.35 } };
 /** The most of those kept, of the places where you've stood, and of those where you've knelt. */

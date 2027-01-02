@@ -10,6 +10,7 @@ import { newGame } from '../../src/sim/state';
 import type { Ui } from '../../src/ui/ui';
 import World3D from './World3D';
 import { ASIDE } from './ahead';
+import { bits } from './bits';
 import { lend, putBack, takeEasel } from './host';
 
 const rest = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); });
@@ -26,7 +27,7 @@ export async function warmUp(kit: string[]): Promise<void> {
   try {
     if (!r.extensions.has(ASIDE)) return;
     const g = new Game(newGame('warm', 0, kit)); g.maxMinute = g.s.minute; await rest(30); if (!it) return;
-    w = new World3D(); w.init({ game: g, ui: NOBODY as unknown as Ui, early: true }); w.create(r); await rest(30); if (!w) return;
+    w = new World3D(); w.init({ game: g, ui: NOBODY as unknown as Ui, early: true }); await new Promise<void>((f) => { bits(w!.raise(r), 10, () => !!w, f); }); await rest(30); if (!w) return;
     r.setSize(...SMALL); w.resize(...SMALL); // (a shader is the same however small the picture)
     while (w?.waits()) { keep(); await rest(60); }
     const end = performance.now() + 120000; for (let t = 0; w && (!t || w.resting || w.readying && performance.now() < end); t++) { w.frame(16); keep(); await rest(t ? 30 : 200); }

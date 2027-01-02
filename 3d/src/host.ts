@@ -7,12 +7,17 @@ import { view } from '../../src/game/textures';
 import { Backlog, STRONG, pace } from './pace';
 import { U, plainly } from './kit';
 import { Awake } from './awake';
+import { bits } from './bits';
 import { cardOf, inTurn } from './ahead';
 import './tone';
 
 export interface World {
   init(data: unknown): void;
   create(renderer: THREE.WebGLRenderer): void;
+  /** The same a bit at a time. */
+  raise?(renderer: THREE.WebGLRenderer): Generator<void, void, void>;
+  /** Whether it's all there. */
+  up?: boolean;
   resize(w: number, h: number): void;
   /** The graphics card lost all it was given and is back: what's drawn only once has to be drawn again. */
   restored(): void;
@@ -119,22 +124,24 @@ class Game {
     if (typeof ResizeObserver !== 'undefined') { this.watch = new ResizeObserver(() => { if (window.innerWidth !== this.was[0] || window.innerHeight !== this.was[1]) this.refit(); }); this.watch.observe(this.canvas.parentElement!); }
   }
   private was = [0, 0]; private watch: ResizeObserver | null = null; private awake = new Awake();
-  private refit() { this.fit(); this.world?.resize(window.innerWidth, window.innerHeight); }
+  private refit() { this.fit(); if (this.world?.up !== false) this.world?.resize(window.innerWidth, window.innerHeight); }
 
-  private back = () => { this.world?.restored(); };
+  private back = () => { if (this.world?.up !== false) this.world?.restored(); };
 
   readonly scene = {
     add: (_name: string, W: new () => World, _start: boolean, data: unknown) => {
       const w = new W();
       this.world = w;
       w.init(data);
-      w.create(this.renderer);
+      if (w.raise) bits(w.raise(this.renderer), 12, () => !this.dead, () => { if (!this.dead) this.begin(w); }); else { w.create(this.renderer); this.begin(w); }
+    },
+  };
+  private begin(w: World) {
       w.resize(window.innerWidth, window.innerHeight);
       this.last = performance.now();
       // With the graphics gone the world waits: nobody should freeze or walk onto thin ice behind a black screen.
       this.renderer.setAnimationLoop((t) => { if (this.hold || this.gl.isContextLost()) return; if (w.waits?.()) { this.last = t; this.keepShaders(); return; } if (pace.skip(t - this.last) || this.backlog.behind(t)) return; this.step(t); this.mark(t); });
-    },
-  };
+  }
 
   /** Phaser's names, called by the shared interface when the window or the sharpness changes. */
   readonly scale = {
@@ -155,7 +162,7 @@ class Game {
   }
 
   step(t: number) {
-    if (this.dead || !this.world) return;
+    if (this.dead || !this.world || this.world.up === false) return;
     const ms = Math.max(0, t - this.last);
     this.last = t;
     if (!this.hold && !this.world.settling?.()) pace.tick(ms, this.world.making?.());
