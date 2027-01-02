@@ -230,7 +230,7 @@ export class Plants {
       // A fallen tree lies along the ground, whichever way that slopes.
       if (o.type === 'deadfall') { const R = land.relief, e = 0.7; this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set((R.at(x - e, z) - R.at(x + e, z)) / (2 * e), S, (R.at(x, z - e) - R.at(x, z + e)) / (2 * e)).normalize())); }
       this.m.compose(this.p.set(sp.x, sp.y, sp.z), this.q, this.sc).toArray(sp.m);
-      sp.c = o.type === 'spruce' ? [v * 0.8 * (1 + warm * 0.17), v * 0.79, v * 0.79 * (1 - warm * 0.2)] : o.type === 'mushroom' ? [v * 2.3, v * 1.75, v * 1.1] : [v, v, v]; // caps bright enough to pick out of the brown leaves
+      sp.c = o.type === 'spruce' ? [v * 0.8 * (1 + warm * 0.17), v * 0.79, v * 0.79 * (1 - warm * 0.2)] : o.type === 'mushroom' ? [v * 1.35, v * 1.12, v * 0.92] : [v, v, v]; // caps bright enough to pick out of the brown leaves
       // A patch, not one clump: three more by it, each smaller than the last, so it shows among the leaves and grass.
       if (o.type === 'mushroom') { const R = land.relief, dry = (x: number, z: number) => R.inBrook(x / S, z / S) < 0.1 && R.at(x / S, z / S) > 0.02; sp.also = [0.86, 0.66, 0.48].flatMap((i, n) => {
         for (let t = 0; t < 5; t++) { // (none in the water: on the next side of the patch, then)
