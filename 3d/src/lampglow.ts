@@ -5,8 +5,8 @@
 import * as THREE from 'three';
 import { clamp } from './kit';
 
-/** How wide it is (metres), how far out of the lamp toward the eye it hangs, so that no part of the hat cuts into it, and how far over the place the light shines from its lens is. */
-const WIDE = 0.3, OUT = 0.16, LENS = 0.04;
+/** How wide it is (metres), how far out of the lamp toward the eye it hangs, so that no part of the hat cuts into it, and where its lens is from the place the light shines from (figure.ts knows that in the body: 1.7122 up, 0.1328 forward). */
+const WIDE = 0.3, OUT = 0.16; export const LENS = [0, 0.007, 0.019] as const;
 
 /** How much of it shows: `facing` is how squarely the lamp looks at you, 1 straight on, and `far` how far off it is (metres). Close by the lens itself is seen, and it's less. */
 export const haloMuch = (on: number, facing: number, far: number) => on * clamp((facing - 0.25) / 0.75) ** 2 * (0.3 + 0.7 * clamp((far - 0.6) / 2.5));
@@ -29,7 +29,7 @@ export class LampGlow {
   /** Each picture: how bright the lamp burns (0 to 1), and where the eye is. */
   update(on: number, eye: THREE.Vector3) {
     if (on <= 0) { this.it.visible = false; return; }
-    this.at.set(0, LENS, 0); this.lamp.localToWorld(this.at); this.lamp.getWorldDirection(this.way).negate(); this.to.copy(eye).sub(this.at); const far = this.to.length() || 1, k = haloMuch(on, this.way.dot(this.to) / far, far);
+    this.at.set(...LENS); this.lamp.localToWorld(this.at); this.lamp.getWorldDirection(this.way).negate(); this.to.copy(eye).sub(this.at); const far = this.to.length() || 1, k = haloMuch(on, this.way.dot(this.to) / far, far);
     this.it.visible = k > 0.01; if (!this.it.visible) return;
     this.mat.opacity = k; this.it.position.copy(this.lamp.worldToLocal(this.at.addScaledVector(this.to, Math.min(OUT, far * 0.3) / far)));
   }
