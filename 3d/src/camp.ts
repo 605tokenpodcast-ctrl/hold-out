@@ -1667,7 +1667,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   banked(0.24, [-w - 0.14, z0, -w - 0.14, z1], [w + 0.14, z0, w + 0.14, z1], [-w, z1 - 0.14, w, z1 - 0.14], [-w, z0 + 0.14, -door - 0.35, z0 + 0.14], [door + 0.35, z0 + 0.14, w, z0 + 0.14]);
   // River stones under the bottom logs, sunk where the ground is high and showing where it falls away.
   if (hgt > 0) {
-    const q = rand(seed * 13 + 5), foot = (x: number, z: number, big = 1) => stone(b, M.rock, Math.floor(q() * 12), [x + (q() - 0.5) * 0.06, ground(x, z) - 0.02 + 0.05 * q(), z + (q() - 0.5) * 0.06], [(0.44 + 0.2 * q()) * big, (0.3 + 0.12 * q()) * big, (0.36 + 0.12 * q()) * big], ['#a39a8a', '#b5aa92', '#928a7c', '#aa9a82'][Math.floor(q() * 4)], [(q() - 0.5) * 0.3, q() * 6.28, (q() - 0.5) * 0.3]);
+    const q = rand(seed * 13 + 5), foot = (x: number, z: number, big = 1) => stone(b, M.rock, Math.floor(q() * 12), [x + (q() - 0.5) * 0.06, ground(x, z) - 0.02 + 0.05 * q(), z + (q() - 0.5) * 0.06], [(0.44 + 0.2 * q()) * big, (0.3 + 0.12 * q()) * big, (0.36 + 0.12 * q()) * big], ['#a8987e', '#b8a886', '#968872', '#ad9876'][Math.floor(q() * 4)], [(q() - 0.5) * 0.3, q() * 6.28, (q() - 0.5) * 0.3]);
     for (const x of [-w, w]) { for (const z of [z0, z1]) foot(x, z, 1.35); for (let z = z0 - 0.5; z > z1 + 0.3; z -= 0.42 + 0.2 * q()) foot(x + Math.sign(x) * 0.05, z); }
     for (let x = -w + 0.45; x < w - 0.3; x += 0.42 + 0.2 * q()) { foot(x, z1 - 0.05); if (x > 0.75) foot(x, z0 + 0.05); }
   }
