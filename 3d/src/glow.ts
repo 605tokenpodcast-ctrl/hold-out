@@ -40,6 +40,8 @@ export class Glow {
 
   constructor() { this.tri.frustumCulled = false; this.scene.add(this.tri); }
 
+  /** Has its shaders made ahead: made with the first halo, at nightfall, all three had to be waited for at once. */
+  ask(r: THREE.WebGLRenderer) { const was = r.getRenderTarget(); for (const m of [this.pick, this.blur, this.lay]) { this.tri.material = m; r.setRenderTarget(m === this.lay ? null : this.small[0]); r.compile(this.scene, this.cam); } r.setRenderTarget(was); }
   /** Over the picture just drawn to the screen. `air`: what wavers over the fires in it, and the camera that drew it. */
   draw(r: THREE.WebGLRenderer, dark: number, warm: number, air?: { it: Shimmer; cam: THREE.Camera }) {
     const { k, from } = haloFor(clamp(dark), clamp(warm)), box = air?.it.box;

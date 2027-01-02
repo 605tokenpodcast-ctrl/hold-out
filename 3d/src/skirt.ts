@@ -50,9 +50,17 @@ export function cut(g: THREE.BufferGeometry, from: number, many: number, bones: 
   for (let i = from; i < from + many; i++) { const y = P.getY(i); if (y >= TOP || Math.abs(P.getX(i)) > 0.3) continue; own.push(i); drape.set(place(P.getX(i), y, P.getZ(i)), i * 2); }
   g.setAttribute('aDrape', new THREE.BufferAttribute(drape, 2));
   const s: Skirt = { at: new Float64Array(MANY * 3), joint: new Uint8Array(MANY * 4), much: new Float32Array(MANY * 4), near: new Float32Array(MANY * 5) };
+  // (Each corner's numbers are taken out first, in order of their height, and what lies far from a weight, `NEAR`, counts for next to nothing: read again for each of the weights they took a third of a second, as the first medic came or a run began.)
+  const NEAR = 0.12, n = own.length, Y = new Float64Array(n), far = new Float64Array(n), round = new Float64Array(n), J = new Uint16Array(n * 4), M = new Float64Array(n * 4);
+  own.sort((a, b) => P.getY(a) - P.getY(b)); const few = new Float64Array(bones.length); let fewR = 0;
+  own.forEach((k, e) => { const x = P.getX(k), z = P.getZ(k); Y[e] = P.getY(k); far[e] = Math.hypot(x, z - MID); round[e] = turn(x, z) * Math.PI * 2; for (let j = 0; j < 4; j++) { J[e * 4 + j] = I.getComponent(k, j); M[e * 4 + j] = W.getComponent(k, j); few[J[e * 4 + j]] += M[e * 4 + j] * 1e-12; } fewR += far[e] * 1e-12; });
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-    const i = r * COLS + c, a = c / ROUND * Math.PI * 2, y = TOP - (TOP - HEM) * r / DOWN, by = new Float32Array(bones.length); let R = 0, all = 0;
-    for (const k of own) { const x = P.getX(k), z = P.getZ(k) - MID, far = Math.hypot(x, z), du = Math.atan2(Math.sin(turn(x, z + MID) * Math.PI * 2 - a), Math.cos(turn(x, z + MID) * Math.PI * 2 - a)) * 0.2, w = Math.exp(-((du / 0.05) ** 2) - ((P.getY(k) - y) / 0.022) ** 2) + 1e-12; R += far * w; all += w; for (let j = 0; j < 4; j++) by[I.getComponent(k, j)] += W.getComponent(k, j) * w; }
+    const i = r * COLS + c, a = c / ROUND * Math.PI * 2, y = TOP - (TOP - HEM) * r / DOWN, by = new Float64Array(bones.length); let R = 0, all = 0;
+    by.set(few); R = fewR; all = n * 1e-12; let e = 0; for (let top = n; e < top;) { const m = (e + top) >> 1; if (Y[m] < y - NEAR) e = m + 1; else top = m; } // (the first that's near enough)
+    for (; e < n && Y[e] < y + NEAR; e++) {
+      let du = Math.abs(round[e] - a) % (Math.PI * 2); if (du > Math.PI) du = Math.PI * 2 - du; du /= 0.25; if (du > 5.5) continue; const dy = (Y[e] - y) / 0.022, w = Math.exp(-du * du - dy * dy);
+      R += far[e] * w; all += w; for (let j = e * 4; j < e * 4 + 4; j++) by[J[j]] += M[j] * w;
+    }
     R /= all; s.at.set([-Math.sin(a) * R, y, MID - Math.cos(a) * R], i * 3);
     const top = [...by.keys()].sort((p, q) => by[q] - by[p]).slice(0, 4), sum = top.reduce((n, j) => n + by[j], 0); top.forEach((j, k) => { s.joint[i * 4 + k] = j; s.much[i * 4 + k] = by[j] / sum; });
     const p = new THREE.Vector3(...s.at.subarray(i * 3, i * 3 + 3)); bars(legs).forEach(([A, B, ra, rb], k) => { const b = B < 0 ? _b.copy(bones[A].at).setY(bones[A].at.y - 0.17) : bones[B].at, t = along(p, bones[A].at, b); s.near[i * 5 + k] = Math.min(ra + (rb - ra) * t + OFF, _c.copy(bones[A].at).lerp(b, t).distanceTo(p) - 0.001); });

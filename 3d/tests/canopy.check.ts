@@ -28,4 +28,10 @@ describe('the sky seen through a wood', () => {
     set(wood(2.5), 1, (x) => x / 10); const d = t.image.data as unknown as Uint16Array; expect(THREE.DataUtils.fromHalfFloat(d[(30 * 80 + 50) * 2 + 1])).toBeCloseTo(5.05, 2);
     expect(overheadAt(-50, 40)).toBeGreaterThan(GIVEN + 0.05); expect(overheadAt(-50, 40)).toBeLessThan(0.95); expect(CROWNS).toBeGreaterThan(5);
   });
+  it('is put right where a tree has gone or come, and is then what it would have been from the start; with the same trees nothing is sent again', () => {
+    const l = wood(2.5), less = l.filter((_, i) => i !== 100 && i !== 101), more = [...less, spruce(33.3, 41.7)], read = (t: THREE.DataTexture) => Array.from(t.image.data as unknown as Uint16Array, (v) => THREE.DataUtils.fromHalfFloat(v));
+    const t = canopyMap(80, 80, l, flat), v = t.version; expect(canopyMap(80, 80, [...l], flat, t)).toBe(t); expect(t.version).toBe(v);
+    canopyMap(80, 80, less, flat, t); canopyMap(80, 80, more, flat, t); expect(t.version).toBe(v + 2); const a = read(t), b = read(canopyMap(80, 80, more, flat));
+    for (let i = 0; i < a.length; i++) { const x = (i >> 1) % 80, y = Math.floor((i >> 1) / 80), edge = !x || !y || x === 79 || y === 79; expect(Math.abs(a[i] - b[i]), `${x},${y}`).toBeLessThan(edge ? 0.02 : 0.003); }
+  });
 });
