@@ -16,7 +16,7 @@ export const ELBOW = limb('upperR', 'foreR', 'handR', new THREE.Vector3(-0.3, 0,
 export const SHOULDER: Limb = { ...limb('upperR', 'upperR', 'foreR', new THREE.Vector3(0, -1, 0), ELBOW.from, ELBOW.to, 70) };
 const JOINTS = [['foreL', ELBOW, -1], ['foreR', ELBOW, 1], ['shinL', KNEE, -1], ['shinR', KNEE, 1], ['upperL', SHOULDER, -1], ['upperR', SHOULDER, 1]] as const;
 /** Cloth keeps a little of its last creases when it hangs straight. */
-const KEPT = 0.3;
+const KEPT = 0.2;
 
 /** For each elbow, knee and shoulder (left, right): where round the limb the bend's inside is, above the joint and below it, and how much of each half of the picture shows. */
 export type Creases = { value: THREE.Vector4[] };
