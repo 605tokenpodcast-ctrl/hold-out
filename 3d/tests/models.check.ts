@@ -13,8 +13,8 @@ import { craft, freeRides } from '../src/rides';
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`../src/art/${name}.bin`, import.meta.url)));
 const BEASTS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon', 'raven', 'eagle'] as const, KILLS = ['moosecut', 'moosebare', 'deercut', 'deerbare'] as const, sculpted = unpack(file('beasts'));
 const joints: Partial<Record<Model, string[]>> = { survivor: BONES.map((b) => b.name), medic: BONES.map((b) => b.name), ...Object.fromEntries(BEASTS.map((n) => [n, sculpted.find((s) => s.head.name === n)!.head.bones.map((b) => b[0])])) };
-const tall: Record<Exclude<Model, 'bow' | 'rides' | 'tools' | 'sled' | 'fishing' | 'stores' | 'roofs' | 'fallen' | 'wood' | 'handtools' | 'iceslabs' | 'lodge' | 'logsnow'>, [number, number]> = { survivor: [1.8, 2], medic: [1.75, 1.9], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], fox: [0.6, 0.85], hare: [0.4, 0.55], otter: [0.28, 0.42], owl: [0.6, 0.7], grouse: [0.3, 0.38], jay: [0.15, 0.24], loon: [0.3, 0.38], raven: [0.06, 0.2], eagle: [0.09, 0.2],
-  moosecut: [0.9, 1.5], moosebare: [0.9, 1.5], deercut: [0.28, 0.5], deerbare: [0.28, 0.5], spruce: [8.5, 9.6], spruce2: [8.5, 9.6], spruce3: [8.5, 9.6], spruce4: [8.5, 9.6], camp: [3.4, 3.7], larder: [0.6, 1.1], bedding: [0.3, 2.4], flora: [8, 9.6], wild: [6, 7], birchstump: [0.36, 0.42], shrooms: [0.2, 0.25], cabinfront: [2.0, 2.2], rocks: [1, 1.15] };
+const tall: Record<Exclude<Model, 'bow' | 'rides' | 'tools' | 'sled' | 'fishing' | 'stores' | 'roofs' | 'fallen' | 'wood' | 'handtools' | 'iceslabs' | 'lodge' | 'logsnow'>, [number, number]> = { survivor: [1.8, 2], medic: [1.75, 1.9], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], fox: [0.6, 0.85], hare: [0.4, 0.55], otter: [0.28, 0.42], owl: [0.6, 0.7], grouse: [0.3, 0.38], jay: [0.15, 0.24], loon: [0.3, 0.38], raven: [0.34, 0.42], eagle: [0.09, 0.2],
+  moosecut: [0.9, 1.5], moosebare: [0.9, 1.5], deercut: [0.28, 0.5], deerbare: [0.28, 0.5], spruce: [8.5, 9.6], spruce2: [8.5, 9.6], spruce3: [8.5, 9.6], spruce4: [8.5, 9.6], camp: [3.4, 3.7], larder: [0.6, 1.1], bedding: [0.3, 2.4], flora: [8, 9.6], wild: [6, 7], birchstump: [0.36, 0.42], shrooms: [0.2, 0.25], guts: [0.18, 0.23], cabinfront: [2.0, 2.2], rocks: [1, 1.15] };
 
 describe('the Blender models', () => {
   it('the slabs of lake ice each fill the box that the ridges stretch and stand on edge', () => {
@@ -31,7 +31,7 @@ describe('the Blender models', () => {
     expect(lay.lie.length).toBeGreaterThan(300); for (const [kind, ...n] of lay.lie) { expect(s.groups.has(`lodgestick${kind}`)).toBe(true); expect(lay.tones[n[8]]).toBeTruthy(); for (const k of [0, 3]) expect(box.containsPoint(at.fromArray(n, k)), n.join()).toBe(true); }
     for (let k = 0; k < 5; k++) { const b = new THREE.Box3().setFromBufferAttribute(s.groups.get(`lodgestick${k}`)!.attributes.position); expect(b.min.z).toBeGreaterThan(-0.2); expect(b.max.z).toBeLessThan(1.2); }
   });
-  for (const name of ['survivor', 'medic', ...BEASTS, ...KILLS, 'spruce', 'spruce2', 'spruce3', 'spruce4', 'camp', 'bedding', 'flora', 'wild', 'birchstump', 'shrooms', 'cabinfront', 'rocks'] as const) it(`${name}: every corner, joint and triangle is in place`, () => {
+  for (const name of ['survivor', 'medic', ...BEASTS, ...KILLS, 'spruce', 'spruce2', 'spruce3', 'spruce4', 'camp', 'bedding', 'flora', 'wild', 'birchstump', 'shrooms', 'guts', 'cabinfront', 'rocks'] as const) it(`${name}: every corner, joint and triangle is in place`, () => {
     const s = unpackModel(file(name)), bones = joints[name]; let top = 0;
     if (bones) seat(s, bones);
     for (const g of s.groups.values()) {
