@@ -45,7 +45,7 @@ def lay(path, across, stiff, loop=False, upright=False, floor=None):
     h = maximum_filter1d(h, 3, axis=0, mode='wrap' if loop else 'nearest'); h = ease(h, stiff, loop); h = h * .55 + np.maximum(h, (h[:, :1] + h[:, -1:]) / 2) * .45
     return c0, T, N, X, h
 def curve(pts, m): p = A(pts, float); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; f = CubicSpline(s, p); q = f(np.linspace(0, s[-1], 400)); s2 = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; return np.stack([np.interp(np.linspace(0, s2[-1], m), s2, q[:, k]) for k in range(3)], 1)
-BELT = .75; WEB = (.17, .0135); V, F, UV, ISL, KIND, WT = [], [], [], [], [], []                          # everything there is, in corners
+BELT = .75; BACK = float(os.environ.get('BACK', .9)); WEB = (.17, .0135); V, F, UV, ISL, KIND, WT = [], [], [], [], [], []                          # everything there is, in corners
 def add(v, f, uv, isl, kind, soft=True):
     """`uv`: metres along and across; `isl`: which piece of the picture; `kind`: what's painted there. How it bends: as the coat under it does."""
     k = sum(len(q) for q in V); near, i = tree.query(v, k=24); w = np.exp(-(near / .02) ** 2) + 1e-9; w = (w[..., None] * (DW if soft else bare)[i]).sum(1); V.append(v); F.append(A(f) + k); UV.append(uv); ISL.append(np.full(len(v), isl) if np.isscalar(isl) else isl); KIND.append(np.full(len(v), kind)); WT.append(w / w.sum(1)[:, None])
@@ -111,8 +111,8 @@ NV = facing(F); print('corners', old['corners'], '->', len(V), 'triangles', len(
 if '--clay' in sys.argv: np.savez(sys.argv[sys.argv.index('--clay') + 1], V=V, F=F, N=NV, KIND=KIND); sys.exit()
 # ---- the picture: six pieces do for all of it, for the left and the right strap, and the belt's two halves, are painted alike
 PIECE = np.select([KIND == 1, KIND == 2, (KIND == 3) & ((ISL == 9) | (ISL == 12)), KIND == 3, ISL == 1], [2, 3, 4, 5, 1], 0); X = 2048; r4, r3 = [], []
-for k in range(6): q = UV[PIECE == k]; (a0, b0), (a1, b1) = q.min(0), q.max(0); r3 += [(k * 4, k * 4 + 1, k * 4 + 2), (k * 4, k * 4 + 2, k * 4 + 3)]; z = .45 if k == 4 else 1.; r4 += [(a0, b0), (a1, b0), (a1, b1), (a0, b1)]; print('piece', k, (A([a1 - a0, b1 - b0]) * 1e3).round())
-r4 = A(r4); tight = np.repeat([1, 1, 1, 1, .45, 1], 4)[:, None]; uvs = col['UV'] / 65535 * (G['uv'][1] - G['uv'][0]) + G['uv'][0]; im = Image.new('L', (X, X)); dr = ImageDraw.Draw(im)
+for k in range(6): q = UV[PIECE == k]; (a0, b0), (a1, b1) = q.min(0), q.max(0); r3 += [(k * 4, k * 4 + 1, k * 4 + 2), (k * 4, k * 4 + 2, k * 4 + 3)]; z = BACK if k == 4 else 1.; r4 += [(a0, b0), (a1, b0), (a1, b1), (a0, b1)]; print('piece', k, (A([a1 - a0, b1 - b0]) * 1e3).round())
+r4 = A(r4); tight = np.repeat([1, 1, 1, 1, BACK, 1], 4)[:, None]; uvs = col['UV'] / 65535 * (G['uv'][1] - G['uv'][0]) + G['uv'][0]; im = Image.new('L', (X, X)); dr = ImageDraw.Draw(im)
 for p, L in zip(G['parts'], lists):
     if p['name'] != 'harness': [dr.polygon([tuple(uvs[j] * X) for j in q], fill=1, outline=1) for q in L[0]]
 free = ~binary_dilation(np.array(im) > 0, iterations=6); free[:6] = free[-6:] = False; free[:, :6] = free[:, -6:] = False
@@ -130,7 +130,7 @@ def look(k, s, a):
         c_ = np.tile(rgb('#1c1c1d'), (len(s), 1)); slot = np.maximum(bump(s, -.0045, .0017), bump(s, .0045, .0017)) * step(.0135, .0115, b); web = step(.0058, .0048, np.abs(s)) * step(-.002, .002, np.abs(np.abs(s) - .0045) - .0018) * step(.0112, .0100, b); c_ = c_ * (1 - .75 * slot)[:, None]; return np.clip(c_ * (1 + .25 * mott)[:, None], 0, 1), -.0016 * slot + .0004 * web
     if k == 2: edge = half(k, s); c_ = np.tile(rgb('#2f2b24'), (len(s), 1)); rib = np.maximum(bump(b, .0052, .0008), bump(b, .0100, .0008)); h = .00022 * rib; c_ *= (1 + .35 * rib + .18 * fine)[:, None]; c_ = lay_(c_, '#5d5444', .35 * step(.0098, .0112, b) + .25 * np.clip(mott, 0, 1)); return np.clip(c_, 0, 1), h
     edge = half(k, s); bind = edge - .0135; h += .0011 * step(-.0012, .0012, b - bind); c_ = lay_(c_, '#26231d', .8 * step(-.0008, .0008, b - bind))                    # bound round the edge
-    wb = .0115 if k < 2 else .0125; on = step(wb + .0006, wb - .0006, b) * (1 if k < 2 else step(0, .004, s * 0 + edge - .018)); h += .0014 * on; c_ = c_ * (1 - on[:, None]) + on[:, None] * rgb('#2a261f') * (1 + .22 * bump(b, .0065, .001))[:, None]          # webbing sewn down the middle
+    wb = .0115 if k < 2 else .0125; on = step(wb + .0006, wb - .0006, b) * (1 if k < 2 or k == 4 else step(0, .004, s * 0 + edge - .018)); h += .0014 * on; c_ = c_ * (1 - on[:, None]) + on[:, None] * rgb('#2a261f') * (1 + .22 * bump(b, .0065, .001))[:, None]          # webbing sewn down the middle
     st = np.maximum(stitch(s, b, bind - .0016), stitch(s, b, wb - .0016) * on); c_ = lay_(c_, line, .8 * st); h -= .0005 * np.maximum(bump(b, bind - .0016, .0011), bump(b, wb - .0016, .0011) * on)
     for at_ in ((.10, .185, .27, .35) if k < 2 else (.21, .30)): bar = bump(s, at_, .0016) * step(wb, wb - .001, b); c_ = lay_(c_, line, .55 * bar * step(-.6, .2, np.sin(a * 2 * np.pi / .0016))); h += .0004 * bar - .0009 * (bump(s, at_ - .005, .003) + bump(s, at_ + .005, .003)) * on
     h += .0007 * smooth_noise(o, 55, 6) * (1 - on); c_ = c_ * (1 + .16 * mott + .10 * fine)[:, None]; c_ = lay_(c_, '#6a604c', .30 * np.clip(mott, 0, 1) * (b > bind) + .12 * np.clip(smooth_noise(o, 60, 9), 0, 1)); return np.clip(c_, 0, 1), h

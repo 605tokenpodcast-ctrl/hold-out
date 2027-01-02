@@ -14,7 +14,7 @@ type V = [number, number, number];
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 const turned = (x: number, y: number, z: number) => new Q4().setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
 /** A tool lying flat on the back of the pack, head down: its edge to the left (`way` -1) or the right, leant over a little (`lean`, radians), its top nearer the pack than its foot. */
-const flat = (way: number, lean: number) => new Q4().setFromAxisAngle(new V3(0, 0, 1), lean).multiply(turned(-0.15, 0, 0)).multiply(new Q4().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new V3(0, 0, -way), new V3(-way, 0, 0), new V3(0, 1, 0))));
+const TILT = 0.1, flat = (way: number, lean: number) => new Q4().setFromAxisAngle(new V3(0, 0, 1), lean).multiply(turned(-TILT, 0, 0)).multiply(new Q4().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new V3(0, 0, -way), new V3(-way, 0, 0), new V3(0, 1, 0))));
 
 /**
  * Where each hangs: a place on the pack from its own joint, how it lies, and how far down the thing itself that place is (metres along it: the foot of a tool rests there,
@@ -23,9 +23,9 @@ const flat = (way: number, lean: number) => new Q4().setFromAxisAngle(new V3(0, 
 interface Place { at: V; lie: THREE.Quaternion; low: number; foot: number }
 const PLACE: Record<'bow' | 'axe' | 'saw' | 'hatchet', Place> = {
   bow: { at: [-0.232, -0.13, 0.15], lie: turned(-0.05, 0, -0.07), low: 0, foot: 0.44 },
-  axe: { at: [0.105, -0.455, 0.338], lie: flat(-1, -0.02), low: 0.502, foot: 0.05 },
-  saw: { at: [-0.07, -0.465, 0.33], lie: flat(-1, -0.03), low: 0.725, foot: 0.08 },
-  hatchet: { at: [0.105, -0.35, 0.322], lie: flat(-1, -0.02), low: 0.343, foot: 0 },
+  axe: { at: [0.105, -0.455, 0.37], lie: flat(-1, -0.02), low: 0.502, foot: 0.05 },
+  saw: { at: [-0.07, -0.465, 0.342], lie: flat(-1, -0.03), low: 0.725, foot: 0.08 },
+  hatchet: { at: [0.105, -0.35, 0.335], lie: flat(-1, -0.02), low: 0.343, foot: 0 },
 };
 type Kept = keyof typeof PLACE;
 /** And the bow with wood on that shoulder, or a food bag tied on that side: slantwise across the back of it all. `bare`: with no tools there for it to lie over. */
@@ -52,14 +52,26 @@ const _b = new THREE.Matrix4(), HERE = new THREE.Matrix4();
 
 /** The strap round the tools on the back of the pack, buckled at its middle, out over the saw at the left and the axe at the right: there as long as you've one of them, in its place or not. Its ends go in between the pack and your back. */
 const strap = (saw: boolean, axe: boolean) => (b: Build, mat: THREE.Material): Build => {
-  const path = [[-0.118, 0.012], [-0.146, 0.022], [-0.1565, 0.09], [-0.157, 0.18], ...(saw ? [[-0.15, 0.25], [-0.11, 0.293], [-0.03, 0.297]] : [[-0.135, 0.236], [-0.07, 0.25]]), [0.035, axe || saw ? 0.288 : 0.25], ...(axe ? [[0.085, 0.312], [0.122, 0.312], [0.158, 0.24]] : [[0.13, 0.238]]), [0.1585, 0.18], [0.158, 0.09], [0.147, 0.022], [0.118, 0.012]], z = axe || saw ? 0.291 : 0.25;
-  return b.add(mat, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path.map(([x, z]) => new V3(x, 0, z))), 32, 0.0032, 6).scale(1, 4.6, 1).translate(0, -0.06, 0), '#29231a').box(mat, [0.035, -0.06, z + 0.001], [0.034, 0.036, 0.006], '#777871').box(mat, [0.035, -0.06, z + 0.0025], [0.02, 0.022, 0.006], '#29231a');
+  const path = [[-0.118, 0.012], [-0.149, 0.026], [-0.1575, 0.09], [-0.1535, 0.18], ...(saw ? [[-0.15, 0.25], [-0.137, 0.308], [-0.1, 0.3165], [-0.03, 0.3165]] : [[-0.134, 0.237], [-0.07, 0.2525]]), [0.035, saw ? 0.3165 : axe ? 0.3 : 0.2525], ...(axe ? [[0.086, 0.346], [0.124, 0.346], [0.156, 0.25]] : [[0.13, 0.24]]), [0.1525, 0.18], [0.1515, 0.09], [0.143, 0.022], [0.118, 0.012]], z = saw ? 0.3185 : axe ? 0.302 : 0.255;
+  return b.add(mat, band(path.map(([x, z]) => new V3(x, -0.06, z))), 0xffffff).box(mat, [0.035, -0.06, z + 0.001], [0.034, 0.036, 0.006], '#777871').box(mat, [0.035, -0.06, z + 0.0025], [0.02, 0.022, 0.006], '#29231a');
 };
+/** What keeps the saw's teeth off all that while it's carried: a length of hose, slit and pushed on over the blade, tied in three places. */
+function sheath(b: Build, mat: THREE.Material) {
+  b.log(mat, [0, -0.0585, -0.022], [0, -0.0585, -0.694], 0.0082, '#22231e', 0.0082, 9).box(mat, [0, -0.0495, -0.358], [0.004, 0.004, 0.672], '#131410');
+  for (const z of [-0.09, -0.36, -0.63]) b.log(mat, [0, -0.0585, z + 0.006], [0, -0.0585, z - 0.006], 0.0092, '#75684d', 0.0092, 9);
+}
+/** Flat webbing along a path that lies level, its face out: 2.8 cm broad and 3 mm thick, ribbed, its edges worn pale. */
+function band(path: THREE.Vector3[]): THREE.BufferGeometry {
+  const m = 44, at = new THREE.CatmullRomCurve3(path).getSpacedPoints(m), rows = [[-0.0135, -0.0012, 1], [-0.014, 0.0006, 1.5], [-0.0128, 0.0016, 1.35], [-0.006, 0.0018, 0.95], [0.006, 0.0018, 0.95], [0.0128, 0.0016, 1.35], [0.014, 0.0006, 1.5], [0.0135, -0.0012, 1]], P: number[] = [], C: number[] = [], I: number[] = [], t = new V3(), c = new THREE.Color('#2c261c');
+  at.forEach((p, i) => { t.subVectors(at[Math.min(m, i + 1)], at[Math.max(0, i - 1)]).normalize(); for (const [y, out, k] of rows) { P.push(p.x - t.z * out, p.y + y, p.z + t.x * out); const w = k * (1 + 0.12 * Math.sin(i * 2.1) * Math.sin(i * 0.7 + y * 300)); C.push(c.r * w, c.g * w, c.b * w); } });
+  for (let i = 0; i < m; i++) for (let k = 0; k + 1 < rows.length; k++) { const a = i * rows.length + k, n = a + rows.length; I.push(a, a + 1, n, a + 1, n + 1, n); }
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(P, 3)).setAttribute('color', new THREE.Float32BufferAttribute(C, 3)).setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setIndex(I); g.computeVertexNormals(); return g.toNonIndexed();
+}
 type Shape = (b: Build, mat: THREE.Material, made: THREE.Material | null) => Build;
 /** The straps there can be, by what's under them (1 the saw, 2 the axe or the hatchet); and the tools, as they're made. */
 const STRAPS = [0, 1, 2, 3].map((n) => strap((n & 1) > 0, n > 1)), NAMED = ['', 'saw', 'axe', 'both'];
 const TOOLS = (['axe', 'saw', 'hatchet'] as const).map((k) => ({ k, plain: `${k}-plain`, make: ((b, m, made) => {
-  if (toolsReady() && made) return b.add(made, tool(k)); if (k === 'saw') { bowSaw(b, m); return b; } return b.add(m, toolShape(k, k === 'axe' ? 1.22 : 1.45, [0, 0, 0]));
+  if (k === 'saw') sheath(b, m); if (toolsReady() && made) return b.add(made, tool(k)); if (k === 'saw') { bowSaw(b, m); return b; } return b.add(m, toolShape(k, k === 'axe' ? 1.22 : 1.45, [0, 0, 0]));
 }) as Shape }));
 const NIL: V = [0, 0, 0], QUIVER: V = [0.212, -0.42, 0.17], SLANT: V = [0.05, 0.4, -0.085];
 
@@ -88,7 +100,7 @@ export class Slung {
     if (!o.visible) { this.home[k] = k === 'bow' ? 1 : 0; return; }
     const h = this.home[k] = Math.min(1, this.home[k] + dt / 0.26), way = Math.max(1 - h, clamp((out - 0.4) / 0.6)), w = way * way * (3 - 2 * way), a = k === 'bow' ? this.across * this.across * (3 - 2 * this.across) : 0;
     // The pack swells and sags with what's in it (carry.ts); what's tied on it goes with its cloth, but keeps its own size.
-    _s.copy(bone.scale); _h.set(P.at[0], P.at[1], P.at[2]); _l.copy(P.lie); if (a) { _h.lerp(_p.copy(ACROSS.at).setZ(over ? ACROSS.at.z : ACROSS.bare), a); _h.z += 0.07 * Math.sin(Math.PI * a); _l.slerp(ACROSS.lie, a); }
+    _s.copy(bone.scale); _h.set(P.at[0], P.at[1], P.at[2]); _l.copy(P.lie); if (over && k !== 'bow') _l.premultiply(_q.setFromAxisAngle(_p.set(1, 0, 0), TILT * (1 - _s.z))); if (a) { _h.lerp(_p.copy(ACROSS.at).setZ(over ? ACROSS.at.z : ACROSS.bare), a); _h.z += 0.07 * Math.sin(Math.PI * a); _l.slerp(ACROSS.lie, a); }
     _p.set(0, 0, P.low).applyQuaternion(_l).add(_h.multiply(_s)); _p.y += P.foot * you.set; _q.copy(_l);
     if (w) {
       // From behind your hip, wherever the pack is by then: on your back, or stood beside you.
