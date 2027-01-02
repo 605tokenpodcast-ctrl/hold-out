@@ -143,8 +143,8 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
 /** The most the eye goes up (radians) to look down over a rise behind you. */
 const RISE = 0.36;
 const RADIO_MS = 5200;
-/** How long the lamps may be late at the first dusk of a run, while their shaders are being made, seconds. */
-const OWED = 30;
+/** How long the lamps, or something new in camp, may be late while their shaders are being made, seconds: if night falls within half a minute of the start it takes a PC forty. What isn't there by then stops the picture. */
+const OWED = 75;
 /** How white the country is to the eye, by the depth of its snow (0..1): a first thin fall that leaves grass and bare patches throws back nearly as much of the moon and a fire as deep snow does. */
 export const whiteBy = (snow: number) => ease(0.03, 0.5, snow);
 /** A layer nothing is on but for what's drawn by itself, once (`drawOnly`). */
@@ -439,7 +439,9 @@ export default class World3D implements World {
     let t = performance.now(), may = 4; const late = () => performance.now() - t > may, back = (had = t) => { t = performance.now(); may = clamp((t - had) / 10, 4, 40); }; // (what it may take of a picture's time: no more than is hardly noticed, and no less, or it'd take a slow device minutes)
     // (What's in sight as the lamps light it goes first: dusk, or a first fire, wants all of that at once, and what's hidden comes one thing at a time.)
     const now = oneOfEach(this.scene, true), seen = new Set(now), later = all.filter((o) => !seen.has(o));
-    for (const [lit, all] of [[!was, now], [was, later], [!was, later]] as const) {
+    // (Then your first camp, a fire and a tarp over poles: who walks for a minute and a half and puts one up stood before poles without a cloth for eight seconds.)
+    const c = this.camp.mats, camp = this.soon.first([...Object.values(c.fire ?? {}), c.tarp, c.plain, c.rock]);
+    for (const [lit, all] of [[!was, now], [!was, camp], [was, later], [!was, later]] as const) {
       for (let i = 0; i < all.length;) { if (busy() < few && !late()) { const some = all.slice(i, i += 4); as(lit, () => { this.ask((f) => { some.forEach(f); }); }, some); } else { yield; back(); } }
       for (const by of [lit, was]) as(by, () => { this.shades.push(...this.askShades(true)); }); yield;
     }

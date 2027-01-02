@@ -83,6 +83,11 @@ export class Ahead {
   /** Whether there's anything still to ask for, or to draw. */
   get busy() { return this.asked.length + this.made.length > 0 || [...this.all()].some((m) => !this.done.has(m)); }
 
+  /** Takes these first, for someone else to ask for, by any light: they're drawn with in their turn here. */
+  first(some: Coming[]): THREE.Object3D[] {
+    const mine: Part[] = []; for (const m of some) { if (this.done.has(m)) continue; this.done.add(m); mine.push(...this.taken(m)); }
+    this.asked.push(...mine); return mine.map((p) => p.part);
+  }
   /** Just before a picture of the world is drawn, `dt` seconds after the last. `under`: a place that the ground hides. `still`: nothing moves that would show a late picture. */
   step(dt: number, eye: THREE.Camera, under: THREE.Vector3, still: boolean) { this.eye = eye; this.under = under; this.still = still; if (this.r.extensions.has(ASIDE)) this.work.next(dt); }
   /** Just after it: the speck was there for that picture alone, not for the lake's (mirror.ts). */
@@ -107,9 +112,10 @@ export class Ahead {
   }
   /** Whether a part lies ready to be asked for; the next thing is taken to pieces for it. */
   private more(): boolean {
-    while (!this.made.length) { const m = this.next(); if (!m) return false; const of = typeof m === 'function' ? m() : speckOf(m), all = partsOf(of.root); if (!all.length) of.dispose(); this.made.push(...all.map((part, i) => ({ part, of, last: i === all.length - 1 }))); }
+    while (!this.made.length) { const m = this.next(); if (!m) return false; this.made.push(...this.taken(m)); }
     return true;
   }
+  private taken(m: Coming): Part[] { const of = typeof m === 'function' ? m() : speckOf(m), all = partsOf(of.root); if (!all.length) of.dispose(); return all.map((part, i) => ({ part, of, last: i === all.length - 1 })); }
   private next(): Coming | null { for (const m of this.all()) if (!this.done.has(m)) { this.done.add(m); return m; } return null; }
   private light(on: boolean) { for (const l of this.lamps) l.visible = on; }
   private ask(part: THREE.Object3D) { const lit = this.lamps[0].visible; for (const on of [!lit, lit]) { this.light(on); this.r.compile(part, this.eye, this.scene); } }
