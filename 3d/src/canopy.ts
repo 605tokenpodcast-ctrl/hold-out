@@ -10,10 +10,10 @@ import * as THREE from 'three';
 const DOT = 1;
 /** How high the crowns reach over the ground: above that there's all of the sky (metres). */
 export const CROWNS = 9;
-/** What comes back from leaves and ground of the light that they keep off. */
-export const GIVEN = 0.3;
-/** `map`: how thick the wood is overhead (r, as a power of e) and how high the ground lies there (g, metres). `k`: dots to a metre over the map's width, and how much it counts for (none in a room). */
-export const CANOPY = { map: { value: null as THREE.DataTexture | null }, k: { value: new THREE.Vector4(1, 1, 0, 0) } };
+/** What comes back from leaves and ground of the light that they keep off; and from snow. */
+export const GIVEN = 0.3, GIVEN_SNOW = 0.5;
+/** `map`: how thick the wood is overhead (r, as a power of e) and how high the ground lies there (g, metres). `k`: dots to a metre over the map's width, how much it counts for (none in a room), and what's given back (GIVEN). */
+export const CANOPY = { map: { value: null as THREE.DataTexture | null }, k: { value: new THREE.Vector4(1, 1, 0, GIVEN) } };
 
 export interface Crown { x: number; z: number; /** Its height and half its width (metres). */ h: number; r: number; /** How much of the light that meets it goes no further, 0..1. */ thick: number }
 
@@ -48,9 +48,9 @@ export function canopyMap(w: number, h: number, crowns: Iterable<Crown>, ground:
 /** The same for one place on the ground (metres), for the eye that gets used to it: 1 in the open. */
 export function overheadAt(x: number, z: number): number {
   const t = CANOPY.map.value, k = CANOPY.k.value; if (!t || k.z <= 0) return 1; const { width: W, height: H, data } = t.image as { width: number; height: number; data: Uint16Array };
-  const i = Math.max(0, Math.min(W - 1, Math.floor(x * k.x * W))), j = Math.max(0, Math.min(H - 1, Math.floor(z * k.y * H))), sees = Math.exp(-THREE.DataUtils.fromHalfFloat(data[(j * W + i) * 2]) * k.z); return sees + (1 - sees) * GIVEN;
+  const i = Math.max(0, Math.min(W - 1, Math.floor(x * k.x * W))), j = Math.max(0, Math.min(H - 1, Math.floor(z * k.y * H))), sees = Math.exp(-THREE.DataUtils.fromHalfFloat(data[(j * W + i) * 2]) * k.z); return sees + (1 - sees) * k.w;
 }
 
 /** For a vertex shader that has `vWP`: what share of the sky's light gets there, 0..1. */
 export const OVERHEAD = `uniform highp sampler2D uCanopy; uniform vec4 uCanopyK;
-  float overhead(vec3 at) { if (uCanopyK.z <= 0.0) return 1.0; vec2 c = textureLod(uCanopy, at.xz * uCanopyK.xy, 0.0).rg; float sees = exp(-c.r * uCanopyK.z * (1.0 - smoothstep(0.0, 1.0, (at.y - c.g) / ${CROWNS.toFixed(1)}))); return sees + (1.0 - sees) * ${GIVEN.toFixed(2)}; }`;
+  float overhead(vec3 at) { if (uCanopyK.z <= 0.0) return 1.0; vec2 c = textureLod(uCanopy, at.xz * uCanopyK.xy, 0.0).rg; float sees = exp(-c.r * uCanopyK.z * (1.0 - smoothstep(0.0, 1.0, (at.y - c.g) / ${CROWNS.toFixed(1)}))); return sees + (1.0 - sees) * uCanopyK.w; }`;

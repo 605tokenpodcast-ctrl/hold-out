@@ -12,7 +12,7 @@ import { Casts, castNow, finenessOf } from './casts';
 import { HOW, LAMP_SOFT, LAMP_WIDE } from './shade';
 import { Beam } from './beam';
 import { BeastAir, POOL, airMuch, looseAt } from './beastair';
-import { CANOPY, canopyMap, overheadAt } from './canopy';
+import { CANOPY, GIVEN, GIVEN_SNOW, canopyMap, overheadAt } from './canopy';
 import { exposed, FIRE_DECAY, indoors, LAMP_DECAY } from './tone';
 import { START_MINUTE } from '../../src/sim/state';
 import { RESOURCES, SHELTER_TYPES } from '../../src/sim/data';
@@ -544,7 +544,7 @@ export default class World3D implements World {
   private overhang() {
     const key = this.plants.woodsKey; if (key === this.overhung) return; this.overhung = key; const { world } = this.g, w = world.w * S, h = world.h * S, { spots, hidden } = this.plants, leaves = { full: 0.45, thin: 0.3, bare: 0.15 }[leafOn(this.g.season)];
     const all = function* (g: Game) { for (const p of spots.values()) if (isTree(p.o.type) && p.o.type !== 'snag' && g.amountOf(p.o) > 0 && !hidden.has(p.o.id)) { const spruce = p.o.type === 'spruce'; yield { x: p.x, z: p.z, h: p.s * (spruce ? 8.6 : 7.6), r: p.s * (spruce ? 1.5 : 1.7), thick: spruce ? 0.85 : leaves }; } };
-    CANOPY.map.value = canopyMap(w, h, all(this.g), (x, z) => this.land.relief.at(x / S, z / S), CANOPY.map.value); CANOPY.k.value.set(1 / w, 1 / h, CANOPY.k.value.z, 0);
+    CANOPY.map.value = canopyMap(w, h, all(this.g), (x, z) => this.land.relief.at(x / S, z / S), CANOPY.map.value); CANOPY.k.value.x = 1 / w; CANOPY.k.value.y = 1 / h;
   }
   private overhung = '';
   /** Every tree with a crown to cut the light. */
@@ -1727,7 +1727,7 @@ export default class World3D implements World {
     // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
     // And under close trees they open up a little more, slowly.
     // How far goes by how little of the sky reaches where you are and look (canopy.ts), and by how much of the light is the sky's: under cloud, all of it.
-    const sees = [0, 9, 20].reduce((k, d) => k + overheadAt(this.me.x + Math.sin(this.cam.yaw) * d, this.me.z - Math.cos(this.cam.yaw) * d), 0) / 3; CANOPY.k.value.z = mix(1, 0.6, dark);
+    const sees = [0, 9, 20].reduce((k, d) => k + overheadAt(this.me.x + Math.sin(this.cam.yaw) * d, this.me.z - Math.cos(this.cam.yaw) * d), 0) / 3; CANOPY.k.value.z = mix(1, 0.6, dark); CANOPY.k.value.w = mix(GIVEN, GIVEN_SNOW, whiteBy(U.snow.value));
     this.wide += (mix(1 / mix(1, sees, mix(0.5, 0.95, this.sky.air.grey)), mix(1.35, 1, ease(0.2, 0.75, open)), dark) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
     // And by a fire on snow they close a little, or the snow round it is one blank glare.
     const hearth = this.fires[0], far = Math.hypot(hearth.position.x - this.camera.position.x, hearth.position.z - this.camera.position.z), lit = Math.min(1, hearth.intensity / 5);

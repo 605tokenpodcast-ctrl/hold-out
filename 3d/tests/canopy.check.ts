@@ -5,8 +5,8 @@ import { CANOPY, CROWNS, GIVEN, canopyMap, overheadAt, taken, type Crown } from 
 
 const spruce = (x: number, z: number): Crown => ({ x, z, h: 9, r: 1.5, thick: 0.85 }), flat = () => 0;
 const wood = (step: number) => { const l: Crown[] = []; for (let x = 20; x < 60; x += step) for (let z = 20; z < 60; z += step) l.push(spruce(x, z)); return l; };
-const set = (crowns: Crown[], k = 1, ground: (x: number, z: number) => number = flat) => { CANOPY.map.value = canopyMap(80, 80, crowns, ground, CANOPY.map.value); CANOPY.k.value.set(1 / 80, 1 / 80, k, 0); };
-afterEach(() => { CANOPY.map.value = null; CANOPY.k.value.set(1, 1, 0, 0); });
+const set = (crowns: Crown[], k = 1, ground: (x: number, z: number) => number = flat) => { CANOPY.map.value = canopyMap(80, 80, crowns, ground, CANOPY.map.value); CANOPY.k.value.set(1 / 80, 1 / 80, k, GIVEN); };
+afterEach(() => { CANOPY.map.value = null; CANOPY.k.value.set(1, 1, 0, GIVEN); });
 
 describe('the sky seen through a wood', () => {
   it('a crown takes less the further off it stands, and nothing absurd', () => {
