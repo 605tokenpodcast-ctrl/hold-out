@@ -4,7 +4,7 @@
  * it draws its own.
  */
 import * as THREE from 'three';
-import { ease, patch, rand, type Patch } from './kit';
+import { ease, mix, patch, rand, type Patch } from './kit';
 import { BIRCH, SNAG, stirred, type Sway } from './wind';
 import { groupShape, model, picture, relief, tiered, type Model, type Picture } from './models';
 
@@ -221,6 +221,24 @@ export function drift(squares: readonly number[], n: number, wide: number, high:
     ix.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2);
   }
   const g = new THREE.BufferGeometry(); for (const [name, a, m] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(a, m));
+  g.setIndex(ix); return g;
+}
+
+/**
+ * The low grass between the clumps: blades a hand high, standing by themselves. `n` cards over a stride and a half, each wearing only the upper part of a tuft's picture, where its blades part,
+ * and hanging over to a side of its own.
+ */
+export function sward(n: number): THREE.BufferGeometry {
+  const r = rand(77), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], ix: number[] = [], KINDS = [[SQUARE.fescue, 0.30, 0.62], [SQUARE.sedge, 0.42, 0.90], [SQUARE.grass, 0.40, 0.88]];
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.4 + r(), d = 0.75 * Math.sqrt((i + 0.4) / n), h = 0.23 + 0.17 * r(), half = h * (0.8 + 0.4 * r()), turn = r() * 3.14, [k, low, high] = KINDS[i % 3], flip = r() < 0.5 ? -1 : 1, over = (r() - 0.5) * 1.3 * h, c = 0.8 + 0.4 * r();
+    for (const v of [0, 1]) for (const q of [-1, 1]) {
+      pos.push(Math.cos(a) * d + q * half * Math.cos(turn) - Math.sin(turn) * over * v, h * v - 0.015, Math.sin(a) * d + q * half * Math.sin(turn) + Math.cos(turn) * over * v);
+      nor.push(0, 1, 0); uv.push((k % 4 + 0.5 + q * 0.44 * flip) / 4, (Math.floor(k / 4) + 0.985 - mix(low, high, v)) / 4); col.push(...Array(3).fill(c * (v ? 1.1 : 0.8)));
+    }
+    ix.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2);
+  }
+  const g = new THREE.BufferGeometry(); for (const [name, b, m] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(b, m));
   g.setIndex(ix); return g;
 }
 

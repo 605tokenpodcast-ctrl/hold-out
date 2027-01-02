@@ -17,7 +17,7 @@ import { Mounds, moundsOn, type Mound } from './mounds';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
-import { AFTER, GRASS, HERBS, REACH, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, redBerries, bitten, LOW, cushion, drift, fallenLeaves, ferns, fireweed, floraMats, floraReady, posed, grassSinks, level, lingonberry, mushrooms, plant, wild } from './flora';
+import { AFTER, GRASS, HERBS, REACH, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, redBerries, bitten, LOW, cushion, drift, sward, fallenLeaves, ferns, fireweed, floraMats, floraReady, posed, grassSinks, level, lingonberry, mushrooms, plant, wild } from './flora';
 import { DETAIL, model, modelReady, ranged, tiered, type Model } from './models';
 import { needleMat } from './needles';
 import { Felled, wayDown, type Fell, type Tree } from './felled';
@@ -90,6 +90,8 @@ export const TURN = 0.25;
 const LIES = 40;
 /** What the grass dies to, clump by clump: straw, and then paler, redder, browner, and still green at heart. */
 const HAY: readonly (readonly [number, number, number])[] = [[1, 1, 1], [1.14, 1.15, 1.25], [1.02, 0.84, 0.72], [0.82, 0.78, 0.80], [0.74, 0.92, 0.72], [1.08, 1.06, 1.02], [0.95, 0.92, 0.92]];
+/** How many patches of low grass (`sward` in flora.ts) stand on a tile of open ground between the clumps. */
+const SWARD = 4;
 /** How much low brush a kind of ground carries (dwarf birch and blueberry, knee high), and where it stands thick: in wide drifts. */
 const BRUSHY = (t: Tile, shade: number) => (t === Tile.Bog ? 1.5 : t === Tile.Meadow ? 0.7 : t === Tile.Forest ? 0.75 * (1 - 0.8 * shade) : t === Tile.Rock ? 0.3 : 0);
 export const brushDrift = (x: number, y: number) => clamp(0.5 + 0.9 * Math.sin(x * 0.37 + 2.1 * Math.sin(y * 0.29 + 1)) * Math.cos(y * 0.41 - 1.3 * Math.sin(x * 0.23)));
@@ -322,6 +324,7 @@ export class Plants {
     for (const [name, square] of [['heath', SQUARE.bushRed], ['heath', SQUARE.bushBare], ['heath2', SQUARE.bushRed]] as const) { const low = plant(name, [square]); this.small.push(small(low, M.under, 1100)); this.smallLow.push(far(low, M.under, 1100)); }
     for (const [name, n] of [['plumes', 900], ['fescue', 2400]] as const) { const geo = upNormals(level(plant(name))); this.small.push(small(geo, M.turf, n)); this.smallLow.push(far(geo, M.turf, n)); }
     for (const geo of [cushion(LOW.red, [LOW.redSide, 0.66], 0.055, 4, 46, 2.7, 3), cushion(LOW.crow, [LOW.crowSide, 0.62], 0.05, 5, 46, 2.3)]) { this.small.push(small(geo, M.low, 1300)); this.smallLow.push(far(geo, M.low, 1300)); }
+    this.small.push(small(sward(16), M.turf, 3200)); this.smallLow.push(far(sward(7), M.turf, 3200));
     // And what goes on where those leave off: grass, tall grass, brush in leaf, brush bare.
     for (const m of this.drifts) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
     this.drifts = ([[drift([SQUARE.fescue, SQUARE.sedge, SQUARE.grass], 7, 2.3, 0.72), 2200], [drift([SQUARE.plumes, SQUARE.grass, SQUARE.plumes, SQUARE.sedge], 6, 2.1, 0.94), 1400], [drift([SQUARE.bushRed, SQUARE.bushThin, SQUARE.bushRed], 14, 2.0, 0.44, 1, 1.2), 1400], [drift([SQUARE.bushBare], 11, 1.7, 0.42), 1400]] as const).map(([geo, n]) => small(geo, M.drift, n));
@@ -908,6 +911,11 @@ export class Plants {
           const wood = woods ? 1 - 0.55 * snow : 0; // in the woods it reaches for the light: narrower, longer, thin enough to see through
           add(kind, gx, gy, turn, s * (flowers ? 0.72 : fescue ? 0.9 - 0.16 * tall : 1) * (1 - 0.22 * wood), s * (flowers ? 1 + 0.12 * tall : 1 + 0.28 * wood + (fescue ? 0.22 * tall : 0)) * (0.85 + ((h >>> 13) & 7) / 18 + (fescue ? 0.95 : 0.5) * snow), grassSinks(snow), ...this.straw(gx, gy, v, straw, c >>> 12));
         }
+      }
+      // Between the clumps the ground is never bare: low blades stand everywhere out of the matted grass, few under the trees, so the clumps rise out of a sward and not off a swept floor.
+      if (this.more && !slow && (t === Tile.Meadow || t === Tile.Forest && shade < 0.5)) for (let i = 0, m = Math.round((t === Tile.Meadow ? SWARD : SWARD * 0.5 * (1 - 2 * shade)) * (1 - snow) * (1 - this.worn(g.idx(x, y)))); i < m; i++) {
+        const h = hashXY(x, y, 1400 + i), gx = x + ((i & 1) + (h & 255) / 255) / 2, gy = y + ((i >> 1 & 1) + ((h >>> 8) & 255) / 255) / 2, k = 0.8 + ((h >>> 16) & 31) / 62;
+        add(this.more + 13, gx, gy, h % 63 / 10, k, k * (0.7 + ((h >>> 21) & 15) / 20), 0, ...this.straw(gx, gy, 1.15 + ((h >>> 25) & 31) / 80, straw, h >>> 12));
       }
       if (t === Tile.Forest || t === Tile.Bog) for (let i = 0; i < 3; i++) {
         const h = hashXY(x, y, 940 + i), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, k = 0.7 + (h >>> 24) / 255 * 0.7;
