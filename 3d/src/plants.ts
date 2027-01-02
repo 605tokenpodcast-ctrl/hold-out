@@ -50,7 +50,7 @@ export interface Eye { x: number; y: number; tan: number; pad: number; shade: nu
 const SMALL_REACH = 26, BLOCKS = SMALL_REACH + 6;
 /** A picture taken of a model for when it's far off: metres across and up, how much of that the card needs at the foot and at the top, how far up its lower corners are cut off, how many there can be, and its size in points if it isn't a tree's. */
 interface Shot { w: number; h: number; foot: number; top: number; cut: number; max: number; px?: [number, number] }
-const SPRUCE: Shot = { w: 3.6, h: 9.9, foot: 1.1, top: 0.22, cut: 0.11, max: 3400 }, BIRCH: Shot = { w: 4.4, h: 9, foot: 0.6, top: 1, cut: 0, max: 1400 }, SNAG: Shot = { w: 2.6, h: 6.8, foot: 0.75, top: 0.5, cut: 0, max: 200 }, BUSH: Shot = { w: 1.9, h: 1.3, foot: 0.85, top: 0.9, cut: 0.12, max: 260, px: [128, 88] };
+const SPRUCE: Shot = { w: 3.6, h: 9.9, foot: 1.1, top: 0.22, cut: 0.045, max: 3400 }, BIRCH: Shot = { w: 4.4, h: 9, foot: 0.6, top: 1, cut: 0, max: 1400 }, SNAG: Shot = { w: 2.6, h: 6.8, foot: 0.75, top: 0.5, cut: 0, max: 200 }, BUSH: Shot = { w: 1.9, h: 1.3, foot: 0.85, top: 0.9, cut: 0.12, max: 260, px: [128, 88] };
 /** The card for such a picture, cut to the tree's own outline, so little of it is empty. BOARD turns it to face you and lights it as if it were round: `normal` is how much it looks to its right, up, and at you. */
 function board({ w, h, foot, top, cut }: Shot): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry(), pos: number[] = [], nor: number[] = [], uv: number[] = [];
@@ -65,6 +65,8 @@ const LAY = `float lay(vec2 p) { ivec2 q = ivec2(floor(p)); vec2 b = p - vec2(q)
 const BOARD = `vec2 spot = instanceMatrix[3].xz, to = normalize(uEye.xz - spot), aside = vec2(-to.y, to.x), ix = instanceMatrix[0].xz, iz = instanceMatrix[2].xz; float turned = fract(spot.x * 0.37 + spot.y * 0.61) > 0.5 ? 1.0 : -1.0;
           transformed.xz = position.x * turned * vec2(dot(ix, aside), dot(iz, aside)) / length(ix); wpp = instanceMatrix * vec4(transformed, 1.0);
           wnn = vec3(aside * normal.x * turned + to * normal.z, normal.y).xzy; vNormal = normalize((viewMatrix * vec4(wnn, 0.0)).xyz);`;
+/** A spruce's card ends in a curve (SPRUCE.cut), which showed as a clean V on snow: the lowest boughs end one by one instead, each its own way, up to half a metre short of it. */
+const FRINGE = `float fx = vMapUv.x * 2.0 - 1.0, fn = fx * 7.0 + 0.6 * sin(fx * 17.0), fy = ${SPRUCE.cut} * fx * fx / ${(SPRUCE.foot * SPRUCE.foot).toFixed(3)} + abs(fract(fn) - 0.5) * (0.05 + 0.04 * sin(floor(fn) * 2.4)) * min(1.0, abs(fx) * 5.0); diffuseColor.a *= smoothstep(0.0, 0.012, vMapUv.y - fy);`;
 /** The lower boughs of a wood stand in each other's shade. */
 const SHADED = 'diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(0.0, 0.55, vMapUv.y);';
 /**
@@ -77,7 +79,7 @@ const distant = (key: 'far' | 'beyond', kind: string): Patch => {
   const own = spruce ? SPRUCES : kind.startsWith('birch') ? BIRCHES : kind.startsWith('snag') ? SNAGS : { lean: 0, bough: 0.08, sheds: true };
   const o = { uBare: { value: kind.endsWith('bare') ? 1 : 0 } };
   // (One shader for every kind, near the edge of the near wood or beyond it, and one for spruces: what differs is asked for, not written in, for each more there is a run's start waits for.)
-  return { key: spruce ? 'far-spruce' : 'far', soft: true, full: 0, cut: true, ...(!spruce && { haze: 'uBare' }), uniforms: o, pars: 'uniform float uBare;', sway: { ...own, leaf: 0, as: 'board' }, stir: stirred.board, aloof: kind.startsWith('bush') ? 1 : 2.2, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: `${SHADED} diffuseColor.rgb *= mix(${n(k.bare)}, ${n(k.snowy)}, clamp(uSnow, 0.0, 1.0)${spruce ? ' * (1.0 - uShed * (1.0 - 0.7 * uRime))' : ''});`,
+  return { key: spruce ? 'far-spruce' : 'far', soft: true, full: 0, cut: true, ...(!spruce && { haze: 'uBare' }), uniforms: o, pars: 'uniform float uBare;', sway: { ...own, leaf: 0, as: 'board' }, stir: stirred.board, aloof: kind.startsWith('bush') ? 1 : 2.2, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: `${spruce ? FRINGE : ''} ${SHADED} diffuseColor.rgb *= mix(${n(k.bare)}, ${n(k.snowy)}, clamp(uSnow, 0.0, 1.0)${spruce ? ' * (1.0 - uShed * (1.0 - 0.7 * uRime))' : ''});`,
     light: `${n(k.any)}${spruce ? ` * smoothstep(${SPRUCED.behind.map(n)}, ndl)` : ''} + ${n(k.more)} * max(ndl, 0.0)` };
 };
 /** How far you go (tiles) and turn (radians) before what's in view is picked again. */
