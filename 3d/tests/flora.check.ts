@@ -7,7 +7,7 @@ vi.mock('../src/models', async (real) => {
   const m = await real<typeof import('../src/models')>(), read = (n: string) => m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url)))), kept = { flora: read('flora'), spruce: read('spruce'), wild: read('wild') };
   return { ...m, model: (n: 'flora' | 'wild' | 'spruce') => kept[n] };
 });
-const { LOW, REED_SNOW, SQUARE, cushion, ferns, redBerries, floraMats, fallenLeaves, fireweed, birchCrown, level, drift, lingonberry, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
+const { LOW, REED_SNOW, SQUARE, cushion, ferns, redBerries, floraMats, fallenLeaves, fireweed, birchCrown, leaved, level, drift, lingonberry, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
 
 /** Which squares of the picture a shape's triangles look at, by their middles (their edges lie right on a square's). */
 const squares = (g: THREE.BufferGeometry) => {
@@ -90,6 +90,16 @@ describe('the Blender plants', () => {
       for (let i = 0; i < at.count; i++) { high = Math.max(high, at.getY(i)); expect(Math.hypot(at.getX(i), at.getZ(i))).toBeLessThan(1.1); expect(Math.floor(uv.getX(i) * 4)).toBe(square % 4); expect(Math.abs(uv.getY(i) * 4 - Math.floor(square / 4) - 0.5)).toBeLessThan(0.502); }
       for (let i = runs[0][0]; i < runs[0][0] + runs[0][1]; i += 3) { const [a, b] = [0, 1].map((k) => g.index!.getX(i + k)); ways.add(Math.round(Math.atan2(at.getZ(b) - at.getZ(a), at.getX(b) - at.getX(a)) * 3)); }
       expect(high, name).toBeGreaterThan(low); expect(high, name).toBeLessThan(top); expect(runs[1][1]).toBeLessThan(runs[0][1] / 3); expect(ways.size, 'no side from which it is flat').toBeGreaterThan(9);
+    }
+  });
+  it('within a few steps a low bush has leaves of their own, where its cards were, no bigger than it was, and the cards still come after for further off', () => {
+    for (const [name, each, size, steps] of [['bush', 24, 0.035, true], ['heath', 24, 0.03, false], ['heath2', 24, 0.03, false]] as const) {
+      const was = plant(name, [SQUARE.bushRed]), now = leaved(name, SQUARE.bushRed, each, size, steps), a = was.boundingBox!, runs = now.userData.runs as [number, number][], p = now.attributes.position, n = now.attributes.normal, ix = now.index!;
+      const b = now.boundingBox!; for (const side of ['x', 'y', 'z'] as const) { expect(b.max[side]).toBeLessThan(a.max[side] + 0.06); expect(b.min[side]).toBeGreaterThan(a.min[side] - 0.06); }
+      expect(runs[0][1] / 3).toBeGreaterThan(2500); expect(runs[0][1] / 3).toBeLessThan(steps ? 10000 : 3600); // (there may be a hundred of the low ones)
+      expect(runs.length).toBe(steps ? (was.userData.runs as unknown[]).length : 1); if (steps) expect(runs[1][1]).toBe((was.userData.runs as [number, number][])[1][1]);
+      for (let i = 0; i < p.count; i++) { expect(Number.isFinite(p.getX(i) + p.getY(i) + p.getZ(i))).toBe(true); if (i < 2000) expect(Math.hypot(n.getX(i), n.getY(i), n.getZ(i))).toBeCloseTo(1, 1); }
+      for (let i = 0; i < ix.count; i++) expect(ix.getX(i)).toBeLessThan(p.count);
     }
   });
   it('a patch for open ground far off is a few flat cards, feet in the ground, over as much ground as it stands for', () => {

@@ -250,7 +250,7 @@ export default class World3D implements World {
     this.drips = new Drips((x, z) => this.floor(x / S, z / S), (x, y, z) => this.dripped(x, y, z));
     this.shafts = new Shafts(() => this.crowns(), (x, z) => this.floor(x / S, z / S));
     this.animals = new Animals(g, {
-      floor: (x, y) => this.floor(x, y), eased: (x, y) => this.land.eased(x, y), tree: (x, y) => this.treeOn(x, y), raw: this.camp.mats.raw,
+      floor: (x, y) => this.floor(x, y), eased: (x, y) => this.land.eased(x, y), tree: (x, y) => this.treeOn(x, y),
       heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
     });
     this.grooves = new Grooves((x, y) => this.floor(x, y)); this.marks.group.add(this.grooves.mesh);

@@ -24,10 +24,11 @@ export function stain(x: number, z: number, wide: number, turn: number, seed: nu
 export const stainMat = (seed = 0, trod = 0, old = 0) => patch(new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), {
     key: 'stain', uniforms: { uSeed: { value: seed }, uTrod: { value: trod }, uOld: { value: old } }, vpars: 'varying vec2 vAt;', vmain: 'vAt = uv;', shine: { wet: 0.3 },
     pars: 'varying vec2 vAt; uniform float uSeed, uTrod, uOld;',
-    color: `vec2 q = vAt * 2.2 + uSeed; float rough = vnoise(q * 1.6) * 0.5 + vnoise(q * 4.3) * 0.3 + vnoise(q * 11.0) * 0.2, d = length(vAt);
-      float grit = vnoise(q * 31.0), body = (1.0 - smoothstep(0.1, 0.42, d - 0.2 + 0.2 * uTrod + (0.5 - rough) * 1.1)) * (0.62 + 0.38 * smoothstep(0.3, 0.6, grit * 0.5 + rough * 0.5));
+    color: `vec2 q = vAt * 2.2 + uSeed, q1 = mat2(0.8, -0.6, 0.6, 0.8) * q, q2 = mat2(0.8, -0.6, 0.6, 0.8) * q1, q3 = mat2(0.8, -0.6, 0.6, 0.8) * q2; // (each finer one turned, or it comes out in squares)
+      float rough = vnoise(q * 1.6) * 0.5 + vnoise(q1 * 4.3) * 0.3 + vnoise(q2 * 11.0) * 0.2, d = length(vAt);
+      float grit = vnoise(q1 * 23.0) * 0.5 + vnoise(q3 * 53.0) * 0.3 + vnoise(q2 * 127.0) * 0.2, body = (1.0 - smoothstep(0.1, 0.36, d - 0.2 + 0.2 * uTrod + (0.5 - rough) * 1.1 + (0.5 - grit) * 0.34)) * (0.72 + 0.28 * smoothstep(0.35, 0.6, grit));
       // Drips no bigger than a coin, a few here and there.
-      float drops = smoothstep(0.77, 0.82, vnoise(q * 19.0) * 0.8 + vnoise(q * 2.7 + 9.0) * 0.2) * (1.0 - 0.45 * uTrod) * (1.0 - smoothstep(0.5, 0.95, d)), a = max(body, drops * 0.75) * (1.0 - smoothstep(0.84, 0.99, d));
+      float drops = smoothstep(0.77, 0.82, vnoise(q3 * 19.0) * 0.8 + vnoise(q * 2.7 + 9.0) * 0.2) * (1.0 - 0.45 * uTrod) * (1.0 - smoothstep(0.5, 0.95, d)), a = max(body, drops * 0.75) * (1.0 - smoothstep(0.84, 0.99, d));
       diffuseColor.rgb = mix(vec3(0.115, 0.012, 0.010), vec3(0.036, 0.007, 0.006), smoothstep(0.35, 0.75, rough) * body) * (1.0 - 0.35 * uTrod);
       // It melts into snow, and shows pink where it's thin; on the ground it soaks in and goes brown.
       diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.55, 0.9, 0.9), mix(vec3(0.42, 0.13, 0.12), diffuseColor.rgb * 1.5, smoothstep(0.25, 0.85, a)), smoothstep(0.25, 0.75, uSnow));

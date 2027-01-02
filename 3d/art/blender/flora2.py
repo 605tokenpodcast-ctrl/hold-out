@@ -113,6 +113,8 @@ def bush(name, seed, leaf, red, high, wide, stems, sprigs):
     V, F, at = [], [], 0; q = A([[0, 1, 0], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, -1, 0]]) * 1.0; f = A([[0, 2, 1], [0, 3, 2], [0, 4, 3], [0, 1, 4], [5, 1, 2], [5, 2, 3], [5, 3, 4], [5, 4, 1]])
     for m in spots[::2]: V.append(q * 0.0135 + m + r.normal(0, 0.03, 3)); F.append(f + at); at += 6
     V = np.concatenate(V); N = np.tile(unit(q), (len(V) // 6, 1)); return [*out, *low, mesh('berries', b(V), np.concatenate(F), np.zeros((len(V), 2)), np.tile([0.55, 0.012, 0.018], (len(V), 1)), red, b(N))]
+# Bulrushes whose heads have burst, and from where to where along them.
+BURST = {2: (0.38, 1.03), 5: (-0.04, 0.55), 17: (-0.05, 1.05), 20: (0.66, 1.04)}
 def reeds(leaf):
     """A stand of bulrushes. Near by every leaf is a strap of its own: shoots of three to five, up and then over, some kinked and hanging; and on some a stem with its brown head, the old ones gone to fluff.
     How blue a corner is beside red tells the game which shoot it's of (0.55 to 0.97; 1 on the flat ones; 0.40 to 0.50 a leaf already kinked, which hangs as it is), for winter breaks them off one by one. They go a hand or two into the ground, which slopes. Further off, five flat pictures."""
@@ -139,9 +141,13 @@ def reeds(leaf):
             mine = 0.40 + 0.2 * (own - 0.5) if kink else own; col = [(hue + [0, 0, hue[0] * mine]) * tone * (0.38 + 0.62 * min(1, i / 2.6)) for i in range(n + 1)]; twist = r.normal(0, 0.5); S = [unit(side * np.cos(twist * i / n) + way * np.sin(twist * i / n)) for i in range(n + 1)]
             rows(P, [[-S[i] * W[i], S[i] * W[i]] for i in range(n + 1)], [[at(u0, 0.04 + 0.28 * i / n), at(u0 + 0.018, 0.04 + 0.28 * i / n)] for i in range(n + 1)], col, [[UP * 0.9 + way * 0.5 - S[i] * 0.3, UP * 0.9 + way * 0.5 + S[i] * 0.3] for i in range(n + 1)])
         if k % 5 in (0, 2):
-            h = big * r.uniform(1.35, 1.65) + 0.3; g = UP + tilt * 0.8; P = lambda y: o + g * y; c = lambda t: A([1.0, 0.93, own]) * t; old = k % 3 == 2; L = r.uniform(0.14, 0.20); R = r.uniform(0.0125, 0.0155) * (1.35 if old else 1)
+            # its head is brown velvet; on the old ones it has burst over a part of its length, and the down stands out round it in two ragged shells (the game cuts them and colours them: REED_SNOW in src/flora.ts)
+            h = big * r.uniform(1.35, 1.65) + 0.3; g = UP + tilt * 0.8; P = lambda y: o + g * y; c = lambda t: A([1.0, 0.93, own]) * t; L = r.uniform(0.14, 0.20); R = r.uniform(0.0125, 0.0155)
             tube([P(0), P(h)], [0.0055, 0.0042], 3, (0.552, 0.566), (0.05, 0.30), [c(0.45), c(0.95)]); tube([P(h + L), P(h + L + r.uniform(0.07, 0.15))], [0.0035, 0.0012], 3, (0.552, 0.566), (0.2, 0.3), [c(0.9), c(0.9)])
-            tube([P(h + L * q) for q in (0, 0.04, 0.5, 0.96, 1)], [0.003, R * 0.85, R * (1.12 if old else 1), R * 0.82, 0.003], 6, (0.478, 0.497) if old else (0.543, 0.552), (0.665, 0.745) if old else (0.56, 0.62), [c(0.95)] * 5)
+            tube([P(h + L * q) for q in (0, 0.04, 0.5, 0.96, 1)], [0.003, R * 0.85, R, R * 0.82, 0.003], 6, (0.543, 0.552), (0.56, 0.62), [c(0.95)] * 5)
+            if k in BURST:
+                lo, hi = BURST[k]; t = np.linspace(0, 1, 6); way = A([np.sin(k * 1.9), -0.5, np.cos(k * 1.9)])
+                for big_, v in ((1.35, 0.665), (2.15, 0.765)): tube([P(h + L * (lo + (hi - lo) * q)) + way * R * (big_ - 1) * 0.55 * np.sin(np.pi * q) for q in t], R * (0.9 + (big_ - 0.9) * np.sin(np.pi * np.clip(t * 0.86 + 0.07, 0, 1)) ** 0.6 * r.uniform(0.85, 1.15, 6)), 7, (0.478, 0.497), (v, v + 0.08), [c(0.95)] * 6)
     print('cattail', len(F), 'faces near,', len(far.L), 'far')
     return [mesh('cattail', b(A(V)), F, UV, A(C), leaf, b(A(N))), mesh('cattail_low', b(A(far.V)), far.F, far.UV, far.C, leaf, b(A(far.N)))]
 def mat_(name, i, leaf, high, n, crop, spread, lean):
