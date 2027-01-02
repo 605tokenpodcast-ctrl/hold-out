@@ -36,7 +36,7 @@ const SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   diffuseColor.a = max(diffuseColor.a, k);
 }`;
 /** Cut boughs fade to a dull olive, and it's dark in between their twigs. */
-export const FADED = `{ float l = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)); diffuseColor.rgb = diffuseColor.r > diffuseColor.g ? diffuseColor.rgb : mix(diffuseColor.rgb, l * vec3(0.98, 1.06, 0.56), 0.68) * (0.46 + 0.56 * smoothstep(0.01, 0.10, l)); }\n`;
+export const FADED = `{ float l = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)); diffuseColor.rgb = diffuseColor.r > diffuseColor.g ? diffuseColor.rgb : mix(diffuseColor.rgb, l * vec3(0.98, 1.06, 0.56), 0.68) * (0.64 + 0.48 * smoothstep(0.01, 0.10, l)); }\n`;
 /** Added to the place across the picture of boughs that lie in the dry. */
 export const DRY = 2;
 /** A place on the picture runs from 0 to 1, so past that there's room to say it's dry (`DRY`), and one material does for a roof and the bed under it. */
