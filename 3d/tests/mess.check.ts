@@ -7,6 +7,7 @@ import { BACK_AT, MEET_AT } from '../../src/game/pickup';
 import { MESS_DAYS, Mess, piecesOf, raidsIn, tidyUp, type Raid } from '../src/mess';
 import { TRAIL_RUNS, saveTrail } from '../../src/game/trail';
 import { shelf } from '../src/shelf';
+import { loadModel } from '../src/models';
 import { PotUse, fireSteam, sootOf, sootyPot, steams } from '../src/pot';
 import { loadScans } from '../src/scans';
 import { lookOver } from '../src/rides';
@@ -78,6 +79,9 @@ describe('#160: soot and steam', () => {
     const dark = (soot: number, lo: number, hi: number) => { const p = sootyPot(soot), y = p.getAttribute('position'), c = p.getAttribute('color'); p.computeBoundingBox(); const b = p.boundingBox!; let t = 0, n = 0; for (let i = 0; i < y.count; i++) { const h = (y.getY(i) - b.min.y) / (b.max.y - b.min.y); if (h >= lo && h <= hi) { t += c.getX(i); n++; } } return t / n; };
     expect(dark(0, 0, 1)).toBe(1);
     expect(dark(1, 0, 0.3)).toBeLessThan(0.25); expect(dark(0.5, 0, 0.3)).toBeLessThan(dark(0.125, 0, 0.3)); expect(dark(1, 0.93, 1)).toBeGreaterThan(0.85);
+    // And the steel one by the same rule, its soot browner than it's black (a plain grey would shine like steel).
+    vi.stubGlobal('Image', class { src = ''; decode() { return Promise.resolve(); } }); await loadModel('tools'); vi.unstubAllGlobals(); const shade = (soot: number) => { const p = sootyPot(soot, true), y = p.getAttribute('position'), c = p.getAttribute('color'), low: number[] = [], top: number[] = []; for (let i = 0; i < y.count; i++) (y.getY(i) < 0.03 ? low : y.getY(i) > 0.135 ? top : []).push(c.getX(i)); for (let i = 0; i < y.count; i++) if (soot === 1 && y.getY(i) < 0.03) expect(c.getZ(i)).toBeLessThan(c.getX(i) * 0.7); return [low, top].map((l) => l.reduce((a, b) => a + b, 0) / l.length); };
+    const [clean, sooty] = [shade(0), shade(1)]; expect(sooty[0]).toBeLessThan(clean[0] * 0.25); expect(sooty[1]).toBeCloseTo(clean[1], 2);
   });
   it('steams when wet weather or snow meets the fire, and not on a dry day', () => {
     expect(fireSteam('clear' as Weather, 0, 60)).toBe(0);

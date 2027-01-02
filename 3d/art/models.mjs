@@ -39,7 +39,7 @@ const PLAN = {
   bow: ['riser', 'limb_up', 'limb_low', 'arrow', 'fork', 'pouch', 'glove_left', 'glove_right'].map((name) => ({ name, turns: name.startsWith('limb'), parts: [name] })),
   rides: ['plane', 'plane_glass', 'prop', 'floats', 'skis', 'ski', 'tailski', 'heli', 'heli_glass', 'rotor', 'tailrotor', 'boat'].map((name) => ({ name, parts: [name] })),
   medic: [{ name: 'headgear', tone: 'medic', keep: [0.5, 0.2], parts: ['helmet', 'goggles', 'chinstrap'] }],
-  tools: ['axe', 'hatchet', 'knife', 'saw', 'lash'].map((name) => ({ name, parts: [name] })),
+  tools: ['axe', 'hatchet', 'knife', 'saw', 'lash', 'bowgrip', 'bowlimb', 'bowtip', 'bowstring', 'quiver', 'pot', 'potup', 'pan', 'mug'].map((name) => ({ name, parts: [name] })),
   handtools: ['chisel', 'rod', 'stick', 'whittle', 'radio'].map((name) => ({ name, parts: [name] })),
   sled: ['sled', 'load'].map((name) => ({ name, weighed: name === 'sled', parts: [name] })),
   fishing: ['rim', 'water', 'skin', 'sticks', 'set', 'up', 'net', 'netice', 'weed1', 'weed2', 'weed3'].map((name) => ({ name, parts: [name] })),

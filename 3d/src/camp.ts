@@ -784,12 +784,12 @@ export class Camp {
     const skins = hangs(kept); if (spots.hide && hangKey(skins)) { const [X, Y, Z] = at(spots.hide); put('hide', hangKey(skins), (b) => hung(b, this.skinKit((lx, lz) => this.under(X, Y, Z, 0.8, lx, lz)), skins), X, Y, Z, 0.8); }
     const bones = boneStep(kept.bone ?? 0), fire = this.fires.find((f) => Math.hypot(f.st.x - spots.home!.x, f.st.y - spots.home!.y) <= 4);
     if (fire && bones) put('bones', bones, (b) => { for (let i = 0; i < bones * 3; i++) { const a = 0.6 + i * 0.5; b.log(M.plain, [Math.cos(a) * 0.95, 0.03, Math.sin(a) * 0.95], [Math.cos(a) * 0.95 + 0.17, 0.035, Math.sin(a) * 0.95 + 0.06], 0.011, '#e7e0cf', 0.005, 5); } }, fire.at.x, fire.at.y, fire.at.z);
-    const kettle = M.scan;
+    const steel = M.tool, kettle = steel ?? M.scan;
     if (fire && kettle && s.kit.includes('pot')) {
       // Drawn in close against the stones where they're narrow: there are two places, and it's the one away from where the carved man stands.
       const [a, soot] = [[NARROW, 4.5].map((q) => q - fire.st.id * 2.7).find((q) => Math.hypot(Math.cos(q) * POT - 0.75, Math.sin(q) * POT - 0.4) > 0.45)!, this.soot()];
       // On the ground where it stands: on a slope it was buried to its lid.
-      const px = fire.at.x + Math.cos(a) * POT, pz = fire.at.z + Math.sin(a) * POT; this.pot = new THREE.Vector3(px, this.land.relief.at(px / S, pz / S) + 0.01, pz); this.potBy = fire.st.id; put('pot', soot, (b) => b.add(kettle, sootyPot(soot)), this.pot.x, this.pot.y, this.pot.z, a); }
+      const px = fire.at.x + Math.cos(a) * POT, pz = fire.at.z + Math.sin(a) * POT; this.pot = new THREE.Vector3(px, this.land.relief.at(px / S, pz / S) + 0.01, pz); this.potBy = fire.st.id; put('pot', soot, (b) => b.add(kettle, sootyPot(soot, !!steel)), this.pot.x, this.pot.y, this.pot.z, a); }
     if (companion(g)) {
       const homes = s.structures.filter((h) => h.built && SHELTER_TYPES.includes(h.type)), near = (f: Fire) => Math.min(99, ...homes.map((h) => Math.hypot(h.x - f.st.x, h.y - f.st.y)));
       const f = [...this.fires].sort((a, b) => near(a) - near(b))[0];
