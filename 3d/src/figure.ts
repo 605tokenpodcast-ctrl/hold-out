@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import file from './art/figure.bin?url';
 import rig from './art/figure.json';
+import { CREASED, creases, creasing, type Creases } from './creases';
 import { spread } from './fingers';
 import { finer } from './finer';
 import { patch, strands, type Build } from './kit';
@@ -197,7 +198,8 @@ function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
     }
     geo.setAttribute('aStuff', new THREE.BufferAttribute(stuff, 4, true)); geo.setAttribute('aDye', new THREE.BufferAttribute(dye, 4)); geo.setAttribute('aWeave', new THREE.BufferAttribute(weave, 4, true));
     const coat = g.parts.find((p) => p.name === 'coat')!; loosen(g, coat.at, coat.corners, ARMS); geo.userData.skirt = cut(geo, coat.at, coat.corners, BONES, LEGS);
-    const flat = g.parts.filter((p) => FLAT.has(p.name)); if (!DETAIL.least) finer(geo, { leave: (i) => flat.some((p) => i >= p.at && i < p.at + p.corners), bends: HUNG.bends(geo), mend: HUNG.mend });
+    const flat = g.parts.filter((p) => FLAT.has(p.name)), legs = g.parts.find((p) => p.name === 'trousers')!, P = geo.attributes.position, within = (p: { at: number; corners: number }, i: number) => i >= p.at && i < p.at + p.corners;
+    const hung = HUNG.bends(geo), folds = (i: number) => (within(coat, i) || within(legs, i)) && creasing(P.getX(i), P.getY(i), P.getZ(i), within(coat, i)); if (!DETAIL.least) finer(geo, { leave: (i) => flat.some((p) => i >= p.at && i < p.at + p.corners), bends: (i) => hung(i) || folds(i), mend: HUNG.mend });
   }
   made.set(key, geo);
   return geo;
@@ -225,15 +227,15 @@ const FROSTED = (k: string) => `if (uFrostK > 0.01) {
         float up = smoothstep(-0.1, 0.95, normalize(vWN).y), sp = smoothstep(0.35, 0.65, vnoise(mat2(0.8, 0.6, -0.6, 0.8) * vOP.xy * 95.0 + vOP.z * 60.0) * 0.45 + vnoise(vOP.yx * 260.0 + vOP.z * 210.0) * 0.55);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.95), uFrostK * ${k} * up * (0.35 + 0.65 * sp));
       }`;
-function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THREE.IUniform) {
+function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THREE.IUniform, folds: Creases) {
   // Both sides: the coat's skirt is a sheet, and shows its lining when you crouch.
   return patch(new THREE.MeshLambertMaterial({ map: picture('survivor'), ...relief('survivor_n'), side: THREE.DoubleSide }), {
     plain,
-    key: medic ? 'made-medic' : 'made', shine: { gloss: 'vDye.a * (1.0 - 0.8 * gDirt) * (1.0 + 0.35 * weaveH) + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uMitt: w.mitt, uWeave: { value: fabric() }, uDrape: drape, ...(medic ? {} : w.garb) },
-    before: SKIRT.before, after: SKIRT.after + (medic ? '' : GAPE_AFTER), vpars: (medic ? '' : WORN_VPARS + GAPE) + SKIRT.vpars + 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
-    vmain: `vOP = position; vON = normal; vStuff = aStuff; vDye = aDye; vWeave = aWeave; ${medic ? '' : WORN_VMAIN + GAPE_VMAIN}
+    key: medic ? 'made-medic' : 'made', shine: { gloss: 'vDye.a * (1.0 - 0.8 * gDirt) * (1.0 + 0.35 * weaveH) + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uMitt: w.mitt, uWeave: { value: fabric() }, uDrape: drape, uCrease: folds, uCreases: { value: picture('creases') }, ...(medic ? {} : w.garb) },
+    before: SKIRT.before, after: SKIRT.after + (medic ? '' : GAPE_AFTER), vpars: (medic ? '' : WORN_VPARS + GAPE) + SKIRT.vpars + CREASED.vpars + 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
+    vmain: `vOP = position; vON = normal; vStuff = aStuff; vDye = aDye; vWeave = aWeave; ${CREASED.vmain} ${medic ? '' : WORN_VMAIN + GAPE_VMAIN}
       ${JOINTED} ${SKIRT.vmain}`,
-    pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0, gRib = 0.0, gFine = 0.0; vec2 gFlat = vec2(0.0);' + (medic ? '' : HATTED + WORN_PARS + GAPE),
+    pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0, gRib = 0.0, gFine = 0.0; vec2 gFlat = vec2(0.0);' + CREASED.pars + (medic ? '' : HATTED + WORN_PARS + GAPE),
     // (The picture's trousers are jeans with pale turn-ups; yours are wool, and a medic's are for snow, dark right down to the boot.)
     color: `if (vWeave.y > 0.6 && vOP.y < 0.9) diffuseColor.rgb *= min(1.0, 0.085 / max(0.001, dot(diffuseColor.rgb, vec3(0.3333))));
       if (vDye.r >= 0.0) diffuseColor.rgb = min(vec3(0.9), mix(dot(diffuseColor.rgb, vec3(0.3333)) * vDye.rgb, diffuseColor.rgb, ${medic ? '0.0' : OWN.toFixed(2)}));
@@ -253,12 +255,14 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THR
         if (vStuff.z > 0.0 && much > 0.12) gDirt = vStuff.z * smoothstep(0.62, 0.1, blot + (vnoise(vOP.xy * 130.0 + vOP.z * 90.0) - 0.5) * 0.3 + 0.55 - much) * min(1.0, much * 1.3);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.047, 0.031) * (0.75 + 0.5 * blot), gDirt * 0.72);
       }
+      ${CREASED.color}
       ${medic ? SEWN : WORN_COLOR + gapeColor(true)}
       diffuseColor.rgb *= 1.0 - 0.5 * uWet * vStuff.y;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.48, 0.55, 0.62), uMitt * vStuff.w * 0.85);
       ${medic ? '' : KNEES}
       ${FROSTED('vStuff.x')}`,
-    bump: `if (uSheen > 0.5) { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
+    bump: `${CREASED.bump}
+    if (uSheen > 0.5) { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
       if (gRib > 0.0) normal = normalize(mix(normal, nonPerturbedNormal, 0.75));
       // How the threads stand, a pixel over and a pixel up: looked at again there, not taken from the card's own differences, which are one for four pixels and make squares of it.
       float deep = (gRib > 0.0 ? 0.0032 : 0.0009) * (1.0 - smoothstep(3.0, 8.0, length(vViewPosition))) * smoothstep(0.25, 0.7, abs(det) / max(length(cross(px, py)), 1e-12)); // (none where a fold's pulled so hard that it's lit as if it faced another way: they came out there as black specks)
@@ -370,7 +374,7 @@ export function wearBody(b: Body, kind: 'you' | 'medic') {
   const hat = medic && built('medic');
   if (hat) { seat(hat, BONES.map((q) => q.name)); const far = { value: 0 }, g = made.get('headgear') ?? groupShape(hat.groups.get('headgear')!); made.set('headgear', g); more(g, madeHelmet(far), true, far); }
   if (medic && !hat && sculpted) more(kitShape(), b.mat, true); else b.mat.dispose();
-  b.mesh.geometry = madeShape(kind, 'cloth'); b.skirt = new Skirted(b.mesh.geometry.userData.skirt as Skirt, BONES, LEGS); const drape = { value: b.skirt.tex }; b.mesh.material = own(madeCloth(b.wear, medic, plain, drape)); b.mesh.customDepthMaterial = own(skirtShade(drape)) as THREE.MeshDepthMaterial; ranged(b.mesh, detail, 9, plain); b.mesh.updateMorphTargets();
+  b.mesh.geometry = madeShape(kind, 'cloth'); b.skirt = new Skirted(b.mesh.geometry.userData.skirt as Skirt, BONES, LEGS); const drape = { value: b.skirt.tex }; b.mesh.material = own(madeCloth(b.wear, medic, plain, drape, b.folds)); b.mesh.customDepthMaterial = own(skirtShade(drape)) as THREE.MeshDepthMaterial; ranged(b.mesh, detail, 9, plain); b.mesh.updateMorphTargets();
   more(madeShape(kind, 'face'), medic ? madeShaved(plain, b.tan) : madeNeeds(b.skin, plain), true); more(madeShape(kind, 'eyes'), madeEyes(b.skin), false);
   more(madeShape(kind, 'beard'), madeHair(b.wear, picture('beard'), 0.55, 0.16, true), false);
   // A rescuer's jacket has a plain collar: no fur on it.
@@ -395,7 +399,7 @@ function kitShape(): THREE.BufferGeometry {
   return g;
 }
 
-export interface Body { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; mat: THREE.Material; wear: Wear; skin: Skin; /** What else is drawn of it, and all its materials. */ more: THREE.SkinnedMesh[]; mats: THREE.Material[]; made: boolean; /** The skirt of its coat, once it's the one built in Blender. */ skirt?: Skirted; /** What a medic's skin is dyed, if not left as the picture has it. */ tan?: number }
+export interface Body { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; mat: THREE.Material; wear: Wear; skin: Skin; /** What else is drawn of it, and all its materials. */ more: THREE.SkinnedMesh[]; mats: THREE.Material[]; made: boolean; /** Creases at its elbows and knees (./creases.ts). */ folds: Creases; /** The skirt of its coat, once it's the one built in Blender. */ skirt?: Skirted; /** What a medic's skin is dyed, if not left as the picture has it. */ tan?: number }
 export function makeBody(kind: 'you' | 'medic'): Body {
   const wear: Wear = { frost: { value: 0 }, wet: { value: 0 }, thin: { value: 0 }, mitt: { value: 0 }, garb: garbU() }, mat = cloth(wear), mesh = new THREE.SkinnedMesh(bodyShape(kind), mat);
   const bones = BONES.map((b) => { const o = new THREE.Bone(); o.name = b.name; return o; });
@@ -403,7 +407,7 @@ export function makeBody(kind: 'you' | 'medic'): Body {
   mesh.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));
   mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; // it's always by you, and its box doesn't follow its joints
   const skin: Skin = { a: { value: new THREE.Vector3() }, b: { value: new THREE.Vector3() }, pale: { value: 0 }, green: { value: 0 }, red: { value: 0 }, rag: { value: 0 } };
-  return { mesh, bones, mat, wear, skin, more: [], mats: [mat], made: false };
+  return { mesh, bones, mat, wear, skin, more: [], mats: [mat], made: false, folds: creases() };
 }
 
 const TOOLS = ['axe', 'hatchet', 'knife'] as const;

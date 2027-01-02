@@ -30,9 +30,9 @@ const SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   #ifdef USE_COLOR
     deep = smoothstep(0.3, 1.0, dot(vColor.rgb, vec3(0.333)));
   #endif
-  // Each pad is rounded: blue where it turns under at the edge and between the twigs, white on top.
+  // Each pad is rounded: darker where it turns under at the edge and between the twigs, white on top.
   float round_ = smoothstep(edge, edge + 0.42, load.y) * smoothstep(0.45, 0.92, load.x);
-  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.30, 0.38, 0.50), vec3(0.90, 0.935, 0.975), round_ * (0.35 + 0.65 * deep)) * (0.93 + 0.14 * grit), k);
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.355, 0.385, 0.425), vec3(0.92, 0.935, 0.955), round_ * (0.35 + 0.65 * deep)) * (0.93 + 0.14 * grit), k);
   diffuseColor.a = max(diffuseColor.a, k);
 }`;
 /** Added to the place across the picture of boughs that lie in the dry. */
