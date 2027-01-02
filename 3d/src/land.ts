@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { Tile, type World } from '../../src/sim/world';
-import { Noise } from '../../src/game/art/noise';
+import { Noise, hashXY } from '../../src/game/art/noise';
 import { SWELL } from './art/bedrock';
 import { CUT, S, U, patch, clamp, ease, mix, rand, type Patch } from './kit';
 import { DETAIL, groupShape, model, modelReady, ranged } from './models';
@@ -13,13 +13,15 @@ import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
 import { banks, dressBanks, stream } from './banks';
 import { Stones, creekStones, shoreStones } from './stones';
+import { BODY } from './eye';
+import { Ledges } from './ledges';
 import { troddenShape, type Trodden } from './yard3d';
 import { FIRES, FIRE_GROUND } from './firemarks';
 import { FLECKS, FLECK_GROUND } from './flecks';
 import { HEATH_GROUND, Heath, heathed } from './heath';
 import { SEA, SEA_U, SEA_V, Sea, ponds, reach } from './sea';
 
-const CHUNK = 16;
+const CHUNK = 16, FINELY = 2; // (and its finely cut squares in so many pieces a side)
 /** The ground is drawn after what stands on it, so what's hidden costs nothing. */
 const GROUND = 5;
 
@@ -69,6 +71,8 @@ export class Cuts {
   /** Whether a square (half tiles) has any. */
   has(i: number, j: number): boolean { if (i < 0 || j < 0 || i >= this.w || j >= this.h) return false; return this.from(i, j) >= 0; }
   private from(i: number, j: number): number { const k = j * this.w + i; if (this.of[k] === -2) this.work(i, j); return this.of[k]; }
+  /** Works a square that has any out again. */
+  again(i: number, j: number) { if (!this.has(i, j)) return; const from = this.of[j * this.w + i], one = new Float32Array(P2); if (!this.make(i, j, one)) one.fill(0); this.all.set(one, from); }
   /** How far up a point of it is, `p` and `q` of CUTS across its square. */
   point(i: number, j: number, p: number, q: number): number { return this.has(i, j) ? this.all[this.of[j * this.w + i] + q * (CUTS + 1) + p] : 0; }
   /** The same counted over all squares from the map's corner, whichever of them that falls in. */
@@ -78,15 +82,17 @@ export class Cuts {
     const u = (fx - i) * CUTS, v = (fy - j) * CUTS, p = Math.min(CUTS - 1, Math.floor(u)), q = Math.min(CUTS - 1, Math.floor(v)), a = u - p, b = v - q, g = this.all, k = from + q * (CUTS + 1) + p, n = CUTS + 1;
     return a + b <= 1 ? g[k] + (g[k + 1] - g[k]) * a + (g[k + n] - g[k]) * b : g[k + n + 1] + (g[k + n] - g[k + n + 1]) * (1 - a) + (g[k + 1] - g[k + n + 1]) * (1 - b);
   }
-  /** How it leans, metres up a metre, east and south. */
-  lean(x: number, y: number): [number, number] {
-    const i = Math.floor(x * 2), j = Math.floor(y * 2), e = 0.5 / CUTS; if (!this.has(i, j)) return [0, 0];
+  /** How it leans, metres up a metre, east and south, from `over` points to each side. (Steps in rock run at a slant across the points: told from next to it, each comes out fluted.) */
+  lean(x: number, y: number, over = 0.5): [number, number] {
+    const i = Math.floor(x * 2), j = Math.floor(y * 2), e = over / CUTS; if (!this.has(i, j)) return [0, 0];
     return [(this.at(x + e, y) - this.at(x - e, y)) / (2 * e * S), (this.at(x, y + e) - this.at(x, y - e)) / (2 * e * S)];
   }
 }
 const PATCH = 32, P2 = (CUTS + 1) ** 2;
 /** How much each of four points in a row counts on the smooth line through them, at each of a square's points from the second to the third (Catmull and Rom's curve). */
-const THROUGH = Array.from({ length: CUTS + 1 }, (_, k) => { const t = k / CUTS; return [0.5 * t * (2 * t - 1 - t * t), 1 + 0.5 * t * t * (3 * t - 5), 0.5 * t * (1 + 4 * t - 3 * t * t), 0.5 * t * t * (t - 1)]; });
+const THROUGH = Array.from({ length: CUTS + 1 }, (_, k) => { const t = k / CUTS; return [0.5 * t * (2 * t - 1 - t * t), 1 + 0.5 * t * t * (3 * t - 5), 0.5 * t * (1 + 4 * t - 3 * t * t), 0.5 * t * t * (t - 1)]; }).flat();
+/** The same of the softer line that only goes by them. */
+const PAST = Array.from({ length: CUTS + 1 }, (_, k) => { const t = k / CUTS; return [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (3 * t * (1 + t - t * t) + 1) / 6, t ** 3 / 6]; }).flat();
 
 /** Height of the land in metres, worked out once per map. Kept free of the renderer so tests can check it. */
 export class Relief {
@@ -105,6 +111,8 @@ export class Relief {
   private stream: Float32Array; private brook: Uint8Array; private bump: Noise;
   /** Which way each creek tile's water runs (x, y), and how fast, 0..1. */
   private flow: Float32Array;
+  /** Which tiles are rock that's broken into blocks: none near a creek, a lake or the map's edge, which have a shape of their own there; and those blocks. */
+  private stone: Uint8Array; private ledges: Ledges;
   /** The ground's own small shape, finer than its squares: see `carve`. */
   readonly cuts: Cuts;
 
@@ -139,7 +147,13 @@ export class Relief {
       this.grid[k] = v + bump * (v > 0.15 ? 1 : 0.3) * (1 - 0.7 * rock) + (rock && swell(x * S, y * S) * 1.25 * rock);
       this.creek[k] = this.sample(this.stream, x, y);
     }
+    const rooted = new Set(world.objects.filter((o) => /spruce|birch|snag|stump/.test(o.type)).map((o) => o.y * w + o.x)); // (a tree stands where there's some soil)
+    this.stone = new Uint8Array(w * h); for (let y = 3; y < h - 3; y++) for (let x = 3; x < w - 3; x++) {
+      const i = y * w + x; let ok = rocky[i] > 0 && toLake[i] >= 6 && !rooted.has(i); for (let b = -4; ok && b < 5; b++) for (let a = -4; ok && a < 5; a++) ok = !this.brook[clamp(y + b, 0, h - 1) * w + clamp(x + a, 0, w - 1)]; this.stone[i] = +ok;
+    }
+    this.ledges = new Ledges({ height: (x, y) => this.on(this.grid, x, y), slope: (x, y) => this.slope(x, y) }, noise, world.seed | 0);
     this.cuts = new Cuts(w * 2, h * 2, (i, j, out) => this.carve(i, j, out));
+    for (const o of world.objects) if (o.type === 'rocks' && this.stony(o.x * 2, o.y * 2)) { const q = hashXY(o.x, o.y, o.id), x = o.x + 0.5 + ((q & 15) / 15 - 0.5) * 0.54, y = o.y + 0.5 + (((q >>> 4) & 15) / 15 - 0.5) * 0.54; this.lies.set(o.y * w + o.x, [x, y, this.ledges.at(x, y)]); } // (where plants.ts puts it)
   }
   /** How much of a shingle beach the ground is at a spot (0..1): along lakes, but for bogs, as far up as the waves of a fall storm reach. */
   beach(x: number, y: number): number {
@@ -150,7 +164,7 @@ export class Relief {
     return ease(1.5, 0.95, d + (this.shingle.at(x * 0.45 + 31, y * 0.45 + 12) - 0.5) * 1.1);
   }
   /** Tile-centre values, blended between centres, at a point in tiles. */
-  private sample(a: Float32Array, x: number, y: number): number {
+  private sample(a: ArrayLike<number>, x: number, y: number): number {
     const fx = clamp(x - 0.5, 0, this.w - 1.001), fy = clamp(y - 0.5, 0, this.h - 1.001);
     const x0 = Math.floor(fx), y0 = Math.floor(fy), u = fx - x0, v = fy - y0, w = this.w;
     return mix(mix(a[y0 * w + x0], a[y0 * w + x0 + 1], u), mix(a[(y0 + 1) * w + x0], a[(y0 + 1) * w + x0 + 1], u), v);
@@ -165,7 +179,7 @@ export class Relief {
       : g[k + n + 1] + (g[k + n] - g[k + n + 1]) * (1 - u) + (g[k + 1] - g[k + n + 1]) * (1 - v);
   }
   /** How it leans there as it's lit (its corners' own directions, carried across): metres up a metre, east and south. */
-  lean(x: number, y: number): [number, number] { const [ax, ay] = this.slope(x, y), [cx, cy] = this.cuts.lean(x, y); return [ax + cx, ay + cy]; }
+  lean(x: number, y: number): [number, number] { const [ax, ay] = this.slope(x, y), [cx, cy] = this.cuts.lean(x, y, this.stony(Math.floor(x * 2), Math.floor(y * 2)) ? 1.3 : 0.5); return [ax + cx, ay + cy]; }
   /** How its squares lean, without what's cut finer into them. */
   slope(x: number, y: number): [number, number] {
     const fx = clamp(x * 2, 1, this.n - 2.001), fy = clamp(y * 2, 1, this.h * 2 - 1.001), i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, g = this.grid, n = this.n, k = j * n + i, low = u + v <= 1;
@@ -209,7 +223,7 @@ export class Relief {
   /** What's cut finer into the half-tile square whose corner is (i, j), if anything: into `out`, metres up at each of its points. */
   private carve(i: number, j: number, out: Float32Array): boolean {
     const { w, h, brook } = this, tx = i >> 1, ty = j >> 1; let near = false;
-    for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) near ||= tx + a >= 0 && ty + b >= 0 && tx + a < w && ty + b < h && !!brook[(ty + b) * w + tx + a]; const shore = this.lap(i, j, out); if (!near) return shore; if (!shore) out.fill(0);
+    for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) near ||= tx + a >= 0 && ty + b >= 0 && tx + a < w && ty + b < h && !!brook[(ty + b) * w + tx + a]; const shore = this.lap(i, j, out); if (!near) return shore || this.split(i, j, out); if (!shore) out.fill(0);
     const N = this.bump, way = [0, 0, 0]; let most = shore ? 1 : 0;
     for (let q = 0, k = 0; q <= CUTS; q++) for (let p = 0; p <= CUTS; p++, k++) {
       const x = (i + p / CUTS) / 2, y = (j + q / CUTS) / 2, m = this.inBrook(x, y); if (m < 0.02) continue;
@@ -222,16 +236,45 @@ export class Relief {
     }
     return most > 0.002;
   }
-  private round = new Float64Array(16);
-  /** A lake's edge: its squares are a metre across, so its line would run straight and turn at corners. Here the same land goes smoothly from corner to corner, with small bays in it. */
+  /** Whether a square (half tiles) has broken rock in it or close by. */
+  stony(i: number, j: number): boolean {
+    for (let b = -2; b < 3; b++) for (let a = -2; a < 3; a++) { const x = (i >> 1) + a, y = (j >> 1) + b; if (x >= 0 && y >= 0 && x < this.w && y < this.h && this.stone[y * this.w + x]) return true; } return false;
+  }
+  /** Where something has been built on it: you chose a level spot, so it's level there. Says which squares that changed. */
+  private built: { x: number; y: number; r: number }[] = [];
+  /** Where boulders lie on it, each on one block's top: across a step they sank into it, and the snow over them came out in shreds. */
+  private lies = new Map<number, [number, number, number]>();
+  private block(x: number, y: number): number {
+    let up = this.ledges.at(x, y); const tx = Math.floor(x), ty = Math.floor(y);
+    for (let j = ty - 1; j < ty + 2; j++) for (let i = tx - 1; i < tx + 2; i++) { const b = this.lies.get(j * this.w + i); if (b) up = mix(b[2], up, ease(0.5, 0.95, Math.hypot(x - b[0], y - b[1]))); } return up;
+  }
+  private rough(x: number, y: number): number { let m = 1; for (const b of this.built) { const d = Math.hypot(x - b.x, y - b.y); if (d < b.r + 0.6) m *= ease(b.r, b.r + 0.6, d); } return m; }
+  level(list: { x: number; y: number; r: number }[]): [number, number][] {
+    const same = (a: typeof list, b: typeof list) => a.filter((p) => !b.some((q) => q.x === p.x && q.y === p.y && q.r === p.r)), on = list.filter((p) => this.stony(Math.floor(p.x * 2), Math.floor(p.y * 2))), news = [...same(on, this.built), ...same(this.built, on)], out = new Map<number, [number, number]>(); this.built = on;
+    for (const p of news) { const R = p.r + 0.6; for (let j = Math.floor((p.y - R) * 2); j <= (p.y + R) * 2; j++) for (let i = Math.floor((p.x - R) * 2); i <= (p.x + R) * 2; i++) if (this.cuts.has(i, j) && this.stony(i, j)) out.set(j * this.n + i, [i, j]); }
+    for (const [i, j] of out.values()) this.cuts.again(i, j); return [...out.values()];
+  }
+  /** Bare rock, broken into blocks (ledges.ts). */
+  private split(i: number, j: number, out: Float32Array): boolean {
+    if (!this.stony(i, j)) return false; let most = 0;
+    for (let q = 0, k = 0; q <= CUTS; q++) for (let p = 0; p <= CUTS; p++, k++) { const x = (i + p / CUTS) / 2, y = (j + q / CUTS) / 2, m = ease(0.42, 0.72, this.sample(this.stone, x, y)) * this.rough(x, y); out[k] = m && m * this.block(x, y); most = Math.max(most, Math.abs(out[k])); }
+    return most > 0.002;
+  }
+  private round = new Float64Array(16); private folds = new Float64Array(4);
+  /** How much of a slope, or the lip of one, the land is at a corner of its squares: 0 on the level, where a square a metre across will do. */
+  private banky(i: number, j: number): number { const { grid: g, n } = this, k = clamp(j, 1, this.h * 2 - 1) * n + clamp(i, 1, n - 2); return ease(0.28, 0.43, Math.hypot(g[k + 1] - g[k - 1], g[k + n] - g[k - n]) / 2); }
+  /** A lake's edge: its squares are a metre across, so its line would run straight and turn at corners, and the bank fall to it from one hard fold. Here the same land goes smoothly from corner to corner, with small bays in it, and over the lip of a bank in a round shoulder that wanders in and out. */
   private lap(i: number, j: number, out: Float32Array): boolean {
-    const { w, h, grid: g, n, toLake: D } = this, m = h * 2 + 1, k = j * n + i, tx = i >> 1, ty = j >> 1, lo = Math.min(g[k], g[k + 1], g[k + n], g[k + n + 1]), hi = Math.max(g[k], g[k + 1], g[k + n], g[k + n + 1]); if (lo > 0.3 || hi < -0.9) return false;
-    let near = false; for (let b = -2; b < 3; b++) for (let a = -2; a < 3; a++) near ||= tx + a >= 0 && ty + b >= 0 && tx + a < w && ty + b < h && D[(ty + b) * w + tx + a] === 0; if (!near) return false;
+    const { w, h, grid: g, n, toLake: D } = this, m = h * 2 + 1, k = j * n + i, tx = i >> 1, ty = j >> 1, lo = Math.min(g[k], g[k + 1], g[k + n], g[k + n + 1]), hi = Math.max(g[k], g[k + 1], g[k + n], g[k + n + 1]); if (lo > 1.3 || hi < -0.9) return false;
+    const F = this.folds; F[0] = this.banky(i, j); F[1] = this.banky(i + 1, j); F[2] = this.banky(i, j + 1); F[3] = this.banky(i + 1, j + 1); if (lo > 0.3 && !(F[0] + F[1] + F[2] + F[3])) return false;
+    let near = false; for (let b = -3; b < 4; b++) for (let a = -3; a < 4; a++) near ||= tx + a >= 0 && ty + b >= 0 && tx + a < w && ty + b < h && D[(ty + b) * w + tx + a] === 0; if (!near) return false;
     const N = this.bump, P = this.round; let most = 0; for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) P[b * 4 + a] = g[clamp(j + b - 1, 0, m - 1) * n + clamp(i + a - 1, 0, n - 1)];
     for (let q = 0, o = 0; q <= CUTS; q++) { const v = q / CUTS, y = (j + v) / 2; for (let p = 0; p <= CUTS; p++, o++) {
-      const u = p / CUTS, x = (i + u) / 2, flat = this.on(g, x, y), by = ease(0.30, 0.02, flat) * ease(-0.9, -0.45, flat) * ease(1.9, 1.2, this.sample(D, x, y)); if (by <= 0) { out[o] = 0; continue; }
-      let round = 0; for (let b = 0; b < 4; b++) round += THROUGH[q][b] * (THROUGH[p][0] * P[b * 4] + THROUGH[p][1] * P[b * 4 + 1] + THROUGH[p][2] * P[b * 4 + 2] + THROUGH[p][3] * P[b * 4 + 3]);
-      out[o] = by * (round - flat + (N.at(x * 1.7 + 9, y * 1.7 + 77) - 0.5) * 0.16 + (N.at(x * 5.1 + 23, y * 5.1) - 0.5) * 0.06); most = Math.max(most, Math.abs(out[o]));
+      // At the water all of it; further up only what falls to it.
+      const u = p / CUTS, x = (i + u) / 2, flat = this.on(g, x, y), from = this.sample(D, x, y), fold = (F[0] * (1 - u) + F[1] * u) * (1 - v) + (F[2] * (1 - u) + F[3] * u) * v, by = ease(-0.9, -0.45, flat) * Math.max(ease(0.30, 0.02, flat) * ease(1.9, 1.2, from), fold * ease(1.1, 0.8, flat) * ease(2.2, 1.5, from)); if (by <= 0) { out[o] = 0; continue; }
+      // Through the corners in the water, and above it only by them, which rolls a lip over.
+      const dry = ease(0.05, 0.35, flat), U = p * 4, V = q * 4; let round = 0; for (let b = 0; b < 4; b++) round += mix(THROUGH[V + b], PAST[V + b], dry) * (mix(THROUGH[U], PAST[U], dry) * P[b * 4] + mix(THROUGH[U + 1], PAST[U + 1], dry) * P[b * 4 + 1] + mix(THROUGH[U + 2], PAST[U + 2], dry) * P[b * 4 + 2] + mix(THROUGH[U + 3], PAST[U + 3], dry) * P[b * 4 + 3]);
+      out[o] = by * (round - flat + (N.at(x * 1.7 + 9, y * 1.7 + 77) - 0.5) * (0.16 + 0.14 * dry) + (N.at(x * 5.1 + 23, y * 5.1) - 0.5) * (0.06 + 0.05 * dry)); most = Math.max(most, Math.abs(out[o]));
     } }
     return most > 0.002;
   }
@@ -398,9 +441,9 @@ export class Land {
         vec2 p = vWP.xz;
         // A slope is too steep to be painted from above: its stones would be drawn out down it like grass. It's painted from the nearest of sixteen ways to the one it faces (way: how that lies on the ground, for the light on each stone), with a ragged edge where two meet.
         mat2 way = mat2(1.0);
-        if (n.y < 0.90 && (sum > 5.5 || vCover.w > 0.05 * sum && dist < 45.0)) {
+        if (n.y < 0.85 && (sum > 5.5 || vCover.w > 0.05 * sum && dist < 45.0)) {
           vec3 f = normalize(n + (vec3(vnoise(vWP.xz * 4.0), vnoise(vWP.xz * 5.0 + 7.0), vnoise(vWP.zx * 4.0 + 3.0)) - 0.5) * 0.16);
-          if (f.y < 0.86) {
+          if (f.y < 0.80) {
             float turn = floor(atan(f.z, f.x) * 1.27324 + 0.5), a = turn * 0.785398, e = f.y > 0.56 ? 0.766 : 0.30; vec3 U = vec3(-sin(a), 0.0, cos(a)), V = vec3(-e * cos(a), sqrt(1.0 - e * e), -e * sin(a)), ax = dFdx(vWP), ay = dFdy(vWP);
             gBluff = 1.0; p = vec2(dot(vWP, U), dot(vWP, V)) + turn * 0.37; gDx = vec2(dot(ax, U), dot(ax, V)); gDy = vec2(dot(ay, U), dot(ay, V)); way = mat2(U.xz, V.xz);
           } else { gBluff = 1.0; gDx = dFdx(vWP.xz); gDy = dFdy(vWP.xz); }
@@ -505,7 +548,7 @@ export class Land {
         if (uSnow >= 0.02) {
         vec4 fr = texture2D(uDrift, vWP.xz * 0.075); // the wind's long drifts, how they slope, and the ripples on them
         float lie = smoothstep(0.62, 0.3, (1.0 - fr.r) * 0.55 + g1 * 0.45 - (n.y - 0.9) * 1.2);
-        cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - gH * 0.18 * (1.0 - far) - gShade * 0.12 - 0.05) * (1.0 - steep * 0.75);
+        cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - gH * 0.18 * (1.0 - far) - gShade * 0.12 - 0.05) * (1.0 - max(steep * 0.75, abs(sum - 3.5) < 2.0 ? 0.0 : w.z * smoothstep(0.86, 0.68, n.y + (g1 - 0.5) * 0.3))); // (a rock face holds only what lodges on its small steps)
         cover *= smoothstep(-0.06, 0.1, vWP.y) * (1.0 - smoothstep(0.55, 0.9, brook) * smoothstep(0.6, 0.35, uSnow));
         cover *= 1.0 - mk.b * 0.55 * (1.0 - smoothstep(0.7, 1.0, uSnow) * 0.6); cover = max(cover, heap * smoothstep(0.02, 0.2, uSnow));
         snow = vec3(0.92, 0.94, 0.975) * (0.90 + 0.10 * g2 + 0.12 * (fr.a - 0.5) + 0.12 * (fr.r - 0.5));
@@ -946,13 +989,18 @@ export class Land {
   private cut: THREE.Mesh[][] = [];
   private cutUp(c: number) {
     const { cx, cy } = this.chunks[c].userData as { cx: number; cy: number }; for (const m of this.cut[c]) { m.geometry.dispose(); m.removeFromParent(); } this.cut[c] = [];
-    for (let k = 0; k < 4; k++) { // a quarter of the chunk at a time, each as fine as it's near
-      const g = banks(this.relief, cx * 2 + (k & 1) * CHUNK, cy * 2 + (k >> 1) * CHUNK, CHUNK, this.trodden?.squares); if (!g) continue; g.computeBoundingBox();
-      const m: THREE.Mesh = ranged(new THREE.Mesh(g, this.ground), () => this.near(m, 9, 26)); m.receiveShadow = true; m.renderOrder = GROUND; this.group.add(m); this.cut[c].push(m);
+    const Q = CHUNK * 2 / FINELY; for (let k = 0; k < FINELY ** 2; k++) { // a quarter of the chunk at a time, each as fine as it's near
+      const g = banks(this.relief, cx * 2 + k % FINELY * Q, cy * 2 + Math.floor(k / FINELY) * Q, Q, this.trodden?.squares); if (!g) continue; g.computeBoundingBox();
+      const m: THREE.Mesh = ranged(new THREE.Mesh(g, this.ground), () => this.near(m, 6, 18)); m.receiveShadow = true; m.renderOrder = GROUND; this.group.add(m); this.cut[c].push(m);
       if (this.seasonNow >= 0) this.dress(g);
     }
   }
-  private dress(g: THREE.BufferGeometry) { dressBanks(g, this.relief, (i, j, out, o) => this.corner(i, j, out, o), this.patches); }
+  /** Keeps broken rock level under what stands on it: see `Relief.level`. */
+  level(standing: readonly { x: number; y: number; type: string }[]) {
+    const m = CHUNK * 2, across = Math.ceil(this.world.w / CHUNK), at = this.relief.level(standing.map((s) => ({ x: s.x + 0.5, y: s.y + 0.5, r: s.type in BODY ? BODY[s.type].far / S : 0.8 })));
+    for (const c of new Set(at.map(([i, j]) => Math.floor(j / m) * across + Math.floor(i / m)))) this.cutUp(c);
+  }
+  private dress(g: THREE.BufferGeometry) { dressBanks(g, this.relief, (i, j, out, o) => this.corner(i, j, out, o), this.patches, this.seasonNow > 1 ? 0.6 : 0.25); } // (late in the year bare rock is wet, and dark beside the snow)
 
   /**
    * Land past the edge of the map, so the world doesn't stop at a cliff: the rim carried outward and up into hills, with crags along their tops. A piece a side, so what's behind you
@@ -1119,6 +1167,12 @@ export class Land {
     if (!frozen) return v;
     const t = this.world.tiles[clamp(Math.floor(y), 0, this.world.h - 1) * this.world.w + clamp(Math.floor(x), 0, this.world.w - 1)];
     return t === Tile.Creek ? Math.max(v, this.relief.creekAt(x, y)) : Math.max(v, 0.01);
+  }
+
+  /** How much higher (or lower) a body goes there than the ground right under it, metres: over a step in rock you rise as you come to it, and don't jump at its edge. */
+  eased(x: number, y: number): number {
+    const R = this.relief; if (!R.stony(Math.floor(x * 2), Math.floor(y * 2))) return 0; const here = R.cuts.at(x, y); let sum = here;
+    for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, r = k & 1 ? 0.2 : 0.1; sum += R.cuts.at(x + Math.cos(a) * r, y + Math.sin(a) * r); } return sum / 17 - here;
   }
 
   dispose() {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateWorld, Tile } from '../../src/sim/world';
-import { Relief, isLake } from '../src/land';
+import { Land, Relief, isLake } from '../src/land';
+import type { Textures } from '../src/paint';
 
 describe('the 3D ground', () => {
   const w = generateWorld(12345), R = new Relief(w);
@@ -21,8 +22,8 @@ describe('the 3D ground', () => {
     expect(shore).toBeGreaterThan(50); expect(beach / shore).toBeGreaterThan(0.5);
   });
   it('has no cliffs a walk would jump on', () => {
-    let worst = 0;
-    for (let y = 1; y < w.h - 1; y += 0.5) for (let x = 1; x < w.w - 1; x += 0.5) worst = Math.max(worst, Math.abs(R.at(x, y) - R.at(x + 0.1, y)));
-    expect(worst).toBeLessThan(0.45);
+    let worst = 0; const land = new Land(w, {} as Textures), at = (x: number, y: number) => R.at(x, y) + land.eased(x, y);
+    for (let y = 1; y < w.h - 1; y += 0.5) for (let x = 1; x < w.w - 1; x += 0.5) worst = Math.max(worst, Math.abs(at(x, y) - at(x + 0.1, y)), R.stony(x * 2, y * 2) ? Math.abs(at(x, y) - at(x, y + 0.1)) : 0);
+    expect(worst).toBeLessThan(0.45); land.dispose();
   });
 });

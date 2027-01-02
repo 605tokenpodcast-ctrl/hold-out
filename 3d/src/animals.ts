@@ -49,6 +49,8 @@ interface Bird { m: Creature; x: number; y: number; h: number; tx: number; ty: n
 export interface Around {
   /** Height of the ground, ice or water (metres) at a point in tiles. */
   floor(x: number, y: number): number;
+  /** How much higher than that a body goes near a step in rock (`Land.eased`). */
+  eased?(x: number, y: number): number;
   /** A standing tree on a tile, and how tall it is (metres). */
   tree(x: number, y: number): { x: number; z: number; h: number; leans?(h: number): { x: number; z: number } } | null;
   /** The stuff of wet things (CampMats.raw), for a raven's legs. */
@@ -186,9 +188,9 @@ export class Animals {
         a.dx = -Math.sin(a.yaw); a.dy = -Math.cos(a.yaw);
       } else a.yaw = turnTo(a.yaw, lookYaw + (a.kind === 'moose' ? 0.9 : 0.6), Math.min(1, dt * 0.35));
       went = Math.hypot(a.x - x0, a.y - y0) * S;
-      y = this.at.floor(a.x, a.y);
+      const on = (u: number, v: number) => this.at.floor(u, v) + (this.at.eased?.(u, v) ?? 0); y = on(a.x, a.y);
       // It stands along the slope it's on.
-      const l = a.kind === 'moose' ? 0.32 : 0.12, sy = Math.sin(a.yaw) * l, cy = Math.cos(a.yaw) * l, front = this.at.floor(a.x - sy, a.y - cy), back = this.at.floor(a.x + sy, a.y + cy);
+      const l = a.kind === 'moose' ? 0.32 : 0.12, sy = Math.sin(a.yaw) * l, cy = Math.cos(a.yaw) * l, front = on(a.x - sy, a.y - cy), back = on(a.x + sy, a.y + cy);
       y = Math.min(y, (front + back) / 2) - 0.02; a.tilt += (clamp(Math.atan2(front - back, l * 2 * S), -0.45, 0.45) - a.tilt) * Math.min(1, dt * 6); m.root.rotation.x = a.tilt;
       const D = a.doing, w = m.want; w.yaw = idle ? clamp(turnTo(0, lookYaw - a.yaw, 1) * Math.max(0, D.yaw) + Math.min(0, D.yaw), -1.5, 1.5) : 0; w.nod = idle ? D.nod : 0; w.down = idle ? D.down : 0; w.sway = idle ? Math.sin(a.t * 0.6) * 0.3 : 0;
     } else if (a.kind === 'loon') {

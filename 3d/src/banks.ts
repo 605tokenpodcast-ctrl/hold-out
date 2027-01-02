@@ -12,7 +12,7 @@ import { stirred, type Lain } from './stones';
 import type { Noise } from '../../src/game/art/noise';
 
 const srgb = (v: string) => new THREE.Color(v).toArray() as [number, number, number];
-const STONES = srgb('#7a7160'), WEED = srgb('#4f4a2c'), EARTH = srgb('#4b3a29');
+const STONES = srgb('#7a7160'), WEED = srgb('#4f4a2c'), EARTH = srgb('#4b3a29'), FACE = [0.17, 0.16, 0.145];
 
 /** How many of their points they're drawn with: every one close to, every other one, every fourth. */
 const STEPS = [1, 2, 4];
@@ -48,17 +48,24 @@ export function banks(R: Relief, i0: number, j0: number, size: number, skip?: Re
 }
 
 /** What they wear, this season. */
-export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N: Noise) {
+export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N: Noise, damp = 0.25) {
   const at = g.userData.at as Float32Array, { position: P, normal: M, color, cover } = g.attributes, c = color.array as Float32Array, v = cover.array as Float32Array, D = new Float32Array(48), has = new Float32Array(7); let last = -1;
   for (let k = 0; k < at.length / 2; k++) {
     const x = at[k * 2], y = at[k * 2 + 1], i = Math.min(R.w * 2 - 1, Math.floor(x * 2)), j = Math.min(R.h * 2 - 1, Math.floor(y * 2)), a = x * 2 - i, b = y * 2 - j;
     if (last !== j * 1000 + i) { last = j * 1000 + i; for (let q = 0; q < 4; q++) corner(i + (q & 1), j + (q >> 1), D, q * 12); }
     for (let q = 0; q < 7; q++) has[q] = a + b <= 1 ? D[4 + q] * (1 - a - b) + D[16 + q] * a + D[28 + q] * b : D[40 + q] * (a + b - 1) + D[28 + q] * (1 - a) + D[16 + q] * (1 - b);
+    const rock = R.stony(i, j); // (broken rock wears what the ground round it does)
     const h = P.getY(k) - R.creekAt(x, y), m = R.inBrook(x, y), up = M.getY(k), by = ease(0.04, 0.2, m), s1 = N.at(x * 4.1 + 20, y * 4.1), s2 = N.at(x * 1.3, y * 1.3 + 60);
     // Gravel from the water up to where a high stream has left it, here more and there less; above that bare earth wherever it's too steep for turf.
     const bed = ease(0.20, 0.02, h + (s1 - 0.5) * 0.16 + (s2 - 0.5) * 0.14) * by, earth = ease(0.90, 0.66, up + (s1 - 0.5) * 0.1) * by * (1 - bed), keep = 1 - bed - earth, wet = ease(0.10, -0.03, h) * by;
     const weed = ease(0.5, 0.75, s2) * ease(-0.08, -0.3, h) * 0.7, sum = has[0] + has[1] + has[2] + has[3] || 1, all = 6 + wet, f = (0.8 + 0.4 * s1) ;
     v[k * 4] = (has[0] / sum * keep + earth * 0.55) * all; v[k * 4 + 1] = has[1] / sum * keep * all; v[k * 4 + 2] = has[2] / sum * keep * all; v[k * 4 + 3] = (has[3] / sum * keep + bed + earth * 0.45) * all;
+    if (rock) {
+      // A face too steep for soil is bare, as the ground's own shader has it elsewhere, and damp and dark, the more so late in the year. Soil and shade lie in the crack at its foot, and its brink is worn clean.
+      const e = 0.5 / CUTS, C = R.cuts, dip = C.at(x - e, y) + C.at(x + e, y) + C.at(x, y - e) + C.at(x, y + e) - 4 * C.at(x, y), foot = ease(0.05, 0.22, dip), steep = ease(0.88, 0.7, up), t = (1 - 0.62 * foot) * (1 - ease(0.86, 0.6, up) * damp) * (1 + 0.12 * ease(-0.05, -0.2, dip));
+      for (let q = 0; q < 3; q++) has[4 + q] = mix(has[4 + q], FACE[q], steep * 0.8) * t; for (const q of [0, 1, 3]) v[k * 4 + q] *= 1 - steep; v[k * 4 + 2] = mix(v[k * 4 + 2], all, steep);
+      v[k * 4] += v[k * 4 + 2] * 0.5 * foot; v[k * 4 + 2] *= 1 - 0.5 * foot;
+    }
     for (let q = 0; q < 3; q++) c[k * 3 + q] = has[4 + q] * keep + EARTH[q] * earth * f + mix(STONES[q], WEED[q], weed) * bed * f;
   }
   color.needsUpdate = cover.needsUpdate = true;
