@@ -290,7 +290,7 @@ export class Plants {
     const Q = SQUARE, birch = BIRCH, bush = (name: string, square: number, berries: boolean) => this.built(name, 260, [[plant('bush', [square]), 'spray'], ...(berries ? [[redBerries(), 'spray', false]] as [THREE.BufferGeometry, string, boolean][] : [])], BUSH);
     for (const [n, k] of [['birch', ''], ['birch2', '2']]) {
       const as = (name: string, squares: number[], share?: number, reach?: number) => this.built(`${n}_${name}`, 200, [[plant(`birchwood${k}`), 'birch'], [birchCrown(`birchcrown${k}`, squares, share, reach), 'spray']], birch);
-      as('full', [Q.leafy, Q.leafy2]); as('thin', [Q.thin, Q.leafy2], 0.85); as('bare', [Q.bare], 1, 1.3);
+      as('full', [Q.leafy, Q.leafy2]); as('thin', [Q.thin, Q.leafy2], 0.85); as('bare', [Q.bare], 0.8, 1.25);
     }
     this.makeSnag();
     this.built('stump', 400, [[wild('stump'), 'dead']]); this.built('birchstump', 200, birchStump());
