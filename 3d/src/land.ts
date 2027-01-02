@@ -325,7 +325,7 @@ export class Land {
   readonly heath: Heath; private lean: THREE.Texture; private late = { value: 0 };
   private patches: Noise;
   readonly water: THREE.Mesh;
-  creeks: THREE.Mesh | null = null;
+  creeks: THREE.Group | null = null; private flowing: THREE.Material | null = null;
   /** The stones in them. */
   stones: Stones | null = null; shore: Stones | null = null;
   /** Slabs of ice stood on edge along the pressure ridges, there while the ice is solid: blocks till the broken plates come (../art/blender/lakeice), then three of those in turn. */
@@ -864,7 +864,14 @@ export class Land {
     this.shore = new Stones(tex, shoreStones(this.relief), () => 0); this.group.add(this.shore.group);
     const lain = creekStones(this.relief), g = stream(this.relief, lain); if (!g) return;
     this.stones = new Stones(tex, lain, (x, y) => this.relief.creekAt(x, y)); this.group.add(this.stones.group);
-    this.creeks = ranged(new THREE.Mesh(g, this.waterMaterial('creek', 1)), () => DETAIL.least); this.group.add(this.creeks);
+    const mat = this.flowing = this.waterMaterial('creek', 1); this.creeks = new THREE.Group(); this.group.add(this.creeks);
+    for (const part of g.userData.parts as THREE.BufferGeometry[]) { const m: THREE.Mesh = ranged(new THREE.Mesh(part, mat), () => this.near(m, 10, 30)); this.creeks.add(m); }
+  }
+  private eye = new THREE.Vector3();
+  /** How finely a piece of the ground or the creeks is drawn, by how far its nearest side is from the eye: all of it nearer than `a` metres, a quarter of that nearer than `b`. */
+  private near(m: THREE.Mesh, a: number, b: number): number {
+    const { min, max } = m.geometry.boundingBox!, e = this.eye, d = Math.hypot(Math.max(min.x - e.x, 0, e.x - max.x), Math.max(min.y - e.y, 0, e.y - max.y), Math.max(min.z - e.z, 0, e.z - max.z));
+    return Math.max(DETAIL.least, d > b ? 2 : d > a ? 1 : 0);
   }
 
   private buildRidges(lines: [number, number, number, number][]) {
@@ -925,18 +932,20 @@ export class Land {
       const far = new THREE.BufferGeometry(), fx: number[] = [], q = 4;
       for (const [k, a] of Object.entries(g.attributes)) far.setAttribute(k, a);
       for (let j = 0; j < m - 1; j += q) for (let i = 0; i < m - 1; i += q) { const a = j * m + i; fx.push(a, a + m * q, a + q, a + q, a + m * q, a + m * q + q); }
-      far.setIndex(fx); this.fine.push(g); this.coarse.push(far); this.cut.push(null);
+      far.setIndex(fx); this.fine.push(g); this.coarse.push(far); this.cut.push([]);
       this.chunks.push(mesh); this.group.add(mesh); this.cutUp(this.chunks.length - 1);
     }
   }
 
   /** The squares of a chunk that are cut finer (banks.ts), drawn while the chunk itself is drawn in full. */
-  private cut: (THREE.Mesh | null)[] = [];
+  private cut: THREE.Mesh[][] = [];
   private cutUp(c: number) {
-    const { cx, cy } = this.chunks[c].userData as { cx: number; cy: number }, g = banks(this.relief, cx * 2, cy * 2, CHUNK * 2, this.trodden?.squares), was = this.cut[c];
-    was?.geometry.dispose(); if (!g) { was?.removeFromParent(); this.cut[c] = null; return; }
-    if (was) was.geometry = g; else { const m: THREE.Mesh = this.cut[c] = ranged(new THREE.Mesh(g, this.ground), (): number => Math.max(DETAIL.least, (m.userData.far as number) > 45 ? 2 : (m.userData.far as number) > 18 ? 1 : 0)); m.receiveShadow = true; m.renderOrder = GROUND; this.group.add(m); }
-    if (this.seasonNow >= 0) this.dress(g);
+    const { cx, cy } = this.chunks[c].userData as { cx: number; cy: number }; for (const m of this.cut[c]) { m.geometry.dispose(); m.removeFromParent(); } this.cut[c] = [];
+    for (let k = 0; k < 4; k++) { // a quarter of the chunk at a time, each as fine as it's near
+      const g = banks(this.relief, cx * 2 + (k & 1) * CHUNK, cy * 2 + (k >> 1) * CHUNK, CHUNK, this.trodden?.squares); if (!g) continue; g.computeBoundingBox();
+      const m: THREE.Mesh = ranged(new THREE.Mesh(g, this.ground), () => this.near(m, 9, 26)); m.receiveShadow = true; m.renderOrder = GROUND; this.group.add(m); this.cut[c].push(m);
+      if (this.seasonNow >= 0) this.dress(g);
+    }
   }
   private dress(g: THREE.BufferGeometry) { dressBanks(g, this.relief, (i, j, out, o) => this.corner(i, j, out, o), this.patches); }
 
@@ -980,11 +989,11 @@ export class Land {
   }
 
   /** Ground whose every point lies further than `far` metres from here is drawn coarsely: it's all but one colour there. */
-  detail(x: number, z: number, far: number) {
-    const size = CHUNK * S;
+  detail(x: number, y: number, z: number, far: number) {
+    this.eye.set(x, y, z); const size = CHUNK * S;
     this.chunks.forEach((c, i) => {
       const { cx, cy } = c.userData as { cx: number; cy: number }, dx = Math.max(cx * S - x, 0, x - cx * S - size), dz = Math.max(cy * S - z, 0, z - cy * S - size);
-      const away = Math.hypot(dx, dz), off = away > far, cut = this.cut[i]; c.geometry = off ? this.coarse[i] : this.fine[i]; if (cut) { cut.visible = !off; cut.userData.far = away; }
+      const away = Math.hypot(dx, dz), off = away > far, cut = this.cut[i]; c.geometry = off ? this.coarse[i] : this.fine[i]; for (const m of cut) m.visible = !off;
     });
   }
 
@@ -1065,7 +1074,7 @@ export class Land {
       }
       a.needsUpdate = true; cv.needsUpdate = true;
     }
-    for (const m of this.cut) if (m) this.dress(m.geometry);
+    for (const l of this.cut) for (const m of l) this.dress(m.geometry);
     this.hem();
   }
 
@@ -1114,6 +1123,6 @@ export class Land {
     this.slabs[0]?.material.dispose(); for (const m of this.slabs) m.dispose();
     this.marks.dispose(); this.wu.uDepth.value?.dispose(); this.ground.dispose();
     this.sea.dispose(); this.flat.dispose();
-    for (const m of [this.water, this.creeks]) (m?.material as THREE.Material | undefined)?.dispose();
+    for (const m of [this.water.material as THREE.Material, this.flowing]) m?.dispose();
   }
 }
