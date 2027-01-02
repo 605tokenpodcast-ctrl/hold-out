@@ -7,7 +7,7 @@ import { SWELL } from '../src/art/bedrock';
 import { S } from '../src/kit';
 import type { Textures } from '../src/paint';
 import { FALLEN, fallen } from '../src/logs';
-import { BoulderSnow, capOf, capped, heaped, settle } from '../src/rocks';
+import { BoulderSnow, blank, capOf, capped, heaped, settle } from '../src/rocks';
 
 const here = vi.hoisted(() => ({ yes: true }));
 vi.mock('../src/models', async (real) => {
@@ -89,6 +89,10 @@ describe('stone', () => {
         }
       }
     }
+  });
+  it('begins with everything the ground\'s shader reads, or that would be made twice over', () => {
+    const snow = new BoulderSnow(new Land(generateWorld(12345), {} as Textures)).mesh.geometry;
+    for (const g of [blank(), snow]) for (const [name, size] of [['position', 3], ['normal', 3], ['cover', 4], ['color', 3]] as const) expect(g.getAttribute(name)?.itemSize, name).toBe(size);
   });
   it('all in one shape, laid again when a tree has been moved', () => {
     const land = new Land(generateWorld(12345), {} as Textures), snow = new BoulderSnow(land), m = new THREE.Matrix4().makeTranslation(90, 1, 90).elements, tree = { id: 7, geo: capOf('sunk')!, m, cap: true }, first = () => (snow.mesh.geometry.computeBoundingBox(), snow.mesh.geometry.boundingBox!.min.x);

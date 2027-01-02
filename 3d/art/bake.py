@@ -109,6 +109,9 @@ def bedrock(size=768, metres=22):
     y /= soft(y, M / 12); own = step(0.2, 0.9, soft(rock, 2)); fine = np.clip(y / soft(y, 5), 0.4, 1.8); lay, have = np.zeros_like(y), np.zeros_like(y)
     for dx, dy in ((300, -40), (-330, 90), (180, 420), (-150, -380), (420, 300), (90, 150)): k = step(0.6, 0.95, soft(np.roll(rock, (dy, dx), (0, 1)), 2.5)) * (1 - have); lay += np.roll(fine, (dy, dx), (0, 1)) * k; have += k
     y *= own + (1 - own) * (lay + 1 - have)
+    # Where water runs down it the photo is streaked, always the same way: on a slab at your feet that looks like the grain of an old plank. Joints are darker than that, and stay.
+    for lean in (0, 0.16, -0.16, 0.32, -0.32):
+        run = sum(np.roll(y, (k, round(k * lean)), (0, 1)) * np.exp(-(k / 13) ** 2 / 2) for k in range(-30, 31, 2)); y /= np.clip(run / ndimage.gaussian_filter1d(run, 20, axis=1, mode='wrap'), 0.74, 1.3) ** 0.75
     into = soft(into, 0.8) - 0.16 + 0.10 * smooth_noise(M, M, 40, 40, rng) + 0.07 * smooth_noise(M, M, 110, 110, rng)
     dark = np.clip(1 - y / soft(y, 7) - 0.06, 0, 1); y = np.clip(y, 0.2, 2) ** 0.6; y = y / y.mean() * (1 - 1.1 * dark)   # joints stay black
     # Its height, in metres: ledges and joints, and the growth a low cushion on top.
