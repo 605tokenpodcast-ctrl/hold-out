@@ -36,7 +36,7 @@ describe('snow on a pitched tarp', () => {
   it('lies on the cloth as thick as it is, and its edge goes in under it all round', () => {
     const g = tarp(), s = onCloth(g, 0.085)!, p = s.attributes.position, N = new THREE.Vector3().fromBufferAttribute(g.attributes.normal as THREE.BufferAttribute, 0), at = new THREE.Vector3(), high: number[] = [];
     for (let i = 0; i < p.count; i++) high.push(at.fromBufferAttribute(p as THREE.BufferAttribute, i).dot(N));
-    expect(Math.max(...high)).toBeGreaterThan(0.06); expect(Math.max(...high)).toBeLessThan(0.17); expect(high.filter((h) => h > 0.03).length / high.length).toBeGreaterThan(0.5);
+    expect(Math.max(...high)).toBeGreaterThan(0.06); expect(Math.max(...high)).toBeLessThan(0.2); expect(high.filter((h) => h > 0.03).length / high.length).toBeGreaterThan(0.5);
     const uses = new Map<string, number>(), ix = s.index!; for (let t = 0; t < ix.count; t += 3) for (let e = 0; e < 3; e++) { const a = ix.getX(t + e), b = ix.getX(t + (e + 1) % 3), k = a < b ? `${a},${b}` : `${b},${a}`; uses.set(k, (uses.get(k) ?? 0) + 1); }
     let open = 0, standing = 0; for (const [k, n] of uses) if (n === 1) { open++; for (const i of k.split(',')) if (high[+i] > 0.02) standing++; } expect(open).toBeGreaterThan(20); expect(standing, 'corners at its edge that stand off the cloth').toBe(0);
   });

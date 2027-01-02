@@ -1897,7 +1897,7 @@ function sheet(nx: number, ny: number, lay: (across: number, down: number) => { 
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); g.userData.hangs = how; return g;
 }
 /** A pitched tarp, and the snow that lies on it. */
-const snowy = (b: Build, M: CampMats, snow: number, g: THREE.BufferGeometry) => { const lies = onCloth(g, [0, 0.045, 0.07, 0.095][snow]); b.add(M.tarp, g); if (lies) b.add(M.snow, lies, SNOW); };
+const snowy = (b: Build, M: CampMats, snow: number, g: THREE.BufferGeometry) => { const lies = onCloth(g, [0, 0.06, 0.09, 0.12][snow]); b.add(M.tarp, g); if (lies) b.add(M.snow, lies); };
 /** Which rows of a pitched tarp have an eyelet in its sides (`CLOTH` draws them), near enough. */
 const EYELETS = [4, 10, 14, 18, 24];
 /** What the snow lying on a tarp weighs, kg a square metre, by how deep it is (`ShelterLook.snow`): most of it slides off one. */
