@@ -22,6 +22,14 @@ describe('the Blender plants', () => {
     expect(squares(plant('birchcrown', [SQUARE.bare]))).toEqual([3]);
     for (const n of [SQUARE.bushRed, SQUARE.bushThin, SQUARE.bushBare]) expect(squares(plant('bush', [n]))).toEqual([n]);
   });
+  it('a bare birch is one crown of twigs: each spray grown out from where it is joined, and all of it still on the picture taken of it for far off', () => {
+    for (const k of ['birchcrown', 'birchcrown2']) {
+      const was = plant(k, [SQUARE.bare]), now = birchCrown(k, [SQUARE.bare], 1, 1.3), a = was.boundingBox!, b = now.boundingBox!, p = was.attributes.position, q = now.attributes.position;
+      const area = (v: typeof p) => { let sum = 0; const x = now.index!, at = (i: number) => new THREE.Vector3().fromBufferAttribute(v, x.getX(i)); for (let i = 0; i < x.count; i += 3) { const o = at(i); sum += at(i + 1).sub(o).cross(at(i + 2).sub(o)).length(); } return sum; };
+      expect(area(q) / area(p)).toBeGreaterThan(1.3);
+      for (const side of ['x', 'y', 'z'] as const) { expect(b.max[side]).toBeLessThanOrEqual(Math.max(a.max[side], side === 'y' ? 8.8 : 2.2) + 1e-3); expect(b.min[side]).toBeGreaterThanOrEqual(Math.min(a.min[side], -2.2) - 1e-3); }
+    }
+  });
   it('a tuft of grass stands level: the foot of each card lies along the ground, as wide and as tall as it was built', () => {
     for (const k of ['grass', 'sedge']) {
       const was = plant(k).attributes.position, p = level(plant(k)).attributes.position, wide = (q: typeof p, i: number) => Math.hypot(q.getX(i + 1) - q.getX(i), q.getY(i + 1) - q.getY(i), q.getZ(i + 1) - q.getZ(i)), mid = (q: typeof p, i: number) => (q.getY(i) + q.getY(i + 1)) / 2;
