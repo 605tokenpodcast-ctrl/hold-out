@@ -494,7 +494,7 @@ export class Sky {
     const A = this.air0, data = this.airPic.image.data as Uint16Array, half = THREE.DataUtils.toHalfFloat, from = [0, 0, 0], at = (i: number, j: number, k: number) => H.look[(j * A.turns + i) * 3 + k], L = this.low, day = ease(4, 14, this.deg), fire = ease(7, 1, this.deg) * ease(-8, -3, this.deg);
     for (const c of [L.away, L.toward, L.top]) c.fill(0);
     for (let j = 0; j < AIR_H; j++) for (let i = 0; i < AIR_W; i++) {
-      const x = i / (AIR_W - 1) * (A.turns - 1), y = j / (AIR_H - 1) * (A.ups - 1), p = Math.min(A.turns - 2, Math.floor(x)), q = Math.min(A.ups - 2, Math.floor(y)), u = x - p, v = y - q, up = (j / (AIR_H - 1)) ** 2, side = Math.max(0, 1 - i / (AIR_W - 1) * 1.6) * Math.exp(-up * 5), pale = 0.4 * Math.exp(-up * 7) * (1 - side) * ease(0, 5, this.deg), blue = ease(4, -4, this.deg) * (1 - 0.75 * side);
+      const x = i / (AIR_W - 1) * (A.turns - 1), y = j / (AIR_H - 1) * (A.ups - 1), p = Math.min(A.turns - 2, Math.floor(x)), q = Math.min(A.ups - 2, Math.floor(y)), u = x - p, v = y - q, up = (j / (AIR_H - 1)) ** 2, side = Math.max(0, 1 - i / (AIR_W - 1) * 1.6) * Math.exp(-up * 5), pale = 0.4 * Math.exp(-up * 7) * (1 - side) * ease(0, 5, this.deg), blue = ease(11, -4, this.deg) * (1 - 0.75 * side);
       for (let k = 0; k < 3; k++) from[k] = mix(mix(at(p, q, k), at(p + 1, q, k), u), mix(at(p, q + 1, k), at(p + 1, q + 1, k), u), v) * mix(1, omen[k], side * omenK) * mix(1, flare, side);
       // Haze takes some colour out of the air low down; and at dusk the sky overhead is bluer to the eye than the sums say.
       const l = lum(from); for (let k = 0; k < 3; k++) from[k] = mix(from[k], l * [0.90, 0.99, 1.16][k], pale) * mix(1, [0.62, 0.92, 1.35][k], blue);
