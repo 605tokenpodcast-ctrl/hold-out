@@ -68,6 +68,16 @@ def jerky(seed, front, back, wide):
     w = lambda x: wide * (.82 + .22 * noise1(x, 26, seed)) * (1 + .16 * noise1(x, 61, seed + 5)) * (1 - .6 * step(L(x) * .6, L(x) + .03, abs(x))); th = lambda x, u: .0030 * (1 + .25 * np.sin(u * 7 + x * 40 + f[2])) ; curl = q.uniform(-.016, .016)
     def col(x, u, s): c = DARK + (MEAT - DARK) * step(-.9, .9, noise1(u * 2.2 + .4 * np.sin(x * 9 + f[3]), 3.3, seed + 7)); c = c + (EDGE - c) * .55 * abs(u) ** 5; k = .7 * step(.16, .05, abs(u - fat - .2 * np.sin(x * 14 + f[4]))) * step(-.2, .4, noise1(x, 19, seed + 3)) if has else 0; return c + (FAT - c) * k
     return sheet(P, l, w, th, seed, lambda x, u: curl * (u * u) + .004 * np.sin(x * 46 + f[1]) * u + .0022 * np.sin(x * 90 + u * 3 + f[0]) * abs(u), col, 7, .010, q.uniform(-.5, .5), .006)
+# ---- Fresh meat over a cord: a broad slice cut along the grain, thick here and thin there, its rim ragged and already dry and dark, with white seams of sinew and a band of fat.
+FRESH, WET, RIND, TALLOW, SINEW = lin('#3d1310'), lin('#561d17'), lin('#1f0c09'), lin('#b9a380'), lin('#a98078')
+def slice_(seed, front, back, wide):
+    P, l = path(front, back, .0085, 20); q = np.random.default_rng(seed); L = lambda x: front if x > 0 else back; f = q.uniform(0, 6.28, 7); fat = q.choice([-1, 1]) * q.uniform(.72, .95); seams_ = q.uniform(-.6, .6, 3); curl = q.uniform(-.014, .014)
+    def w(x): k = abs(x) / L(x); return wide * (.60 + .46 * step(0, .45, k)) * (1 + .10 * noise1(x, 21, seed) + .05 * noise1(x, 66, seed + 5)) * (1 - .62 * step(.68, 1.06, k))
+    def col(x, u, s):
+        c = FRESH + (WET - FRESH) * step(-.7, .9, noise1(u * 2 + .5 * np.sin(x * 11 + f[3]), 3.1, seed + 7)); c = c + (RIND - c) * np.clip(.85 * abs(u) ** 4 + .55 * step(.55, 1.05, abs(x) / L(x)) + .22 * step(0, .9, noise1(x * 1.3 + u * .05, 24, seed + 9)), 0, .92)
+        for j, a in enumerate(seams_): c = c + (SINEW - c) * .3 * step(.07, .015, abs(u - a - .16 * np.sin(x * (9 + 3 * j) + f[j]))) * step(-.3, .5, noise1(x, 17 + 5 * j, seed + 20 + j))
+        return c + (TALLOW * (.72 + .2 * noise1(x, 40, seed + 4)) - c) * .9 * step(.20, .07, abs(u - fat - .07 * np.sin(x * 23 + f[4]))) * step(-.55, .0, noise1(x, 13, seed + 3))
+    return sheet(P, l, w, lambda x, u: .0062 * (1 + .30 * np.sin(u * 4 + x * 23 + f[2]) + .2 * np.sin(x * 51 + f[5])), seed, lambda x, u: curl * u * u + .006 * np.sin(x * 31 + f[1]) * u + .0026 * np.sin(x * 70 + u * 3 + f[0]) * abs(u), col, 11, .008, q.uniform(-.35, .35), .006)
 def bunch(seed, n=3): q = np.random.default_rng(seed); return join([jerky(seed * 10 + i, q.uniform(.17, .34), q.uniform(.14, .30), q.uniform(.017, .031)).turn(rot('y', q.uniform(-.25, .25))).move(((i - (n - 1) / 2) * .083 + q.uniform(-.008, .008), 0, 0)) for i in range(n)])
 # ---- A salmon split down its back, both sides still joined at the tail, which hangs over the pole; scored across so it dries. Its flesh and its skin are the camp picture's own, tail down there.
 IMG = lambda x, y: ((474.76 + np.asarray(x) * .19549) / 1536, (879.71 + np.asarray(y) * .19549) / 1536) # a place on that corner of it, in thousandths
@@ -100,6 +110,7 @@ def salmon(seed, front, back):
 G = {'sack': bag('sack', '#b3a68a', 5), 'sack2': bag('sack2', '#a99a7d', 23, .116, .150, .046, (-.012, .010)), 'sack3': bag('sack3', '#ada083', 41, .098, .192, .052, (.006, -.014))}
 for i in range(3): G[f'jerky{i + 1}'] = bunch(i + 3)
 G['strip'] = jerky(71, .30, .24, .022)
+for i, (a, b, c) in enumerate(((.25, .17, .050), (.20, .215, .041), (.285, .13, .058))): G[f'slice{i + 1}'] = slice_(81 + i, a, b, c)
 for i, (a, b) in enumerate(((.345, .325), (.315, .345), (.36, .30))): G[f'split{i + 1}'] = salmon(i + 11, a, b)
 G = {k: welded(m) for k, m in G.items()}; glb(HERE + '/work/a.glb', G)
 subprocess.run(['node', HERE + '/../rides/simpler.mjs', HERE + '/work/a.glb', HERE + '/work/b.glb', 'sack:.12:.002', 'sack2:.12:.002', 'sack3:.12:.002', 'split1:.8:.0003', 'split2:.8:.0003', 'split3:.8:.0003', '*:.75:.0007'], check=True)

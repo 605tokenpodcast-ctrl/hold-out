@@ -29,7 +29,9 @@ import { fatLamp, LAMP, LAMP_AT, lampBurns, LampFlame, lampOwned, steady, wickAt
 import { cabinFloor } from './floor';
 import { aframeWithin, debrisWithin, type DenKit, floorWithin, MOUTH, outMat, outside, roofOver, SILL, widthAt } from './den';
 import { Flame, PUFF, Puffs } from './fx';
-import { cutReady, gear, gearReady, type Gear, held, heldReady, laidReady, tool, toolsReady } from './gear';
+import { hewn, seams, stuffed, type Seam } from './hewn';
+import { picture, relief } from './models';
+import { cutReady, frontReady, gear, gearReady, type Gear, held, heldReady, laidReady, tool, toolsReady } from './gear';
 import { shorter, stacked } from './firewood';
 import { NARROW } from './firebed';
 import { hungClothes, hungFar, hungKey, hungNow, hungSteam, hungWisps } from './hung';
@@ -77,7 +79,9 @@ export class RoomMats {
   /** How a cabin lies, for where its frost gathers: half its width and depth, and where its hearth is over x and z. All 0 in a hut. */
   readonly lie = { value: new THREE.Vector4() };
   readonly wall: THREE.Material; readonly pack: THREE.Material; readonly bough: THREE.Material; readonly floor: THREE.Material;
-  private flames: Flame[] = [];
+  private flames: Flame[] = []; private trunks: THREE.Material | null = null; private walling: (pics: THREE.MeshLambertMaterialParameters) => THREE.Material;
+  /** A cabin's wall logs, once their picture has come: the walls' own shader with another picture (./hewn.ts). */
+  get logs() { if (!this.trunks && frontReady()) this.trunks = this.walling({ map: picture('hewn'), ...relief('hewn_n') }); return this.trunks; }
   /**
    * The country outside as it was last looked at, and what shows it at the door and the window. It's laid on by the way you look and not by
    * where you stand, as far-off things are: so it stays put as you walk about, and any shape beyond the wall will do to carry it.
@@ -147,14 +151,15 @@ export class RoomMats {
         diffuseColor.rgb *= (0.7 + 0.55 * a) * mix(1.0, mix(0.45, 1.0, smoothstep(0.0, 0.2, s) * smoothstep(1.0, 0.95, s)) * (0.9 + 0.3 * smoothstep(0.5, 0.95, s)) * (0.85 + 0.3 * b), fine);
         if (k > 0.82) { vec2 q = (at - vec2(0.5, 0.2 + 0.6 * h21(id + 9.0))) * vec2(0.21, 0.37); float t = q.y + q.x * (k * 6.5 - 5.9), on = smoothstep(0.05, 0.025, abs(q.x) + 0.02 * b); diffuseColor.rgb *= (1.0 - 0.7 * on * smoothstep(0.008, 0.0, abs(t))) * (1.0 + 0.4 * on * smoothstep(0.004, 0.012, t) * smoothstep(0.045, 0.02, t)); }
       }`;
-    this.wall = patch(new THREE.MeshLambertMaterial({ map: tex.timber, normalMap: tex.timberN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-wall', color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.04, 1.0, 0.94), 0.45);' + torn + frosted }); // gone grey with smoke and age
+    const walling = (pics: THREE.MeshLambertMaterialParameters) => patch(new THREE.MeshLambertMaterial({ ...pics, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-wall', color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.03, 1.0, 0.95), 0.62); if (uLie.x > 0.0 && vWP.y > 0.05 && vWP.y < 2.3) { vec2 off = uLie.xy - abs(vWP.xz); float n = abs(normalize(vWN).y); diffuseColor.rgb *= 1.0 - 0.6 * smoothstep(0.5, 0.95, n) * smoothstep(0.3, 0.12, min(off.x, off.y)); }' + torn + frosted }); // gone grey with smoke and age, and dark where one log lies on another
+    this.wall = walling({ map: tex.timber, normalMap: tex.timberN }); this.walling = walling;
     this.pack = duffMat(tex, 'room-pack', { ...rime, snow: false, color: frosted }); this.pack.side = THREE.FrontSide;
     // The boughs' undersides, dried brown by the fire.
     this.bough = patch(new THREE.MeshLambertMaterial({ map: tex.thatch, normalMap: tex.thatchN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-bough', color: frosted });
     this.floor = duffMat(tex, 'room-floor', { ...rime, snow: false, color: 'diffuseColor.rgb *= 1.0 - 0.6 * uDamp * smoothstep(0.55, 0.75, vnoise(vWP.xz * 1.6 + 9.0)); if (uLie.x > 0.0) ' + frosted });
   }
   flame(i: number) { return this.flames[i] ??= new Flame(i + 1, this.tex.flame, this.draft, this.blow); }
-  dispose() { this.wall.dispose(); this.pack.dispose(); this.bough.dispose(); this.floor.dispose(); this.view.dispose(); this.yard.dispose(); this.glint.dispose(); this.rain.dispose(); this.wick.dispose(); this.haze.dispose(); this.seen.dispose(); for (const f of this.flames) f.dispose(); }
+  dispose() { this.wall.dispose(); this.trunks?.dispose(); this.pack.dispose(); this.bough.dispose(); this.floor.dispose(); this.view.dispose(); this.yard.dispose(); this.glint.dispose(); this.rain.dispose(); this.wick.dispose(); this.haze.dispose(); this.seen.dispose(); for (const f of this.flames) f.dispose(); }
 }
 
 export class Room {
@@ -270,9 +275,15 @@ export class Room {
       const o = 0.12;
       for (let i = 0; i < 68; i++) r(); // the boards this floor used to have drew these: the walls and their thin places stay as they were
       cabinFloor(b, W, this.own.floor, this.st.id, this.plan);
+      const T = this.own.logs, S: readonly Seam[] = [0, 1, 2, 3].map((k) => seams(this.st.id * 5 + k, (k < 2 ? d : w) / 2, 8, 0.25, k === 2 ? (j) => (j > 3 && j < 8 ? 0.35 : 1) : undefined));
       const course = (from: V, to: V) => { const t = 0.94 + r() * 0.12; b.log(W, from, to, 0.125 * t, tint(), 0.125 * (2 - t), 10); };
       const e = w / 2 + 0.1; // the end walls run on past the side walls' faces, so no corner lets the light in
-      for (let j = 0; j < 8; j++) course([-e, 0.125 + j * 0.25, -d / 2 - o], [e, 0.125 + j * 0.25, -d / 2 - o]);
+      /** One log of a wall, `to` its room side: of wall `k` from `a` to `c` along it, between its own seam and the next. */
+      const trunk = (k: number, j: number, at: (s: number) => [number, number], a: number, c: number, to: [number, number], deep = 0.125) => { const g = hewn({ from: at(a), to: at(c), low: (s) => S[k](j, s), high: (s) => S[k](j + 1, s), at: a, deep, seed: this.st.id * 97 + k * 31 + j * 7 + Math.round(a * 9), color: tint(), face: to, bow: k === 2 ? 0.004 : 0.01 }); b.add(T!, g.side); };
+      /** And the moss in the seam over it. */
+      const caulk = (k: number, j: number, at: (s: number) => [number, number], a: number, c: number, to: [number, number], out: number) => { if (j < 7) b.add(this.own.pack, stuffed(at(a), at(c), a, (s) => S[k](j + 1, s), to, out, 0.034, this.st.id * 53 + k * 29 + j * 11 + Math.round(a * 9))); };
+      const rear = (s: number): [number, number] => [s, -d / 2 - o];
+      for (let j = 0; j < 8; j++) if (T) { r(); trunk(3, j, rear, -e, e, [0, 1]); caulk(3, j, rear, -w / 2, w / 2, [0, 1], 0.045); } else course([-e, 0.125 + j * 0.25, -d / 2 - o], [e, 0.125 + j * 0.25, -d / 2 - o]);
       face([[-w / 2, 0, -d / 2 - o], [w / 2, 0, -d / 2 - o], [w / 2, h, -d / 2 - o], [-w / 2, h, -d / 2 - o]], '#4a4029');
       /** A flat piece just behind a wall's face, `out` metres past its line: the chinking, or daylight where it's gone. */
       const flat = (mat: THREE.Material, x: number, y: number, z: number, nx: number, nz: number, len: number, high: number, col: THREE.ColorRepresentation, out = 0.03) =>
@@ -280,10 +291,15 @@ export class Room {
       /** Daylight in a crack: widest somewhere along it and drawn out to nothing at its ends. */
       const sliver = (x: number, y: number, z: number, nx: number, nz: number, len: number, out: number) => {
         const g = new THREE.PlaneGeometry(len, 0.011), p = g.attributes.position; p.setXY(0, -len / 2, 0.002); p.setXY(1, len * 0.14, 0.0055); p.setXY(2, -len * 0.18, -0.0045); p.setXY(3, len / 2, -0.001);
+        if (T) { const k = nx > 0 ? 0 : nx < 0 ? 1 : nz > 0 ? 3 : 2, s = k < 2 ? z : x, j = Math.round(y / 0.25), way = k < 2 ? -nx : nz, mid = S[k](j, s); for (let i = 0; i < 4; i++) p.setY(i, p.getY(i) * 0.6 + S[k](j, s + way * p.getX(i)) - mid); } // (along the seam, which runs as its logs do)
         b.add(this.own.glint, g, 0xffffff, new THREE.Matrix4().makeBasis(new THREE.Vector3(nz, 0, -nx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, nz)).setPosition(x - nx * out, y, z - nz * out));
       };
       /** One course of a wall whose inward side faces (nx, nz), `len` long about (x, z): a half-round log, only the side toward the room, and the chinking behind it. */
       const half = (x: number, j: number, z: number, nx: number, nz: number, len: number) => {
+        if (T) {
+          const k = nx > 0 ? 0 : nx < 0 ? 1 : 2, at = (s: number): [number, number] => (k < 2 ? [x - nx * 0.06, s] : [s, z - nz * 0.06]), mid = k < 2 ? z : x; r();
+          trunk(k, j, at, mid - len / 2, mid + len / 2, [nx, nz]); caulk(k, j, at, mid - len / 2, mid + len / 2, [nx, nz], 0.035); flat(this.own.pack, x, 0.125 + j * 0.25, z, nx, nz, len, 0.25, '#4a4029'); return;
+        }
         const X = new THREE.Vector3(nx, 0, nz), Y = new THREE.Vector3(-nz, 0, nx), Z = new THREE.Vector3().crossVectors(X, Y);
         const g = new THREE.CylinderGeometry(0.125, 0.125, len, 7, 1, true, 0, Math.PI), uv = g.attributes.uv, v = r(); for (let i = 0; i < uv.count; i++) uv.setY(i, v + uv.getY(i) * len * 0.63);
         b.add(W, g, tint(), new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(x - nx * 0.06, 0.125 + j * 0.25, z - nz * 0.06));
@@ -291,7 +307,7 @@ export class Room {
       };
       const worn = shelterLook(this.st, 0).gaps, zf = d / 2, P = PANE;
       /** A seam between two logs where the moss has shrunk or dropped out: a thin line of daylight, and a way in for the wind. */
-      const slit = (x: number, y: number, z: number, nx: number, nz: number, len: number, out = 0.024) => { sliver(x, y, z, nx, nz, len, out); this.slits.push({ x, y, z, nx, nz, len, on: Math.max(0, this.blows[0] * nx + this.blows[1] * nz) }); };
+      const slit = (x: number, y: number, z: number, nx: number, nz: number, len: number, out = 0.024) => { if (T) { const k = nx > 0 ? 0 : nx < 0 ? 1 : nz > 0 ? 3 : 2; y = S[k](Math.round(y / 0.25), k < 2 ? z : x) + 0.012; out = k === 3 ? 0.03 : -0.012; } sliver(x, y, z, nx, nz, len, out); this.slits.push({ x, y, z, nx, nz, len, on: Math.max(0, this.blows[0] * nx + this.blows[1] * nz) }); };
       this.slits = [];
       for (let j = 0; j < 8; j++) {
         for (const s of [-1, 1]) half(s * w / 2, j, 0, -s, 0, d + 0.12);
@@ -323,10 +339,12 @@ export class Room {
       }
       b.log(K, [0, ridge - 0.09, d / 2 + 0.1], [0, ridge - 0.09, -d / 2 - 0.1], 0.075, '#a08a72', 0.07, 8);
       // The top log of each side wall, that the roof poles lie on.
-      for (const s of [-1, 1]) course([s * (w / 2 + 0.1), h + 0.07, -d / 2 - 0.12], [s * (w / 2 + 0.1), h + 0.07, d / 2 + 0.12]);
+      /** One that lies by itself, level, as round as it's high. */
+      const lone = (from: [number, number], to: [number, number], y: number, face: [number, number]) => { const a = -Math.hypot(to[0] - from[0], to[1] - from[1]) / 2, q = (r() - 0.5) * 0.02, t = (r() - 0.5) * 0.02, g = hewn({ from, to, low: (s) => y - 0.126 + q - t * s / a, high: (s) => y + 0.126 + q + t * s / a, at: a, deep: 0.125, seed: this.st.id * 61 + Math.round(y * 40) + Math.round(from[0] * 7 + from[1] * 13), color: tint(), face }); b.add(T!, g.side); };
+      for (const s of [-1, 1]) if (T) lone([s * (w / 2 + 0.1), -d / 2 - 0.12], [s * (w / 2 + 0.1), d / 2 + 0.12], h + 0.07, [-s, 0]); else course([s * (w / 2 + 0.1), h + 0.07, -d / 2 - 0.12], [s * (w / 2 + 0.1), h + 0.07, d / 2 + 0.12]);
       // The gables, back and front.
       for (const s of [-1, 1]) {
-        for (let j = 0; j < 4; j++) { const t = 1 - (j + 0.4) / 4; course([-w / 2 * t, h + 0.125 + j * 0.25, s * (d / 2 + o)], [w / 2 * t, h + 0.125 + j * 0.25, s * (d / 2 + o)]); }
+        for (let j = 0; j < 4; j++) { const t = 1 - (j + 0.4) / 4; if (T) lone([-w / 2 * t, s * (d / 2 + o)], [w / 2 * t, s * (d / 2 + o)], h + 0.125 + j * 0.25, [0, -s]); else course([-w / 2 * t, h + 0.125 + j * 0.25, s * (d / 2 + o)], [w / 2 * t, h + 0.125 + j * 0.25, s * (d / 2 + o)]); }
         face([[s * w / 2, h, s * (d / 2 + o)], [-s * w / 2, h, s * (d / 2 + o)], [-s * 0.02, h + 1.05, s * (d / 2 + o)], [s * 0.02, h + 1.05, s * (d / 2 + o)]], '#4a4029');
       }
       // The hearth: a stone bay and its chimney, laid in clay.
@@ -341,7 +359,7 @@ export class Room {
     }
     // The corners keep some dark, and the smoke has browned the top.
     const dim = (x: number, y: number, z: number) => { const e = Math.min(w / 2 - Math.abs(x) + (this.kind === 'cabin' ? 0.1 : y * 0.5), d / 2 - Math.abs(z) + 0.1); return (0.55 + 0.45 * clamp(e / 0.35)) * (0.62 + 0.38 * clamp(1.6 - y * 0.55)); };
-    b.tone(dim); const g = b.group(); if (this.leaf) g.add(this.leaf); g.traverse((o) => { o.castShadow = this.walled && ((o as THREE.Mesh).material === this.own.wall || (o as THREE.Mesh).material === M.gear?.stone); }); // the rafters, the door and its posts, and the hearth: nothing's behind the rest
+    b.tone(dim); const g = b.group(); if (this.leaf) g.add(this.leaf); g.traverse((o) => { o.castShadow = this.walled && (((o as THREE.Mesh).material === this.own.wall || (o as THREE.Mesh).material === this.own.logs) || (o as THREE.Mesh).material === M.gear?.stone); }); // the rafters, the door and its posts, and the hearth: nothing's behind the rest
     if (this.walled) for (const far of [new THREE.PlaneGeometry(40, 10).rotateY(Math.PI).translate(0, 3, d / 2 + 1.8), new THREE.PlaneGeometry(40, 1.8).rotateX(-Math.PI / 2).translate(0, -0.08, d / 2 + 0.9)]) g.add(new THREE.Mesh(far, this.own.view));
     return g;
   }
@@ -397,8 +415,8 @@ export class Room {
     else for (let i = 0; i < logs; i++) { const row = i < 5 ? 0 : i < 9 ? 1 : 2, k = i - [0, 5, 9][row], left = logs - 1 - i, kind = left < Math.min(green, logs) ? (left < birch ? M.birch : M.spruce) : null; b.log(kind ?? M.bark, [wx - 0.18, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], [wx + 0.28, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], 0.085, kind ? (kind === M.birch ? '#c9c2b6' : ['#5c4637', '#6a5140', '#513e32'][i % 3]) : '#a08b75', 0.08, 9); }
     for (let i = 0; i < Math.min(8, g.count('stick')); i++) b.log(M.bark, [wx - 0.1 + i * 0.03, 0.02, wz + 0.62 + (i % 3) * 0.04], [wx + 0.05 + i * 0.03, 0.55 + (i % 4) * 0.08, wz + 0.5], 0.014, '#7d6650', 0.01, 5);
     // Food on a line under the roof: across the room, or in a debris hut, where there's no height for that, along the slope over the wood.
-    const [fx, fy, fz] = P.food, items = hung(inv), low = this.kind === 'debris', far = this.kind === 'aframe' ? 0.72 : 1, on = (t: number): V => (low ? [fx, fy - 0.16 * t, fz - 0.9 * t] : [fx + (t * 1.5 - 0.75) * far, fy, fz]);
-    if (items.length) { b.log(M.plain, on(0), on(1), 0.006, '#d5bb86', 0.006, 4); items.forEach(({ color, size, what }, i, a) => { const at = on(0.087 + (i + 0.5) * 0.826 / a.length); if (G) b.add(M.gear!.food, gear(what), 0xffffff, trs(at, [0, (low ? Math.PI / 2 : 0) + (what === 'joint' || what === 'fishraw' ? i * 1.3 : 0), 0])); else b.ball(M.plain, [at[0], at[1] - 0.17, at[2]], size, color, [0, i, 0], 8); }); }
+    const [fx, fy, fz] = P.food, items = hung(inv), low = this.kind === 'debris', far = this.kind === 'aframe' ? 0.72 : 1, sag = 0.05 * Math.min(1, items.length / 4) + 0.015, on = (t: number): V => { const y = fy - sag * 4 * t * (1 - t); return low ? [fx, y - 0.16 * t, fz - 0.9 * t] : [fx + (t * 1.5 - 0.75) * far, y, fz]; }; // (it hangs by what's on it)
+    if (items.length) { for (let i = 0; i < 8; i++) b.log(M.plain, on(i / 8), on((i + 1) / 8), 0.0045, '#a48c5f', 0.0045, 4); items.forEach(({ color, size, what }, i, a) => { const at = on(0.087 + (i + 0.5) * 0.826 / a.length); if (G) { const cut = what === 'joint'; b.add(M.gear!.food, gear(cut ? `slice${(i % 3 + 1) as 1 | 2 | 3}` : what), 0xffffff, trs(at, [0, (low ? Math.PI / 2 : 0) + (cut ? (i % 2 ? Math.PI : 0) + 0.25 * Math.sin(i * 2.3) : what === 'fishraw' ? i * 1.3 : 0), 0])); } else b.ball(M.plain, [at[0], at[1] - 0.17, at[2]], size, color, [0, i, 0], 8); }); }
     // Tools lean by the wall.
     const [tx, , tz] = P.tools, lean = -Math.sign(tx) * 0.14; let k = 0;
     const slot = () => tz - 0.45 + k++ * 0.17;
@@ -685,7 +703,7 @@ export class Room {
     this.door.position.set(mix(0.05, PANE.x + 0.1, shut), mix(1.45, 1.75, shut), P.d / 2 + mix(0.75, 0.6, shut)); this.door.target.position.set(mix(0, PANE.x - 0.25, shut), mix(0.1, 0, shut), mix(-0.2, 0.7, shut));
     this.day.color.copy(c); this.day.intensity = mix(0.2, 0.09, shut) * lit;
     // What the walls throw back: the sky's cool light by day, the fire's warm light whenever it burns.
-    const cool = mix(0.24, 0.14, shut) * lit, warm = 0.03 + 0.11 * fire + 0.055 * this.lit; this.hemi.intensity = cool + warm; this.hemi.color.setRGB(mix(1, c.r, cool / (cool + warm)), mix(0.72, c.g, cool / (cool + warm)), mix(0.5, c.b, cool / (cool + warm)));
+    const cool = mix(0.85, 0.38, shut) * lit, warm = 0.03 + 0.11 * fire + 0.055 * this.lit; this.hemi.intensity = cool + warm; this.hemi.color.setRGB(mix(1, c.r, cool / (cool + warm)), mix(0.72, c.g, cool / (cool + warm)), mix(0.5, c.b, cool / (cool + warm)));
     this.own.glint.color.copy(c).multiplyScalar(Math.min(0.8, k * 0.55)); this.own.rain.color.copy(c).multiplyScalar(Math.min(1, 0.25 + k * 0.5));
     this.own.view.uniforms.gain.value = mix(1.18, 0.55, dark); // from a lit room the night outside is darker than it is to eyes used to it
     this.falling(dt, k, fire, shut, 0);
