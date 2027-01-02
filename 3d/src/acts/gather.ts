@@ -1,6 +1,7 @@
 /** Gathering and looking: berries, mushrooms, roots, stones, moss, bark, pitch, boughs and sticks, a blaze on a tree; an arrow that's lost, a place to camp, a photograph; and the hunter's part: bow, slingshot and horn. */
 import * as THREE from 'three';
 import { between, bump, down, hand, path, ramp, smooth, swell, tool, type Act, type Clock, type Hands } from '../acts';
+import { BENT, tool as toolOf } from '../gear';
 import type { Hold } from '../hold';
 import { Build, clamp, mix, trs } from '../kit';
 import { goodArrow } from '../quiver';
@@ -98,10 +99,10 @@ export const props: Record<string, Make> = {
   ...Object.fromEntries([0, 1, 2, 3, 4].map((k) => [`gather-band${k}`, (S: Stuffs) => new Build().log(S.plain, [0, 0, 0], [0, 0, -0.1 * 1.6 ** k], 0.0024, '#b98b45', 0.0024, 5)])),
   'gather-sling': (S) => new Build().ball(S.hide, [0, 0, 0], [0.019, 0.011, 0.006], '#5a3f28', [0, 0, 0], 8).ball(S.plain, [0, 0, -0.007], [0.0085, 0.0085, 0.0085], '#8a8478', [0, 0, 0], 6),
   // The bow in its parts, since it bends: the handle (its top toward -z, the string toward +y), a limb from its foot, half of the string.
-  'gather-riser': (S) => new Build().log(S.plain, [0, -0.004, 0.2], [0, 0.003, 0.06], 0.0125, '#5b371d', 0.0155, 9).log(S.hide, [0, 0.003, 0.06], [0, 0.003, -0.045], 0.0175, '#2a1c12', 0.0175, 9).log(S.plain, [0, 0.003, -0.045], [0, -0.004, -0.2], 0.0165, '#5b371d', 0.0125, 9),
-  'gather-limb': (S) => { const b = new Build(); for (let i = 0; i < 3; i++) b.box(S.plain, [0, 0.0035 * (i - 1) ** 2, -0.045 - i * 0.09], [mix(0.036, 0.029, i / 2), mix(0.014, 0.012, i / 2), 0.096], i % 2 ? '#8a5b32' : '#83552e', [0.03 * (i - 1), 0, 0]); return b; },
-  'gather-limbtip': (S) => { const b = new Build(); for (const [z, y, w, d, l, t] of [[-0.05, 0.001, 0.027, 0.0115, 0.108, 0.03], [-0.143, 0.001, 0.021, 0.0105, 0.09, -0.04], [-0.215, -0.007, 0.0165, 0.01, 0.066, -0.2], [-0.253, -0.018, 0.014, 0.0095, 0.03, -0.36]] as const) b.box(S.plain, [0, y, z], [w, d, l], z < -0.25 ? '#2a1c12' : '#83552e', [t, 0, 0]); return b; },
-  'gather-string': (S) => new Build().log(S.plain, [0, 0, 0], [0, 0, -0.5], 0.0019, '#d9d2bd', 0.0019, 4),
+  'gather-riser': (S) => S.tool ? new Build().add(S.tool, toolOf('bowgrip')) : new Build().log(S.plain, [0, -0.004, 0.2], [0, 0.003, 0.06], 0.0125, '#5b371d', 0.0155, 9).log(S.hide, [0, 0.003, 0.06], [0, 0.003, -0.045], 0.0175, '#2a1c12', 0.0175, 9).log(S.plain, [0, 0.003, -0.045], [0, -0.004, -0.2], 0.0165, '#5b371d', 0.0125, 9),
+  'gather-limb': (S) => { const b = new Build(); if (S.tool) return b.add(S.tool, toolOf('bowlimb')); for (let i = 0; i < 3; i++) b.box(S.plain, [0, 0.0035 * (i - 1) ** 2, -0.045 - i * 0.09], [mix(0.036, 0.029, i / 2), mix(0.014, 0.012, i / 2), 0.096], i % 2 ? '#8a5b32' : '#83552e', [0.03 * (i - 1), 0, 0]); return b; },
+  'gather-limbtip': (S) => { const b = new Build(); if (S.tool) return b.add(S.tool, toolOf('bowtip')); for (const [z, y, w, d, l, t] of [[-0.05, 0.001, 0.027, 0.0115, 0.108, 0.03], [-0.143, 0.001, 0.021, 0.0105, 0.09, -0.04], [-0.215, -0.007, 0.0165, 0.01, 0.066, -0.2], [-0.253, -0.018, 0.014, 0.0095, 0.03, -0.36]] as const) b.box(S.plain, [0, y, z], [w, d, l], z < -0.25 ? '#2a1c12' : '#83552e', [t, 0, 0]); return b; },
+  'gather-string': (S) => S.tool ? new Build().add(S.tool, toolOf('bowstring')) : new Build().log(S.plain, [0, 0, 0], [0, 0, -0.5], 0.0019, '#d9d2bd', 0.0019, 4),
   'gather-arrow': (S) => goodArrow(S.plain),
   // The moose horn: a sheet of birch bark rolled into a cone and stitched with root, narrow end at the origin.
   'gather-horn': (S) => { const b = new Build(); lathe(b, S.plain, [[0.0125, 0], [0.0155, 0.02], [0.034, 0.18], [0.061, 0.37], [0.059, 0.37], [0.032, 0.18], [0.0125, 0.01]], '#c08f56', fold.clone(), 16); for (const [z, r] of [[0.03, 0.0175], [0.2, 0.0375], [0.35, 0.059]] as const) b.log(S.plain, [0, 0, -z + 0.004], [0, 0, -z - 0.004], r + 0.0012, '#4b3420', r + 0.0022, 14); for (let i = 0; i < 8; i++) { const z = 0.055 + i * 0.037, r = 0.0125 + z * 0.128; b.box(S.plain, [r * 0.75, r * 0.68, -z], [0.014, 0.0025, 0.004], '#4b3420', [0.12, 0, -0.8]); } return b; },
@@ -302,7 +303,7 @@ function bow(x: Hands, grip: V, up: V, aim: V, pull: number, arrow: boolean, siz
   for (const s of [1, -1]) {
     // Each limb in two lengths, the outer one coming round more than the inner.
     const way = (a: number): [V, V] => [plus([up[0] * s * Math.cos(a), up[1] * s * Math.cos(a), up[2] * s * Math.cos(a)], back, Math.sin(a)), plus([-up[0] * s * Math.sin(a), -up[1] * s * Math.sin(a), -up[2] * s * Math.sin(a)], back, Math.cos(a))];
-    const [d, n] = way(0.1 + 0.2 * pull), [e, m] = way(0.24 + 0.46 * pull), foot = plus(grip, up, s * 0.185 * size), mid = plus(foot, d, 0.262 * size), tip = plus(plus(mid, e, 0.248 * size), m, -0.016 * size), l = plus(nock, tip, -1);
+    const [d, n] = way(BENT[0] + BENT[2] * pull), [e, m] = way(BENT[1] + BENT[3] * pull), foot = plus(grip, up, s * 0.185 * size), mid = plus(foot, d, 0.262 * size), tip = plus(plus(mid, e, 0.248 * size), m, -0.016 * size), l = plus(nock, tip, -1);
     x.props.push({ what: 'gather-limb', at: foot, dir: d, up: n, size }, { what: 'gather-limbtip', at: mid, dir: e, up: m, size }, { what: 'gather-string', at: tip, dir: unit(l), up: X, size: Math.hypot(...l) / 0.5 });
   }
   if (arrow) x.props.push({ what: 'gather-arrow', at: nock, dir: unit(plus(plus(plus(grip, up, 0.052 * size), X, -side), nock, -1)), up });

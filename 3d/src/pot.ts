@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { GameState } from '../../src/sim/state';
 import type { Weather } from '../../src/sim/climate';
 import { meltHiss } from '../../src/ui/sound-mix';
+import { tool } from './gear';
 import { clamp } from './kit';
 import { scan } from './scans';
 
@@ -27,14 +28,18 @@ export class PotUse {
 /** How sooty that leaves it, 0..1 in eighths. */
 export const sootOf = (uses: number) => Math.round(8 * (1 - Math.exp(-uses / 24))) / 8;
 
-/** The scanned pot with soot up from its foot, streaked, and thinning out to clean metal below the rim. */
-export function sootyPot(soot: number): THREE.BufferGeometry {
-  const g = scan('pot'), p = g.getAttribute('position'), col = new Float32Array(p.count * 3);
+/** Soot is browner than it's black, or it would shine like steel (STEEL in kit.ts); and what the heat leaves above it, straw and then bare steel. */
+const SOOT = [0.11, 0.08, 0.06], STRAW = [1, 0.84, 0.64];
+/** The pot with soot up from its foot, streaked, and thinning out to clean metal below the rim. `made`: the steel one (gear.ts), to be drawn with the tools' material; else the scanned one. */
+export function sootyPot(soot: number, made = false): THREE.BufferGeometry {
+  const g = made ? tool('pot') : scan('pot'), p = g.getAttribute('position'), was = g.getAttribute('color'), col = new Float32Array(p.count * 3);
   g.computeBoundingBox();
   const { min, max } = g.boundingBox!, h = max.y - min.y;
   for (let i = 0; i < p.count; i++) {
     const a = Math.atan2(p.getZ(i), p.getX(i)), top = 0.3 + 0.42 * soot + 0.07 * Math.sin(a * 3 + 1) + 0.05 * Math.sin(a * 7), k = clamp((top - (p.getY(i) - min.y) / h) / 0.3);
-    col.fill(1 - 0.9 * Math.min(1, soot * 1.35) * k * k * (3 - 2 * k), i * 3, i * 3 + 3);
+    const dark = Math.min(1, soot * 1.35) * k * k * (3 - 2 * k), hot = Math.min(1, soot * 3) * Math.min(1, k * 3);
+    if (made) for (let c = 0; c < 3; c++) col[i * 3 + c] = was.getComponent(i, c) * (1 + (STRAW[c] - 1) * hot * (1 - dark)) * (1 - dark + SOOT[c] * dark);
+    else col.fill(1 - 0.9 * dark, i * 3, i * 3 + 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;

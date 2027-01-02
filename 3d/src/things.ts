@@ -1,10 +1,12 @@
 /** Small things lying about a shelter: what you carry, and what you carve. Built here, each a few hundred corners at the most. */
 import * as THREE from 'three';
+import { tool } from './gear';
+import { bowShape } from './slung';
 import { trs, type Build, type Grain, type Stuff } from './kit';
 
 type V = [number, number, number];
 /** The camp's stuffs (CampMats), or those of what's in your hands (acts/stuff.ts). */
-interface Stuffs { bark: Grain; wood: Grain; cloth: THREE.Material; cut: THREE.Material; hide: THREE.Material; plain: THREE.Material }
+interface Stuffs { bark: Grain; wood: Grain; cloth: THREE.Material; cut: THREE.Material; hide: THREE.Material; plain: THREE.Material; tool?: THREE.Material | null }
 /** A shape turned on a lathe, from [radius, height] points, set down at `at`. */
 const turned = (b: Build, m: Stuff, pts: [number, number][], color: string, at: THREE.Matrix4, sides = 18) => {
   const g = new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), sides), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.3 + 0.12 * Math.abs(uv.getX(i) * 2 - 1), uv.getY(i) * 0.12);
@@ -29,7 +31,8 @@ export function journal(b: Build, M: Stuffs, at: V, turn: number) {
 }
 /** An iron frying pan. */
 export function pan(b: Build, M: Stuffs, at: V, turn: number) {
-  const m = into(at, turn); turned(b, M.cut, [[0, 0.004], [0.095, 0.004], [0.103, 0.009], [0.127, 0.047], [0.131, 0.047], [0.128, 0.04], [0.106, 0.002], [0.098, 0], [0, 0]].reverse() as [number, number][], '#2b2928', m, 26);
+  const m = into(at, turn); if (M.tool) { b.add(M.tool, tool('pan'), 0xffffff, m); return; }
+  turned(b, M.cut, [[0, 0.004], [0.095, 0.004], [0.103, 0.009], [0.127, 0.047], [0.131, 0.047], [0.128, 0.04], [0.106, 0.002], [0.098, 0], [0, 0]].reverse() as [number, number][], '#2b2928', m, 26);
   bent(b, M.cut, [[0.125, 0.041, 0], [0.16, 0.05, 0], [0.24, 0.056, 0], [0.31, 0.052, 0]], [0.008, 0.007, 0.009, 0.011], '#262423', m, 8, 6);
 }
 /** A mouth organ: two bright plates with the wooden comb between. */
@@ -62,6 +65,10 @@ export function spoon(b: Build, M: Stuffs, at: V, turn: number) {
 }
 /** A bow standing on its tip: belly to the room, the string behind. */
 export function bowAt(b: Build, M: Stuffs, foot: V, head: V, out: V) {
+  if (M.tool) {
+    const y = new THREE.Vector3(...head).sub(new THREE.Vector3(...foot)).normalize(), z = new THREE.Vector3(...out).negate(); z.addScaledVector(y, -z.dot(y)).normalize();
+    bowShape(b, M.plain, M.tool, new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(y, z), y, z).setPosition(new THREE.Vector3(...foot).addScaledVector(y, 0.667).addScaledVector(z, -0.165))); return;
+  }
   const at = (t: number, k: number): V => [0, 1, 2].map((i) => foot[i] + (head[i] - foot[i]) * t + out[i] * k) as V, bend = [0, 0.055, 0.115, 0.15, 0.16, 0.15, 0.115, 0.055, 0];
   bent(b, M.wood, bend.map((k, i) => at(i / 8, k)), [0.006, 0.0105, 0.0125, 0.0135, 0.0165, 0.0135, 0.0125, 0.0105, 0.006], '#a87c4c', undefined, 20, 7);
   bent(b, M.hide, [at(0.44, 0.158), at(0.5, 0.16), at(0.56, 0.158)], [0.0185, 0.0195, 0.0185], '#4a2e1c', undefined, 4, 8);

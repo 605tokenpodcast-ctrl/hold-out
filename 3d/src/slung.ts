@@ -4,9 +4,9 @@
  */
 import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
-import { tool, toolsReady } from './gear';
+import { BENT, tool, toolsReady } from './gear';
 import { BONE, BONES, bowSaw, toolShape } from './figure';
-import { Build, clamp, mix, trs } from './kit';
+import { Build, clamp } from './kit';
 import type { Person } from './people';
 import { quiverKey, quiverNow, quiverShape } from './quiver';
 
@@ -36,23 +36,19 @@ const HIP = new V3(0.2, -0.44, 0.07), HELD = new Q4().setFromRotationMatrix(new 
 /** Where the pack's joint is on your back, from the chest's. */
 const REST_AT = BONES[BONE.pack].at.clone().sub(BONES[BONES[BONE.pack].parent].at);
 
-/** A length of a bow's limb with its grain running along it, lighter and darker, worn along the edges. */
-function stave(size: V, seed: number): THREE.BufferGeometry {
-  const g = new THREE.BoxGeometry(...size, 5, 4, 1), p = g.attributes.position, col = new Float32Array(p.count * 3), c = new THREE.Color('#5e3f24');
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i) / size[0], y = p.getY(i) * 30 + seed * 3, k = 0.9 + 0.09 * Math.sin(x * 19 + 0.5 * Math.sin(y)) + 0.07 * Math.sin(x * 41 + y * 0.6) - 0.3 * Math.abs(x) ** 3; col.set([c.r * k, c.g * k * 0.97, c.b * k * 0.92], i * 3); }
-  return g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-}
-/** The bow, strung, its middle at 0 and its string behind (+z): just as long and as bent as the one an act takes in hand (acts/gather.ts). */
-export function bowShape(b: Build, mat: THREE.Material): Build {
-  b.log(mat, [0, -0.2, 0.004], [0, -0.05, -0.003], 0.0125, '#5b371d', 0.0165, 8).log(mat, [0, -0.06, -0.003], [0, 0.045, -0.003], 0.0175, '#2a1c12', 0.0175, 8).log(mat, [0, 0.045, -0.003], [0, 0.2, 0.004], 0.0165, '#5b371d', 0.0125, 8);
+/** The bow, strung, its middle at 0 and its string behind (+z): of the same parts, and just as bent, as the one an act takes in hand (acts/gather.ts). */
+export function bowShape(b: Build, plain: THREE.Material, made: THREE.Material | null = null, place?: THREE.Matrix4): Build {
+  if (!made || !toolsReady()) { b.log(plain, [0, -0.19, 0], [0, 0.19, 0], 0.016, '#4a2c17'); for (const s of [1, -1]) b.log(plain, [0, s * 0.18, 0], [0, s * 0.436, 0.077], 0.013, '#83552e', 0.011, 6).log(plain, [0, s * 0.43, 0.075], [0, s * 0.66, 0.17], 0.011, '#83552e', 0.006, 6); return b.log(plain, [0, -0.655, 0.162], [0, 0.655, 0.162], 0.0015, '#b5ab92', 0.0015, 4); }
+  const put = (name: 'bowgrip' | 'bowlimb' | 'bowtip' | 'bowstring', at: V, dir: V, up: V, long = 1) => { const y = new V3(...up), z = new V3(...dir).negate(); b.add(made, tool(name), 0xffffff, _b.makeBasis(new V3().crossVectors(y, z), y, z.clone().multiplyScalar(long)).setPosition(...at).premultiply(place ?? HERE)); };
+  put('bowgrip', [0, 0, 0], [0, 1, 0], [0, 0, 1]); const tips: V[] = [];
   for (const s of [1, -1]) {
-    const in_ = Math.cos(0.1), a = Math.sin(0.1), out = Math.cos(0.24), c = Math.sin(0.24), mid: V = [0, s * (0.185 + 0.262 * in_), 0.262 * a], tip: V = [0, mid[1] + s * 0.248 * out, mid[2] + 0.248 * c - 0.016];
-    for (let i = 0; i < 3; i++) { const t = 0.045 + i * 0.09; b.add(mat, stave([mix(0.036, 0.029, i / 2), 0.096, mix(0.014, 0.012, i / 2)], i), 0xffffff, trs([0, s * (0.185 + t * in_), t * a - 0.0035 * (i - 1) ** 2], [s * 0.1, 0, 0])); }
-    for (const [t, w, d, l] of [[0.05, 0.027, 0.0115, 0.108], [0.143, 0.021, 0.0105, 0.09], [0.215, 0.0165, 0.01, 0.066]] as const) b.add(mat, stave([w, l, d], t * 40), 0xffffff, trs([0, mid[1] + s * t * out, mid[2] + t * c], [s * 0.24, 0, 0]));
-    b.box(mat, tip, [0.014, 0.03, 0.0095], '#2a1c12', [s * -0.12, 0, 0]).log(mat, tip, [0, 0.05, 0.16], 0.0019, '#d9d2bd', 0.0019, 4);
+    const [p, q] = BENT, mid: V = [0, s * (0.185 + 0.262 * Math.cos(p)), 0.262 * Math.sin(p)], tip: V = [0, mid[1] + s * (0.248 * Math.cos(q) + 0.016 * Math.sin(q)), mid[2] + 0.248 * Math.sin(q) - 0.016 * Math.cos(q)];
+    put('bowlimb', [0, s * 0.185, 0], [0, s * Math.cos(p), Math.sin(p)], [0, -s * Math.sin(p), Math.cos(p)]); put('bowtip', mid, [0, s * Math.cos(q), Math.sin(q)], [0, -s * Math.sin(q), Math.cos(q)]); tips.push(tip);
   }
+  put('bowstring', tips[1], [0, 1, 0], [0, 0, 1], (tips[0][1] - tips[1][1]) / 0.5);
   return b;
 }
+const _b = new THREE.Matrix4(), HERE = new THREE.Matrix4();
 
 /** The strap round the tools on the back of the pack, buckled at its middle, out over the saw at the left and the axe at the right: there as long as you've one of them, in its place or not. Its ends go in between the pack and your back. */
 const strap = (saw: boolean, axe: boolean) => (b: Build, mat: THREE.Material): Build => {
@@ -74,14 +70,14 @@ export class Slung {
 
   /** How far the bow has gone from the side of the pack to across its back. */
   private across = -1;
-  private quiver: Shape = (b, m) => quiverShape(b, m, quiverNow(this.g!)); private g: Game | null = null;
+  private quiver: Shape = (b, m, made) => quiverShape(b, m, quiverNow(this.g!), undefined, made); private g: Game | null = null;
 
   /** Each frame, once you stand as you stand. `indoors`: there it all leans against the wall (room.ts). */
   wear(g: Game, you: Person, dt: number, indoors: boolean) {
-    this.g = g; you.sling('quiver', quiverKey(g), 'pack', QUIVER, SLANT, this.quiver);
+    this.g = g; you.sling('quiver', quiverKey(g) && quiverKey(g) + (toolsReady() ? '' : '-plain'), 'pack', QUIVER, SLANT, this.quiver);
     const big = !indoors && g.has('axe'), small = !indoors && !big && g.has('hatchet'), saw = !indoors && g.has('saw'), n = +saw + (big || small ? 2 : 0); you.sling('strap', NAMED[n], 'pack', NIL, NIL, STRAPS[n]);
     const to = you.crowded ? 1 : 0; this.across = this.across < 0 ? to : clamp(this.across + clamp(to - this.across, -dt / 0.4, dt / 0.4));
-    this.hang(you, 'bow', !indoors && g.has('bow') ? 'bow' : '', dt, 'gather-riser#1', bowShape, n > 0);
+    this.hang(you, 'bow', !indoors && g.has('bow') ? toolsReady() ? 'bow' : 'bow-plain' : '', dt, 'gather-riser#1', bowShape, n > 0);
     // The axe has the place of the hatchet, if you've both: that one's in your belt, under the coat.
     const by = toolsReady(); for (const { k, plain, make } of TOOLS) this.hang(you, k, (k === 'axe' ? big : k === 'saw' ? saw : small) ? by ? k : plain : '', dt, k, make, true);
   }

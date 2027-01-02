@@ -6,7 +6,7 @@ import { OWL_SIZE } from '../src/animals';
 import { unpack } from '../src/beasts';
 import { TIED } from '../src/bow';
 import { BONES } from '../src/figure';
-import { HOLE } from '../src/gear';
+import { BENT, HOLE } from '../src/gear';
 import { groupShape, loadModel, ranged, seat, sparing, unpackModel, type Model } from '../src/models';
 import { craft, freeRides } from '../src/rides';
 
@@ -94,8 +94,18 @@ describe('the Blender models', () => {
     freeRides(); expect(gone).toBe(6); vi.unstubAllGlobals();
   });
   it('the hand tools run forward from the fist with their edges down, and are light to send', () => {
-    const b = file('tools'), s = unpackModel(b); expect(b.length).toBeLessThan(110e3);
+    const b = file('tools'), s = unpackModel(b); expect(b.length).toBeLessThan(360e3); // (with the bow, the quiver, the pot, the pan and the mug)
     for (const [n, long] of Object.entries({ axe: 0.7, hatchet: 0.35, knife: 0.23, saw: 0.77 })) { const q = new THREE.Box3().setFromBufferAttribute(s.groups.get(n)!.attributes.position); expect(Math.abs(q.max.z - q.min.z - long), `${n}: length`).toBeLessThan(0.12); expect(-q.min.z, `${n}: forward`).toBeGreaterThan(q.max.z); expect(-q.min.y, `${n}: edge down`).toBeGreaterThan(0.01); }
+  });
+  it('the pot, the pan and the quiver stand on their feet, the pot no wider than its place by the fire, and what the bow is made of meets at its joints', () => {
+    const s = unpackModel(file('tools')), box = (n: string) => new THREE.Box3().setFromBufferAttribute(s.groups.get(n)!.attributes.position);
+    for (const n of ['pot', 'potup', 'pan', 'quiver']) expect(Math.abs(box(n).min.y), n).toBeLessThan(0.006);
+    for (const n of ['pot', 'potup']) { const q = box(n); expect(Math.max(q.max.x, -q.min.x, q.max.z, -q.min.z), n).toBeLessThan(0.12); } expect(box('pot').max.y).toBeLessThan(0.18);
+    expect(box('potup').max.y).toBeCloseTo(0.245, 2); // (its wire is in the fist, 24.5 cm over its foot: acts/water.ts)
+    expect(box('pan').max.x).toBeGreaterThan(0.28); expect(box('mug').max.y - box('mug').min.y).toBeCloseTo(0.09, 2);
+    // Each part of the bow reaches over the foot of the next (slung.ts, acts/gather.ts), and its tip stands where the string does.
+    expect(-box('bowgrip').min.z).toBeGreaterThan(0.185); expect(-box('bowlimb').min.z).toBeGreaterThan(0.262); expect(-box('bowtip').min.z).toBeGreaterThan(0.248); expect(-box('bowstring').min.z).toBeCloseTo(0.5, 3);
+    const [p, q] = BENT, back = 0.262 * Math.sin(p) + 0.248 * Math.sin(q) - 0.016 * Math.cos(q); expect(back).toBeGreaterThan(0.14); expect(back).toBeLessThan(0.18);
   });
   it("what's set in the ice lies on it, the size the camp wants it, and is light to send", () => {
     const b = file('fishing'), s = unpackModel(b), box = (n: string) => { const g = groupShape(s.groups.get(n)!); g.computeBoundingBox(); return g.boundingBox!; };

@@ -29,9 +29,15 @@ function copy(from: 'camp' | 'larder' | 'tools' | 'fishing' | 'stores' | 'roofs'
   out.setIndex([...g.parts[0].index[0]]);
   return out;
 }
-/** The hand tools (handle toward -z from the fist, edge down) and the cord round two poles that cross, one along x and one along y. They come with the first pictures, or not at all. */
-export type Tool = 'axe' | 'hatchet' | 'knife' | 'saw' | 'lash';
+/**
+ * The hand tools (handle toward -z from the fist, edge down; ../art/blender/tools), and the cord round two poles that cross, one along x and one along y. They come with the first
+ * pictures, or not at all. And the bow in its parts, since it bends: its grip (its top toward -z, the string toward +y), a limb's inner and outer length from their feet, and half a metre of string. And the quiver, its foot at the origin;
+ * and what you cook in: the pot with its lid on and its wire lying down, the same carried by its wire with no lid (`potup`), the iron pan with its handle to +x, and the mug about its middle.
+ */
+export type Tool = 'axe' | 'hatchet' | 'knife' | 'saw' | 'lash' | 'bowgrip' | 'bowlimb' | 'bowtip' | 'bowstring' | 'quiver' | 'pot' | 'potup' | 'pan' | 'mug';
 export const toolsReady = () => !!model('tools');
+/** How a limb of the bow leans back: its inner and its outer length strung (so its tips stand where the string runs straight past the grip), and how much further drawn right back (so the string stays as long as it is). */
+export const BENT = [0.3, 0.42, 0.16, 0.4] as const;
 export const tool = (name: Tool) => copy('tools', name);
 /** More for the hand, on the tools' picture: the ice chisel, the rod with its reel and line, a poker, the stick you carve (`whittle`) and the radio. Each lies in the hand as people.ts holds it. */
 export type Held = 'chisel' | 'rod' | 'stick' | 'whittle' | 'radio';
