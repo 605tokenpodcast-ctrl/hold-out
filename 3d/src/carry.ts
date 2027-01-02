@@ -141,7 +141,7 @@ export function heap(b: Build, M: CampMats, p: Pile, seed: number) {
   }
   for (let i = 0; i < p.bags; i++) {
     const x = [0.24, 0.52, 0.42][i] * wide + any(0.05), z = back + [0.26, 0.12, 0.42][i] + any(0.05) * wide, k = 1.7 + r() * 0.35, c = ['#c9b48a', '#8f6b48', '#b8a27c'][(i + seed) % 3], over = p.robbed ? 1.35 : 0.1;
-    if (G) b.add(p.stiff ? G.food : G.cool, gear('sack'), c, trs([x, p.robbed ? 0.09 : -0.01, z], [over * (i % 2 ? 1 : 0.6), r() * 6.28, any(0.2)], [k, k, k]));
+    if (G) b.add(p.stiff ? G.food : G.cool, gear('sack', c), c, trs([x, p.robbed ? 0.09 : -0.01, z], [over * (i % 2 ? 1 : 0.6), r() * 6.28, any(0.2)], [k, k, k]));
     else b.ball(M.cloth, [x, 0.1 * k, z], [0.09 * k, 0.11 * k, 0.085 * k], c, [over, r() * 6, 0], 10);
   }
   // Fish and joints laid out before it; frozen, they're stood against it like so many sticks of wood.
