@@ -86,7 +86,7 @@ export function mushrooms(): THREE.BufferGeometry {
 /** The berries of a bush: round near by; further off the eight-sided ones they were built as. They're drawn as its leaves are, so they come and go with them: each looks at one spot of a berry on the plants' picture. */
 export function redBerries(): THREE.BufferGeometry {
   const old = plant('berries'), a = old.attributes.position, n = a.count, lots = n / 6, one = new THREE.SphereGeometry(0.0145, 8, 5), m = one.attributes.position.count, geo = new THREE.BufferGeometry();
-  const pos = new Float32Array((n + lots * m) * 3), nor = pos.slice(), col = Float32Array.from(pos, (_, i) => [1.35, 0.5, 1.4][i % 3]), put = (to: Float32Array, i: number, q: { getX(i: number): number; getY(i: number): number; getZ(i: number): number }, k: number, x = 0, y = 0, z = 0) => to.set([q.getX(k) + x, q.getY(k) + y, q.getZ(k) + z], i * 3), ix: number[] = [];
+  const pos = new Float32Array((n + lots * m) * 3), nor = pos.slice(), col = Float32Array.from(pos, (_, i) => [1.0, 0.34, 0.45][i % 3]), put = (to: Float32Array, i: number, q: { getX(i: number): number; getY(i: number): number; getZ(i: number): number }, k: number, x = 0, y = 0, z = 0) => to.set([q.getX(k) + x, q.getY(k) + y, q.getZ(k) + z], i * 3), ix: number[] = [];
   for (let i = 0; i < n; i++) { put(pos, i, a, i); put(nor, i, old.attributes.normal, i); }
   for (let b = 0; b < lots; b++) { // (the first corner of each is its top and the last its foot)
     const t = b * 6, x = (a.getX(t) + a.getX(t + 5)) / 2, y = (a.getY(t) + a.getY(t + 5)) / 2, z = (a.getZ(t) + a.getZ(t + 5)) / 2, at = n + b * m;
@@ -155,17 +155,18 @@ export const LOW = { lichen: 0, lichenSide: 1, red: 2, redSide: 3, moss: 4, crow
 /**
  * Something that grows as a low cushion or mat: its picture from above laid over `heads` round heads of it grown together, with dark creases between and an edge that runs out and in; and its picture from the side on `sides` cards round
  * the rim and through the middle, so it ends in itself and not in a line. A metre across and `high` tall. `side`: which square shows it from the side, and how much of that square's height it fills. Those lean well over, every way, for it's a plant that lies down. Further off, a plain dome and nine cards.
+ * `shells`: how many more times the near dome is laid over itself, each a little higher, for the shader to cut down to the shoots that reach that far (`MOSSY`).
  */
-export function cushion(top: number, side: readonly [number, number], high: number, heads: number, sides = 9, tall = 1.5): THREE.BufferGeometry {
-  const r = rand(61 + top), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], near: number[] = [], far: number[] = [], lump = [r() * 6.28, r() * 6.28, r() * 6.28];
+export function cushion(top: number, side: readonly [number, number], high: number, heads: number, sides = 9, tall = 1.5, shells = 0): THREE.BufferGeometry {
+  const r = rand(61 + top), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], lift: number[] = [], near: number[] = [], far: number[] = [], lump = [r() * 6.28, r() * 6.28, r() * 6.28];
   const grown = Array.from({ length: heads }, (_, i) => { const a = i * 2.4 + r() * 0.8, d = 0.40 * Math.sqrt((i + 0.2) / heads); return { x: Math.cos(a) * d, z: Math.sin(a) * d, r: (0.62 + 0.3 * r()) / Math.sqrt(heads), h: (1 - 1.1 * d) * (0.75 + 0.35 * r()) }; });
   const edge = (a: number) => 0.80 + 0.11 * Math.sin(2 * a + lump[0]) + 0.10 * Math.sin(3 * a + lump[1]) + 0.07 * Math.sin(5 * a + lump[2]);
   const head = (x: number, z: number) => { let h = 0; for (const g of grown) h = Math.max(h, g.h * Math.sqrt(Math.max(0, 1 - ((x - g.x) ** 2 + (z - g.z) ** 2) / (g.r * g.r)))); return h; };
   const up = (x: number, z: number) => { const h = head(x, z), d = Math.hypot(x, z) * 2 / edge(Math.atan2(z, x)); return high * (0.68 * h + 0.32) * (1 - ease(0.30, 1, d)) ** 0.8; }; // (it runs out flat, and its last shoots lie a little over the ground: under it they'd be cut off in a line)
-  const dome = (to: number[], rings: readonly number[], n: number, plain: boolean) => {
+  const dome = (to: number[], rings: readonly number[], n: number, plain: boolean, over = 0) => {
     const at = pos.length / 3, put = (a: number, d: number) => {
       const o = edge(a) * d / 2, x = Math.cos(a) * o, z = Math.sin(a) * o, e = plain ? 0.12 : 0.022, h = up(x, z), nx = (up(x - e, z) - up(x + e, z)) / (2 * e) * 0.8, nz = (up(x, z - e) - up(x, z + e)) / (2 * e) * 0.8, l = Math.hypot(nx, 1, nz), k = plain ? 0.92 - 0.2 * d * d : 0.56 + 0.58 * Math.min(1, h / (high * 0.85));
-      pos.push(x, h + 0.035, z); nor.push(nx / l, 1 / l, nz / l); uv.push((top % 4 + 0.5 + Math.cos(a) * d * 0.495) / 4, (Math.floor(top / 4) + 0.5 + Math.sin(a) * d * 0.495) / 2); col.push(k, k, k);
+      pos.push(x, h + 0.035, z); lift[pos.length / 3 - 1] = plain ? -1 : over; nor.push(nx / l, 1 / l, nz / l); uv.push((top % 4 + 0.5 + Math.cos(a) * d * 0.495) / 4, (Math.floor(top / 4) + 0.5 + Math.sin(a) * d * 0.495) / 2); col.push(k, k, k);
     };
     put(0, 0); rings.forEach((d, q) => { for (let i = 0; i < n; i++) put((i + (q % 2) / 2) / n * 6.2832, d); });
     for (let i = 0; i < n; i++) { const j = (i + 1) % n; to.push(at, at + 1 + j, at + 1 + i); for (let k = 1; k < rings.length; k++) { const a = at + 1 + (k - 1) * n, b = a + n; if (k % 2) to.push(a + i, a + j, b + i, a + j, b + j, b + i); else to.push(a + i, a + j, b + j, a + i, b + j, b + i); } }
@@ -179,10 +180,11 @@ export function cushion(top: number, side: readonly [number, number], high: numb
     }
     to.push(at, at + 1, at + 2, at + 1, at + 3, at + 2);
   };
-  dome(near, heads > 6 ? [0.2, 0.38, 0.56, 0.72, 0.87, 1] : [0.35, 0.7, 1], heads > 6 ? 15 : 11, false);
+  for (let i = 0; i <= shells; i++) dome(near, heads > 6 ? [0.2, 0.38, 0.56, 0.72, 0.87, 1] : [0.35, 0.7, 1], heads > 6 ? 15 : 11, false, i && i / shells);
   for (let i = 0; i < sides; i++) { const a = i * 2.4 + r() * 0.5, d = 0.45 * edge(a) * Math.sqrt((i + 0.6) / sides); card(near, a, d, a + 1.5708 + (r() - 0.5) * 2.6, high * tall * (0.5 + 0.7 * r())); }
   dome(far, [0.6, 1], 7, true); for (let i = 0; i < 9 && sides; i++) card(far, i * 2.4, 0.16 + 0.03 * i, i * 2.4 + 1.5708 + (r() - 0.5) * 1.6, high * tall);
-  return twoWays(pos, nor, uv, col, near, far);
+  const g = twoWays(pos, nor, uv, col, near, far); g.setAttribute('aLift', new THREE.Float32BufferAttribute(Float32Array.from({ length: pos.length / 3 }, (_, i) => lift[i] ?? 0), 1));
+  return g;
 }
 /** A fern: fronds in a ring that go up like the sides of a vase and arch over, each folded a little along its rib, the oldest already lying low round it. A metre and a half across; further off, fewer and plainer. */
 export function ferns(n = 13, few = 7): THREE.BufferGeometry {
@@ -259,8 +261,39 @@ const DUSTED = (most: number, but = '1.0') => `if (uSnow > 0.25 || uRime > 0.0) 
 /** What lies flat on the ground is under the first snow as soon as the ground is: whole patches of it, with leaves and tips still showing through between. */
 const COVERED = `if (uSnow > 0.1 || uRime > 0.0) {
   float n = vnoise(vWP.xz * 7.0) * 0.5 + vnoise(vWP.xz * 29.0) * 0.5, c = smoothstep(n - 0.1, n + 0.1, 1.3 * smoothstep(0.12, 0.34, uSnow) - 0.1);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.965, 1.02), max(c, uRime * 0.45));
+  if (stands > 0.0) c *= 1.0 - smoothstep(0.50, 0.62, stands - 0.5 * smoothstep(0.22, 0.6, uSnow) + 0.5 * (n - 0.5)); // (the tallest shoots come up through it, and between them it dips)
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.89, 0.945) * (stands > 0.0 ? 0.70 + 0.6 * min(stands, 0.5) : 1.0), max(c, uRime * 0.45));
 }`;
+/**
+ * Moss from where you stand over it. Its own square of the picture is a metre of it, far too coarse for that: so its shoots come from the photograph trees wear, laid over it at their own size, and the square says only where it's green and where gold.
+ * And it's deep: the dome lies there again and again (`cushion`), each a few millimetres higher (`aLift`), and of each only the shoots that stand that tall are left, so you look down between them, and the rim is single shoots. (`aLift` below 0: the one dome further off, and on slow devices, which is the square as it is.)
+ */
+const MOSSY: Partial<Patch> = {
+  vpars: 'attribute float aLift; varying float vLift; uniform vec3 uEye;', vmain: `vLift = aLift;
+      #ifdef USE_INSTANCING
+        if (aLift > 0.0) { float off = distance((instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, uEye); transformed += normal * 0.034 * aLift / length(instanceMatrix[1].xyz); transformed *= 1.0 - step(6.5, off); }
+      #endif`,
+  pars: 'varying float vLift; uniform sampler2D uMossy;',
+  color: `float stands = 0.0;
+if (vLift >= 0.0 && vMapUv.x < 0.25 && vMapUv.y > 0.5) {
+  vec2 q = vWP.xz * 1.8, qx = dFdx(q), qy = dFdy(q);
+  float far = smoothstep(5.0, 11.5, distance(vWP, uEye)), turn = smoothstep(0.47, 0.53, vnoise(vWP.xz * 1.7)), rim = 1.0 - smoothstep(0.35, 0.95, textureLod(map, vMapUv, 3.5).a);
+  vec4 shoots = mix(textureGrad(uMossy, q, qx, qy), textureGrad(uMossy, q.yx * vec2(-1.0, 1.0) + 0.37, qx.yx * vec2(-1.0, 1.0), qy.yx * vec2(-1.0, 1.0)), turn); // (how high they stand is in its alpha: paint.ts)
+  shoots.rgb /= vec3(0.183, 0.192, 0.112); float pale = dot(shoots.rgb, vec3(0.3, 0.6, 0.1)), high = 0.75 * shoots.a + 0.14 * pale;
+  diffuseColor.rgb = mix(vColor.rgb * mix(vec3(0.041, 0.050, 0.0075), vec3(0.074, 0.058, 0.0115), vnoise(vWP.xz * 3.1 + 5.0)) * shoots.rgb * (0.12 + 0.62 * min(pale, 2.2)) * (0.45 + 0.75 * shoots.a) * (0.4 + 0.6 * vLift), diffuseColor.rgb, far);
+  diffuseColor.a = mix(diffuseColor.a + (high - 0.5) * 1.1, diffuseColor.a, far);
+  if (vLift > 0.0 && high < 0.25 + 0.42 * vLift + 0.4 * rim) discard;
+  stands = high * (1.0 - far);
+} else if (vLift >= 0.0 && vMapUv.x > 0.5 && vMapUv.x < 0.75 && vMapUv.y < 0.5) {
+  // Bearberry: the middle of its own square, where it's leaf on leaf, there and back again at twice the size it was photographed for; and of what lies higher only some of the leaves, each whole, for each is of one colour.
+  vec2 q = vWP.xz * 2.1 + vec2(0.31, 0.17) * vLift * 7.0, t = abs(fract(q) - 0.5) * 2.0 - 0.5;
+  float far = smoothstep(5.0, 11.5, distance(vWP, uEye)), rim = 1.0 - smoothstep(0.35, 0.95, textureLod(map, vMapUv, 3.5).a);
+  vec3 leaf = textureGrad(map, vec2(0.625, 0.25) + t * vec2(0.09, 0.18), dFdx(q) * vec2(0.18, 0.36), dFdy(q) * vec2(0.18, 0.36)).rgb; float pale = dot(leaf, vec3(0.5, 0.45, 0.05)) * 9.0;
+  diffuseColor.rgb = mix(vColor.rgb * leaf * (0.45 + 0.35 * vLift), diffuseColor.rgb, far);
+  if (vLift > 0.0 && (vLift > 0.5 && vLift < 0.8 ? 1.9 * leaf.g / max(leaf.r, 0.01) : pale) < 0.5 + 0.5 * vLift + rim) discard; // (the middle ones are those still green or brown)
+  stands = min(0.35 + 0.22 * pale, 0.75) * (1.0 - far);
+}
+` };
 /** Grass standing out of the snow keeps its straw colour: a collar of snow at its foot, and a little caught in it. */
 /** How deep a tuft of grass stands in the snow (m), for the shader and for where it's put. */
 const SINKS = { bare: 0.02, snow: 0.16 };
@@ -279,21 +312,26 @@ const COLLARED: Partial<Patch> = {
   }
 if (uSnow > 0.02) {
   float off = abs(fract(vMapUv.x * 4.0) - 0.5) * 2.0;
-  if (vUp < ${SINKS.bare} + ${SINKS.snow} * uSnow + smoothstep(0.02, 0.7, uSnow) * (0.02 + 0.26 * off * sqrt(off)) * vnoise(vec2(vMapUv.x * 90.0, vMapUv.y * 9.0))) discard;
+  if (vUp < ${SINKS.bare} + ${SINKS.snow} * uSnow + smoothstep(0.02, 0.45, uSnow) * ((0.05 + 0.25 * off * sqrt(off)) * vnoise(vec2(vMapUv.x * 90.0, vMapUv.y * 9.0)) + 0.09 * vnoise(vWP.xz * 11.0))) discard;
 }
 if (uSnow > 0.08 || uRime > 0.0) {
   float clump = vnoise(vec2((vWP.x + vWP.z) * 17.0, vWP.y * 11.0)), lies = smoothstep(0.3, 0.8, uSnow);
   // (the light off the snow all round fills it, and by then it's bleached: pale straw, no longer gold)
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * vec3(1.45, 1.36, 1.5), dot(diffuseColor.rgb, vec3(0.5, 0.45, 0.05)) * vec3(2.05, 1.72, 1.22), 0.7), smoothstep(0.15, 0.65, uSnow));
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.05), max(lies * max(0.8 * smoothstep(0.2, 0.12, vUp - clump * 0.07), 0.3 * smoothstep(0.7, 0.85, clump)), uRime * 0.5));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.05), max(max(0.8 * smoothstep(0.15, 0.6, uSnow) * smoothstep(0.05, 0.0, vUp - (${SINKS.bare} + ${SINKS.snow} * uSnow) - 0.07 * clump - 0.09 * smoothstep(0.02, 0.45, uSnow) * vnoise(vWP.xz * 11.0)), lies * 0.3 * smoothstep(0.7, 0.85, clump)), uRime * 0.5));
 }`,
 };
-/** Bulrushes stand up into the weather: rime all over, and snow plastered in clumps on the upper stalks and the heads, whose dark brown still shows between (#198). */
+/** Bulrushes stand up into the weather: by the first snow they're dead and brown, and winter breaks them off one by one, each at a height of its own. Snow stays in clumps on the upper stalks and the heads, whose dark brown still shows between (#198), and lies banked round their feet. */
 export const REED_SNOW: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
   vpars: 'varying float vUp;', vmain: 'vUp = transformed.y;', pars: 'varying float vUp;',
-  color: `if (uSnow > 0.25 || uRime > 0.0) {
+  color: `if (vColor.b < 0.985 * vColor.r) diffuseColor.rgb *= vec3(1.45, 1.52, 1.95) * (0.8 + 0.4 * fract(vColor.b / max(vColor.r, 0.004) * 53.0)); // (the straps near by: each shoot as light as it is, straw to nearly white)
+if (uSnow > 0.1 || uRime > 0.0) {
+  // (which shoot a strap is of, by its blue: see reeds() in ../art/blender/flora2.py; on the flat pictures further off, one upright strip of them or another)
+  float own = vColor.b / max(vColor.r, 0.004), worn = smoothstep(0.1, 0.7, uSnow), stalk = own > 0.985 ? vnoise(vec2(vMapUv.x * 74.0, 2.0)) : 0.25 + 0.5 * fract(own * 37.0), other = own > 0.985 ? vnoise(vec2(vMapUv.x * 61.0 + 40.0, 7.0)) : 0.2 + 0.6 * fract(own * 83.0);
+  if (vUp + 0.16 * vnoise(vWP.xz * 90.0 + own * 40.0) > mix(3.2 + step(own, 0.52) * 9.0, 0.40 + 1.75 * smoothstep(0.25, 0.75, stalk) + step(own, 0.52) * 9.0, worn) || other < (own > 0.985 ? 0.34 : own < 0.52 ? 0.5 : 0.26) * worn) discard;
   float clump = smoothstep(0.35, 0.65, vnoise(vec2((vWP.x + vWP.z) * 19.0, vWP.y * 8.0))), high = smoothstep(0.4, 1.5, vUp), brown = high * smoothstep(0.3, 0.14, dot(diffuseColor.rgb, vec3(0.33)));
-  float lies = max(smoothstep(0.3, 0.8, uSnow) * (0.3 + (0.2 + 0.4 * high) * clump), uRime * (0.55 + 0.25 * high));
+  diffuseColor.rgb = mix(diffuseColor.rgb, (diffuseColor.rgb * 0.45 + dot(diffuseColor.rgb, vec3(0.5, 0.45, 0.05)) * vec3(0.50, 0.37, 0.24)) * (0.7 + 0.6 * other), worn);
+  float lies = max(smoothstep(0.3, 0.8, uSnow) * max((0.05 + 0.45 * high) * clump, 0.7 * smoothstep(0.20, 0.06, vUp - 0.10 * stalk)), uRime * (0.25 + 0.35 * high) * (0.4 + 0.6 * clump));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.91), lies * (1.0 - 0.85 * brown * (1.0 - 0.75 * clump)));
 }`,
 };
@@ -335,11 +373,12 @@ export const rakedMat = (map: Picture = 'flora') => leaf({ key: 'raked', map, th
   float clump = vnoise(vWP.xz * 5.0 + vWP.y * 6.0), crumb = 0.5 * vnoise(vec2(vWP.x * 31.0 + vWP.y * 17.0, vWP.z * 29.0 - vWP.y * 23.0)) + 0.5 * vnoise(vec2(vWP.z * 47.0 + vWP.x * 38.0, vWP.y * 61.0 - vWP.x * 19.0)), l = dot(diffuseColor.rgb, vec3(1.3));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.96, 1.02), max(0.92 * smoothstep(0.3, 0.8, uSnow) * (1.0 - 0.75 * uShed) * smoothstep(0.68, 0.8, 0.6 * normalize(vWN).y + 0.32 * clump + 0.26 * crumb + 0.12 * min(l, 1.0)), uRime * 0.55 * smoothstep(0.35, 0.95, 0.5 * crumb + 0.3 * clump + 0.5 * min(l, 1.0))));
 }` } });
-export function floraMats(): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'frond' | 'low' | 'turf' | 'drift' | 'brush' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
+/** `moss`: the photograph of it (photos.ts). */
+export function floraMats(moss: THREE.Texture | null = null): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'frond' | 'low' | 'turf' | 'drift' | 'brush' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
     spray: leaf({ key: 'spray', sway: BIRCH, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { tree: 1.2, full: 0, haze: `step(0.75, ${BARE})`, ...TURNING, ...bitten(0.5), stir: stirred.leaves(0.0023) } }), reed: leaf({ key: 'reed', sway: REEDS, through: 0.6, near: [1.4, 2.8], snow: 0, more: REED_SNOW }),
-    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), fireweed: leaf({ ...UNDER, map: 'fireweed' }), frond: leaf({ ...UNDER, map: 'heath' }), low: leaf({ ...UNDER, near: undefined, key: 'low', map: 'heath', more: { color: COVERED } }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: COLLARED }),
+    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), fireweed: leaf({ ...UNDER, map: 'fireweed' }), frond: leaf({ ...UNDER, map: 'heath' }), low: leaf({ ...UNDER, near: undefined, key: 'low', map: 'heath', more: { ...MOSSY, color: MOSSY.color + COVERED, uniforms: { uMossy: { value: moss } } } }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: COLLARED }),
     drift: drifts(REACH), brush: drifts(AFTER), lying: leaf({ ...LYING, map: 'floor' }),
     wild: solid('wild'), dead: solid('dead', undefined, { ...WEATHERED, sway: SNAG, tree: 0.7 }), loose: solid('loose', [18, 28]),
   };

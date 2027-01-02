@@ -178,7 +178,9 @@ export class Plants {
   /** Tiles within which logs, moss and berries are drawn with all their triangles. */
   fine = 9;
 
+  private mossy: THREE.Texture;
   constructor(private g: Game, private land: Land, tex: Textures) {
+    this.mossy = tex.moss;
     onGround(land.relief);
     this.mats = {
       bark: lam({ map: tex.bark }, { key: 'bark', sway: TRUNK, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color!.replace('* (1.0 - 0.75 * uShed);', '* (1.0 - 0.75 * uShed) * smoothstep(0.30, 0.46, vColor.g); // (up in the crown the boughs have caught it)')}`, bump: CARVED }),
@@ -204,7 +206,7 @@ export class Plants {
       rock: rockMat(tex, 'rock', true), shard: rockMat(tex, 'shard', true, [18, 28]), cobble: rockMat(tex, 'cobble', false, [18, 28]),
     };
     if (model('spruce')) this.addNeedles();
-    if (floraReady()) Object.assign(this.mats, floraMats());
+    if (floraReady()) Object.assign(this.mats, floraMats(tex.moss));
     const wood = scanMat(tex, 'wood'), bits = scanMat(tex, 'bits', [18, 27]);
     if (wood && bits) { this.mats.scan = wood; this.mats.bits = bits; }
     this.make();
@@ -309,7 +311,7 @@ export class Plants {
   private floraSmall() {
     const M = this.mats, small = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => this.inst(geo, mat, n, false, 1), far = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => ranged(small(geo, mat, n), () => 1);
     for (const m of [...this.small.splice(0, this.plain), ...this.smallLow.splice(0, this.plain)]) if (m) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
-    const young = M.young ?? M.sapling, sapling = M.young ? plant('young', undefined, 'spruce') : null, grass = level(plant('grass')), moss = cushion(LOW.moss, [LOW.moss, 1], 0.12, 9, 0), fern = ferns(), stones = heap(COBBLES, SMALLER(COBBLES)), shards = heap(SHARDS, SMALLER(SHARDS));
+    const young = M.young ?? M.sapling, sapling = M.young ? plant('young', undefined, 'spruce') : null, grass = level(plant('grass')), moss = cushion(LOW.moss, [LOW.moss, 1], 0.12, 9, 0, 1.5, 3), fern = ferns(), stones = heap(COBBLES, SMALLER(COBBLES)), shards = heap(SHARDS, SMALLER(SHARDS));
     this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.low, 600), small(fern, M.frond, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.cobble, 700));
     this.smallLow.unshift(far(grass, M.turf, 2600), far(moss, M.low, 600), far(fern, M.frond, 700), sapling && far(sapling, young, 420), far(stones, M.cobble, 700));
     this.more = this.small.length;
@@ -319,7 +321,7 @@ export class Plants {
     this.small.push(small(shards, M.shard, 500)); this.smallLow.push(far(shards, M.shard, 500));
     for (const [name, square] of [['heath', SQUARE.bushRed], ['heath', SQUARE.bushBare], ['heath2', SQUARE.bushRed]] as const) { const low = plant(name, [square]); this.small.push(small(low, M.under, 1100)); this.smallLow.push(far(low, M.under, 1100)); }
     for (const [name, n] of [['plumes', 900], ['fescue', 2400]] as const) { const geo = upNormals(level(plant(name))); this.small.push(small(geo, M.turf, n)); this.smallLow.push(far(geo, M.turf, n)); }
-    for (const geo of [cushion(LOW.red, [LOW.redSide, 0.66], 0.055, 4, 46, 2.7), cushion(LOW.crow, [LOW.crowSide, 0.62], 0.05, 5, 46, 2.3)]) { this.small.push(small(geo, M.low, 1300)); this.smallLow.push(far(geo, M.low, 1300)); }
+    for (const geo of [cushion(LOW.red, [LOW.redSide, 0.66], 0.055, 4, 46, 2.7, 3), cushion(LOW.crow, [LOW.crowSide, 0.62], 0.05, 5, 46, 2.3)]) { this.small.push(small(geo, M.low, 1300)); this.smallLow.push(far(geo, M.low, 1300)); }
     // And what goes on where those leave off: grass, tall grass, brush in leaf, brush bare.
     for (const m of this.drifts) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
     this.drifts = ([[drift([SQUARE.fescue, SQUARE.sedge, SQUARE.grass], 7, 2.3, 0.72), 2200], [drift([SQUARE.plumes, SQUARE.grass, SQUARE.plumes, SQUARE.sedge], 6, 2.1, 0.94), 1400], [drift([SQUARE.bushRed, SQUARE.bushThin, SQUARE.bushRed], 14, 2.0, 0.44, 1, 1.2), 1400], [drift([SQUARE.bushBare], 11, 1.7, 0.42), 1400]] as const).map(([geo, n]) => small(geo, M.drift, n));
@@ -341,7 +343,7 @@ export class Plants {
   /** The same for a slow connection as `lateSpruce`: they take over once they're in. */
   private lateFlora() {
     if (this.mats.spray || !floraReady()) return;
-    Object.assign(this.mats, floraMats());
+    Object.assign(this.mats, floraMats(this.mossy));
     const was = new Map(['birch_full', 'birch_thin', 'birch_bare', 'birch2_full', 'birch2_thin', 'birch2_bare', 'snag', 'stump', 'birchstump', 'bush_autumn', 'bush_berries', 'bush_bare', 'mushroom', 'cattail'].map((n) => [n, this.kinds.get(n)!]));
     for (const k of was.values()) for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
     this.makeFlora();
@@ -1153,14 +1155,14 @@ const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
   if (uSnow > 0.25 || uRime > 0.0) {
     // Its edge is never a harder line than the screen can draw: on one drawn coarsely, as most phones' are, a hard line comes out in steps.
     float under = 0.0, deep = smoothstep(0.25, 0.6, uSnow), lie = smoothstep(0.26, 0.66, up - 0.22 * wood + (slow - 0.5) * 0.36 - (vColor.b < 0.0 ? 0.0 : 0.2)) * deep * heart, soft = clamp(fwidth(lie) * 1.5, 0.13, 0.45), cap = smoothstep(0.5 - soft, 0.5 + soft, lie); if (vColor.b < 1.5 * vColor.r && vColor.b < 0.0) { if (uSnow > 0.7) discard; cap = max(cap, smoothstep(0.5, 0.8, deep)); under = cap * (1.0 - smoothstep(-0.25, 0.85, wn.y)); } // (and clods on the ground are under it: low mounds, in shade down their sides, and then gone: the snow banked there is deeper than they are high)
-    // The first snow is a dusting the bark shows through; it's a cap, with shade under its edge, once there's enough of it.
+    // The first snow is a dusting the bark shows through, in flecks (laid on evenly it made grey pipes of the roots); it's a cap, with shade under its edge, once there's enough of it.
     float set = smoothstep(0.4, 0.62, deep);
     // (frost takes what juts out and faces the sky: laid on evenly it turned every stump into a grey board)
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.05 + 0.4 * smoothstep(0.4, 0.75, vnoise(vec2(vMapUv.x * 37.0, vMapUv.y * 5.0))) * smoothstep(-0.1, 0.7, up)));
     // Earth that stands up holds no cap: frozen, it's paler than wet earth, and a breath of blown snow lies on what leans back.
     if (vColor.b < 0.0) diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 + 0.7 * deep), vec3(0.78, 0.83, 0.9), deep * 0.14 * smoothstep(0.4, 0.95, wn.y));
     diffuseColor.rgb *= 1.0 - 0.38 * smoothstep(0.04, 0.42, lie) * (1.0 - cap) * set;
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96) * (1.0 - vec3(0.42, 0.36, 0.26) * under), max(cap, lie * (1.0 - set)));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96) * (1.0 - vec3(0.42, 0.36, 0.26) * under), max(cap, lie * (1.0 - set) * smoothstep(0.40, 0.60, 0.40 * vnoise(vWP.xz * 3.7) + 0.22 * vnoise(vWP.xz * 19.0) + 0.24 * vnoise(vWP.xz * 67.0 + vWP.y * 50.0) + 0.55 * (lie - 0.27))));
     // Smooth where the bark was rough, but for the soft lumps snow lies in (close by, on devices with time for it).
     gHigh = mix(gHigh, uSheen > 0.5 && length(vViewPosition) < 13.0 ? 0.5 + 0.9 * (vnoise(vWP.xz * 6.0 + 11.0) - 0.5) : 0.5, cap); gCut *= 1.0 - cap; gRim = cap * smoothstep(1.0, 0.5, lie) * deep;
   }
