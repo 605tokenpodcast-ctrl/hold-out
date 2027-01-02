@@ -141,7 +141,7 @@ export class Person {
   readonly root = new THREE.Group();
   /** Where the headlamp shines from, and where your breath comes out. */
   readonly lamp = new THREE.Object3D(); readonly mouth = new THREE.Object3D();
-  private body: Body;
+  readonly body: Body;
   private j: Hold = { ...REST };
   private q: THREE.Quaternion[] = BONES.map(() => new Q4());
   private p: THREE.Vector3[] = BONES.map(() => new V3());
@@ -222,6 +222,9 @@ export class Person {
   /** How you go about on foot, and the feet that have come down since you last asked: as you go, or (`v` is 0) as you shift them where you stand. */
   readonly walker = new Walker();
   landings(): Landing[] { return this.walker.landed.splice(0); }
+  /** Where your two feet are just now, over the map (metres): the left one, and the right. */
+  soles(): readonly { x: number; z: number }[] { const R = this.root, s = Math.sin(R.rotation.y), c = Math.cos(R.rotation.y); this.feet.forEach((f, i) => { this.stands[i].x = R.position.x + f.x * c + f.z * s; this.stands[i].z = R.position.z + f.z * c - f.x * s; }); return this.stands; }
+  private stands = [{ x: 0, z: 0 }, { x: 0, z: 0 }];
   private walk(dt: number, st: PersonState): { st: PersonState; walked: ReturnType<Walker['step']> } {
     const W = this.walker, R = this.root, M = st.motion; if (!st.going) return { st, walked: null };
     if (st.act || st.work) { W.stop(); return { st: { ...st, stride: null, speed: 0 }, walked: null }; }
