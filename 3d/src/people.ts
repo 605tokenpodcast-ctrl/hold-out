@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { clockAt, DOWN, lastsFor, type Doing, type Hands, type Put } from './acts';
+import { SLANT, Wrist } from './wrists';
 import { BONE, BONES, GRIP, HAND, bowSaw, makeBody, pull, toolShape, wearBody, type Body } from './figure';
 import { unclench } from './fingers';
 import type { Patch } from './contact';
@@ -322,7 +323,7 @@ export class Person {
     if (tool && !busy && !this.tools.get(tool)!.visible) for (const n of GRIPS) J[n] = t[n]; // it's in your hand from the first
     for (const [n, o] of this.tools) o.visible = n === tool;
     this.bear(dt, st, on && LIFTS.test(on.doing.name) ? WOOD.test(on.doing.name) ? 'wood' : 'lifting' : busy && !logs ? 'busy' : '', moving);
-    this.solve(dt, now, st, tool, held, { v, run, limp, ph, busy, abed, walked: !!walked }); this.show_(dt, x.props, st);
+    this.filled = SIDES.map((s) => x.props.some((q) => q.hand === s)); this.solve(dt, now, st, tool, held, { v, run, limp, ph, busy, abed, walked: !!walked }); this.show_(dt, x.props, st);
     this.dress(dt, st); this.show(dt, now, st, abed);
   }
 
@@ -410,7 +411,7 @@ export class Person {
   /** What a hand comes down on over there: the ground, or the water standing on it. */
   private surface(st: PersonState, dx: number, dz: number) { return st.ground ? clamp(Math.max(st.ground(dx, dz), st.water?.(dx, dz) ?? -9), -0.6, 0.45) : 0; }
   /** Where each fist is, and how it's turned: -z out of the thumb's side, y up the wrist. */
-  private fists = [0, 1].map(() => ({ at: new V3(), turn: new Q4(), ax: new V3(0, 0, -1) })); private grip = [0, 0]; private slide = [0, 1].map(() => ({ at: new V3(), ax: new V3(), on: '', by: 0, along: false })); private goal = [new V3(), new V3()]; private lies = [new V3(), new V3()];
+  private fists = [0, 1].map(() => ({ at: new V3(), turn: new Q4(), ax: new V3(0, 0, -1) })); private grip = [0, 0]; private filled = [false, false]; private wrists = LIMB.map((l) => new Wrist(l, GRIP)); private slide = [0, 1].map(() => ({ at: new V3(), ax: new V3(), on: '', by: 0, along: false })); private goal = [new V3(), new V3()]; private lies = [new V3(), new V3()];
 
   /** Thumbs through the pack straps, wherever the chest is; and the left hand over the front of the logs on that shoulder. */
   private straps(t: Hold, s: 'L' | 'R', k: number, up: number) { const m = s === 'L' ? -1 : 1, h = s === 'L' ? 'l' : 'r', T = t as Record<string, number>; T[`g${s}`] = k; T[`c${s}`] = 1; T[`${h}x`] = m * 0.125; T[`${h}y`] = 1.27 + up; T[`${h}z`] = -0.165; T[`${h}u`] = m * -0.1; T[`${h}v`] = 1; T[`${h}w`] = -0.1; }
@@ -484,7 +485,7 @@ export class Person {
 
   /** What the face shows: the needs, a yawn, and a blink every few seconds (slow and heavy when you're spent). */
   private show(dt: number, now: number, st: PersonState, abed: boolean) {
-    const n = st.needs, B = this.body.skin, F = this.face, S = this.skin, [looseL, openL] = unclench(clamp(this.j.hL) * (1 - this.grip[0])), [looseR, openR] = unclench(clamp(this.j.hR) * (1 - this.grip[1])), hands = { looseL, openL, looseR, openR };
+    const n = st.needs, B = this.body.skin, F = this.face, S = this.skin, [looseL, openL] = unclench(clamp(this.j.hL) * (1 - this.grip[0])), [looseR, openR] = unclench(clamp(this.j.hR) * (1 - this.grip[1])), aslant = (i: number) => this.wrists[i].slant / SLANT * (this.grip[i] > 0.5 || this.filled[i] ? 1 - (i ? looseR : looseL) : 0), hands = { looseL, openL, looseR, openR, slantL: aslant(0), slantR: aslant(1) };
     if (!n) { pull(this.body, hands); return; }
     const heavy = 1 + n.tired * 1.4, u = (now - this.lids.at) / (150 * heavy); if (now > this.lids.next) this.lids = { at: now, next: now + (2200 + Math.random() * 3600) / (1 + n.tired * 0.5) };
     const want = mixed(FACE, n, { yawn: this.yawn }), k = 1 - Math.exp(-dt * 5), slow = 1 - Math.exp(-dt * 1.5), shut = abed ? 1 : u >= 0 && u < 1 ? Math.sin(Math.PI * u) : 0;
@@ -511,6 +512,16 @@ export class Person {
     if (this.near[2] < 0.35) yield on(P[BONE.pelvis].x, P[BONE.pelvis].z + 0.05, 0.27, 0.32, 0.66, Math.max(0, this.near[2] - 0.2) * 3.5);
     if (this.j.off > 0.5) yield on(SETDOWN[0], SETDOWN[1], 0.24, 0.27, 0.6, (1 - this.j.off) * 1.1);
     if (A.logs && A.laid > 0.5) yield on(-0.78, 0.28, 0.72, 0.26, 0.6, (1 - A.laid) * 1.1, 0.2);
+  }
+  /** Each shin that lies along the ground, as you're down on that knee: from before the knee back to the toes, where it is and how low its underside (metres, in the world). */
+  *kneeling(): Iterable<{ x: number; y: number; z: number }[]> {
+    const R = this.root.position, c = Math.cos(this.root.rotation.y), s = Math.sin(this.root.rotation.y), P = this.p, on = (x: number, y: number, z: number, thick: number) => ({ x: R.x + x * c + z * s, y: R.y + y - thick, z: R.z - x * s + z * c });
+    for (let i = 0; i < 2; i++) if (this.near[i] < 0.16) {
+      const B = LIMB[i].bones, k = P[B[4]], a = P[B[5]], t = _a.copy(LIMB[i].toBall).applyQuaternion(this.q[B[5]]).add(a), dx = a.x - k.x, dz = a.z - k.z, l = Math.hypot(dx, dz); if (l < 0.25) continue;
+      // (The leg rolls its own weight in all the way along, so the ankle has as good as no gap under it; past the toes it ends.)
+      const low = Math.min(k.y - 0.055, t.y - 0.05), y = (v: number) => Math.min(v, low + 0.035), x = dx / l, z = dz / l, toe = LIMB[i].ankle + LIMB[i].toBall.y + 0.01;
+      yield [on(k.x - x * 0.07, k.y, k.z - z * 0.07, 0.045), on(k.x, k.y, k.z, 0.072), on(k.x + dx * 0.5, y(mix(k.y, a.y, 0.5) - 0.066), k.z + dz * 0.5, 0), on(t.x - x * 0.03, t.y, t.z - z * 0.03, toe), on(t.x + x * 0.05, t.y, t.z + z * 0.05, toe - 0.02), on(t.x + x * 0.12, t.y, t.z + z * 0.12, toe - 0.09)];
+    }
   }
   /** How high the knees and the hips are over the ground just there. */
   private near = [9, 9, 9];
@@ -630,24 +641,27 @@ export class Person {
     });
     if (T) { T.position.set(J.tx, J.ty, J.tz).add(carry); T.position.y += lift; _x.copy(dir).negate(); _y.set(-J.bu, -J.bv, -J.bw).addScaledVector(_x, -_y.dot(_x)).normalize(); _z.crossVectors(_y, _x); T.quaternion.setFromRotationMatrix(_m.makeBasis(_z, _y, _x)); }
     LIMB.forEach((l, i) => {
-      const [bu, bf, bh] = l.bones, sh = P[bu].copy(l.shoulder).setY(l.shoulder.y + this.chest * 0.011).applyQuaternion(chest).add(P[B.chest]), { w, s } = want[1 - i];
+      const [bu, bf, bh] = l.bones, bt = i, sh = P[bu].copy(l.shoulder).setY(l.shoulder.y + this.chest * 0.011).applyQuaternion(chest).add(P[B.chest]), { w, s } = want[1 - i];
       const S0 = i ? J.sR : J.sL, O = i ? J.oR : J.oL, E = i ? J.eR : J.eL, I = i ? J.iR : J.iL;
       const free = _q.copy(chest).multiply(_q2.setFromEuler(_e.set(S0 + lean * 0.75 * (1 - go) + shake * 0.04 * s, I * s, O * s, 'ZXY'))), hinge = _hinge.set(1, 0, 0).applyQuaternion(free), el = Math.max(0.06, E);
       const u = _a.set(0, -1, 0).applyQuaternion(free), f = _b.set(0, -Math.cos(el), -Math.sin(el)).applyQuaternion(free);
       Q[bu].copy(turnTo(u, hinge, l.qUpper)); Q[bf].copy(turnTo(f, hinge, l.qFore)); Q[bh].copy(Q[bf]);
       if (w > 0.002) {
         // The fist closes round the handle whichever way the forearm comes to it.
-        const G = _g.copy(this.goal[i]), ax = _ax.copy(this.lies[i]), from = _a.copy(G).sub(sh), down = _dn.copy(from).addScaledVector(ax, -from.dot(ax)).normalize(), pole = _pole.set(s * 0.5, -1, 0.3).applyQuaternion(chest), out = (i ? J.wR : J.wL) * s; if (out) pole.applyAxisAngle(_b.copy(from).normalize(), out);
+        const G = _g.copy(this.goal[i]), ax = _ax.copy(this.lies[i]), from = _a.copy(G).sub(sh), down = _dn.copy(from).addScaledVector(ax, -from.dot(ax)).normalize(), pole = _pole.set(s * 0.5, -1, 0.3).applyQuaternion(chest), out = (i ? J.wR : J.wL) * s; if (out) pole.applyAxisAngle(_b.copy(from).normalize(), out); _aim.copy(pole);
         let palm = _pm.crossVectors(down, ax).multiplyScalar(-s);
         const wrist = _w.copy(G).addScaledVector(down, -GRIP.down).addScaledVector(palm, -GRIP.palm), elbow = this.bend(sh, wrist, l.upper, l.fore, pole, _el);
         // Once more, with the fist following the forearm it turned out to have.
         down.copy(this.end).sub(elbow); down.addScaledVector(ax, -down.dot(ax)).normalize(); palm = _pm.crossVectors(down, ax).multiplyScalar(-s);
         wrist.copy(G).addScaledVector(down, -GRIP.down).addScaledVector(palm, -GRIP.palm); this.bend(sh, wrist, l.upper, l.fore, pole, elbow);
         if (busy) { const far = _a.copy(wrist).sub(sh).add(over), l0 = far.length(); this.wanting.addScaledVector(far, w * clamp(l0 - (l.upper + l.fore) * 0.985, 0, 0.2) / l0).clampLength(0, 0.2); }
-        const qu = turnTo(_a.copy(elbow).sub(sh), _hinge, l.qUpper).clone(), qf = turnTo(_a.copy(this.end).sub(elbow), _hinge, l.qFore).clone(), qh = turnTo(down, ax, l.qHand);
+        // That's how what's in it lies. The arm itself comes to it as an arm can (wrists.ts), and half of a fist's turn is in the forearm.
+        const H = this.wrists[i], full = this.grip[i] > 0.5 || this.filled[i]; HELD[bt].copy(Q[bh]).slerp(turnTo(down, ax, l.qHand), w);
+        H.solve(sh, G, ax, _pole.copy(_aim), { at: P[B.chest], turn: chest }, full, w < 0.05 ? 0 : dt, this.filled[i] ? down : null);
+        const qu = turnTo(_a.copy(H.elbow).sub(sh), H.hinge, l.qUpper).clone(), fa = _b.copy(H.wrist).sub(H.elbow).normalize(), qf = turnTo(fa, H.hinge, l.qFore).clone().premultiply(_q3.setFromAxisAngle(fa, H.turned * 0.5)), qh = turnTo(H.points, H.thumb, l.qHand);
         Q[bu].slerp(qu, w); Q[bf].slerp(qf, w); Q[bh].slerp(qh, w);
-      }
-      const F = this.fists[i]; F.at.copy(l.toElbow).applyQuaternion(Q[bu]).add(_b.copy(l.toWrist).applyQuaternion(Q[bf])).add(_b.copy(l.toFist).applyQuaternion(Q[bh])).add(sh); F.turn.copy(Q[bh]).multiply(l.own); F.ax.set(0, 0, -1).applyQuaternion(F.turn);
+      } else { this.wrists[i].rest(); HELD[bt].copy(Q[bh]); }
+      const F = this.fists[i]; F.at.copy(l.toElbow).applyQuaternion(Q[bu]).add(_b.copy(l.toWrist).applyQuaternion(Q[bf])).add(_b.copy(l.toFist).applyQuaternion(Q[bh])).add(sh); F.turn.copy(HELD[bt]).multiply(l.own); F.ax.set(0, 0, -1).applyQuaternion(F.turn);
     });
     // From where everything is to how each joint sits on the one before.
     const bones = this.body.bones;
@@ -685,7 +699,7 @@ export class Person {
       if (f.u >= 0) {
         f.u = Math.min(1, f.u + dt / f.secs); const k = smooth((f.u - 0.2) / 0.72), w = want[i], far = Math.hypot(w.x - f.sx, w.z - f.sz);
         f.x = mix(f.sx, w.x, k); f.z = mix(f.sz, w.z, k); f.a = f.sa + turnBetween(f.sa, w.a) * k; f.y = f.sy * (1 - k) + Math.sin(Math.PI * f.u) ** 1.35 * (0.02 + 0.1 * Math.min(0.4, far) + 0.03 * Math.min(1, Math.abs(turnBetween(f.sa, w.a)))); f.heel += (Math.sin(Math.PI * Math.min(1, f.u * 1.5)) * (0.06 + Math.min(0.4, far)) - f.heel) * Math.min(1, dt * 16);
-        if (f.u >= 1) { f.u = -1; f.y = 0; this.walker.land(i, f.x, f.z, f.a, 0); }
+        if (f.u >= 1) { f.u = -1; f.y = 0; this.walker.land(i, f.x, f.z, f.a, 0, (i ? J.fpR : J.fpL) > 0.6); }
       } else { f.heel *= Math.exp(-dt * 16); const wrung = turnBetween(f.a, yaw); f.a += Math.sign(wrung) * Math.max(0, Math.abs(wrung) - 1.2); } // no further round than a leg goes
     });
     F.forEach((f) => { const x = f.x - R.x, z = f.z - R.z; f.lx = x * c - z * s; f.lz = x * s + z * c; f.la = turnBetween(yaw, f.a); });
@@ -746,6 +760,6 @@ export class Person {
 
 /** Where the right hand takes the logs, as they lie on the shoulder: near their front ends. */
 const FORE = new V3(-0.2, 0.27, -0.52), _fo = new V3();
-const UP = new V3(0, 1, 0), _e = new THREE.Euler(), _q = new Q4(), _q2 = new Q4(), _q3 = new Q4(), _a = new V3(), _b = new V3(), _d = new V3(), _g = new V3(), _ax = new V3(), _dn = new V3(), _pm = new V3(), _w = new V3(), _el = new V3(), _t = new V3(), _pole = new V3(), _hinge = new V3(), _hd = new V3(), _c = new V3();
+const UP = new V3(0, 1, 0), _aim = new V3(), HELD = [new Q4(), new Q4()], _e = new THREE.Euler(), _q = new Q4(), _q2 = new Q4(), _q3 = new Q4(), _a = new V3(), _b = new V3(), _d = new V3(), _g = new V3(), _ax = new V3(), _dn = new V3(), _pm = new V3(), _w = new V3(), _el = new V3(), _t = new V3(), _pole = new V3(), _hinge = new V3(), _hd = new V3(), _c = new V3();
 /** The turn that lays a bone (whose sculpted axes are undone by `from`) along `dir`, bending on `hinge`. */
 function turnTo(dir: THREE.Vector3, hinge: THREE.Vector3, from: THREE.Quaternion) { return _q3.setFromRotationMatrix(axes(dir, hinge)).multiply(from); }

@@ -202,9 +202,11 @@ const WALK = [0, 0.5, 0.22, 0.72], TROT = [0, 0.5, 0.5, 1], AMBLE = [0, 0.5, 0.1
 const HANG: Partial<Record<Beast, number>> = { moose: -0.32, deer: -0.3, fox: -0.12, wolf: -0.12, bear: -0.18 };
 /** How it carries itself besides the way it was sculpted, still or slow and then flat out: how far its hips come down (a share of its height), and how far up its hips, spine, chest, the neck's two joints and the head turn. */
 const STANCE: Partial<Record<Beast, [number[], number[]]>> = {
-  wolf: [[0, 0, 0, 0, 0.13, 0.1, -0.14], [0, 0, 0, 0, -0.06, -0.04, 0.06]],
+  wolf: [[0, 0, 0, 0, 0.13, 0.1, -0.14], [0, 0, 0, 0, -0.14, -0.1, 0.2]], fox: [[0, 0, 0, 0, -0.1, -0.05, 0.12], [0, 0, 0, 0, -0.38, -0.24, 0.55]],
   otter: [[0, 0.3, -0.25, -0.5, 0, 0, 0.42], [0, 0.3, -0.25, -0.5, 0, 0, 0.42]], hare: [[0.2, 0.2, -0.1, -0.25, -0.1, 0.1, 0.1], [0.05, -0.3, 0.1, 0, -0.35, -0.2, 0.65]],
 };
+/** How fast those that let their heads down to the line of their back as soon as they're going have them right down (m/s): a wolf and a fox walk so. */
+const LOW: Partial<Record<Beast, number>> = { wolf: 1.5, fox: 0.9 };
 /** An otter on its feet carries its tail clear of the ground: out level behind it, and then up a little towards the tip. How far each joint turns (radians). */
 const CARRIED = [-0.32, -0.16, -0.1];
 const UPRIGHT = [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0]];
@@ -394,7 +396,7 @@ export class Creature {
     const rise = H * (0.011 - 0.032 * trot) * pace, hips = Math.cos(2 * mid(0)) * rise, withers = Math.cos(2 * mid(2)) * rise, leap = moving * run * H * (G.leap ? G.leap * clamp(v / 4) : 0.09) * Math.max(G.bound ? -0.3 : -1, Math.sin(ph - 1.1)), rock = moving * run * G.flex, roll = G.roll * pace * (1 - 0.4 * trot);
     const long = L0.p[0][1] - this.legs[2].p[0][1], sway = Math.sin(this.t * 0.45 + Math.sin(this.t * 0.17) * 2) * (1 - moving), sink = clamp(this.turn * v * 0.018, -0.14, 0.14);
     // How it carries itself just now: from standing still to flat out, less as it feeds, when its front comes down instead.
-    const F0 = feed(this.kind)[0], pose = STANCE[this.kind] ?? UPRIGHT, W = this.hold, quick = clamp(v / Math.max(3, G.run)); this.sag += (down * F0 - this.sag) * Math.min(1, dt * 8);
+    const F0 = feed(this.kind)[0], pose = STANCE[this.kind] ?? UPRIGHT, W = this.hold, quick = clamp(v / (LOW[this.kind] ?? Math.max(3, G.run))); this.sag += (down * F0 - this.sag) * Math.min(1, dt * 8);
     for (let i = 0; i < W.length; i++) W[i] = (pose[0][i] + (pose[1][i] - pose[0][i]) * quick) * (1 - down) * (1 - this.afloat) + (i === 1 ? (G.stoop ?? 0) * this.sag / F0 : 0);
     this.back ??= B.pelvis.position.z; B.pelvis.position.set(sway * H * 0.012 + Math.cos(mid(0)) * -0.008 * H * roll, this.rest + hips + leap - moving * run * H * 0.05 - this.give - W[0] * H, this.back);
     B.pelvis.rotation.set(W[1] + rock * 0.9 * Math.sin(ph + 1.1) + (withers - hips) / long, -0.055 * roll * Math.cos(ph - land(0) * TAU), -0.035 * roll * Math.cos(mid(0)) - sway * 0.018 + sink);

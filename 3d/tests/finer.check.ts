@@ -2,8 +2,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type * as THREE from 'three';
+import { BONE } from '../src/figure';
 import { finer } from '../src/finer';
 import { groupShape, unpackModel } from '../src/models';
+import { loosen } from '../src/skirt';
+import { sweater } from '../src/undone';
 
 const load = () => unpackModel(new Uint8Array(readFileSync(new URL('../src/art/survivor.bin', import.meta.url)))).groups.get('cloth')!;
 /** Edges, by where their ends are, that only one triangle has: a shape's rims, and any gap in it. */
@@ -28,4 +31,9 @@ describe('a shape made finer', () => {
     }
   });
   it('leaves alone what it is told to', () => { const g = groupShape(load(), ['coat']), n = g.index!.count; finer(g, { leave: () => true }); expect(g.index!.count).toBe(n); });
+  it('has joints that add up at every corner, after the coat is let go by the arms and opened too', () => {
+    // (One part in 255 short, and where the shader takes a corner to be is off by that much of the whole way across the map: dark lines round it.)
+    const g = load(); sweater(g); const coat = g.parts.find((p) => p.name === 'coat')!; loosen(g as never, coat.at, coat.corners, new Set(['upper', 'fore', 'hand'].flatMap((n) => [BONE[n + 'L'], BONE[n + 'R']])));
+    const W = g.attributes.skinWeight.array; let off = 0; for (let i = 0; i < W.length; i += 4) if (W[i] + W[i + 1] + W[i + 2] + W[i + 3] !== 255) off++; expect(off).toBe(0);
+  });
 });

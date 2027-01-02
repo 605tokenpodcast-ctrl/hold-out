@@ -54,10 +54,10 @@ export function bowShape(b: Build, mat: THREE.Material): Build {
   return b;
 }
 
-/** The strap round the tools on the back of the pack, buckled at its middle, out over the saw at the left and the axe at the right: there as long as you've one of them, in its place or not. */
+/** The strap round the tools on the back of the pack, buckled at its middle, out over the saw at the left and the axe at the right: there as long as you've one of them, in its place or not. Its ends go in between the pack and your back. */
 const strap = (saw: boolean, axe: boolean) => (b: Build, mat: THREE.Material): Build => {
-  const path = [[-0.162, 0.1], [-0.166, 0.19], ...(saw ? [[-0.15, 0.25], [-0.11, 0.293], [-0.03, 0.297]] : [[-0.135, 0.236], [-0.07, 0.25]]), [0.035, axe || saw ? 0.288 : 0.25], ...(axe ? [[0.085, 0.312], [0.122, 0.312], [0.158, 0.24]] : [[0.13, 0.238]]), [0.168, 0.18], [0.162, 0.1]], z = axe || saw ? 0.291 : 0.25;
-  return b.add(mat, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path.map(([x, z]) => new V3(x, 0, z))), 26, 0.0032, 6).scale(1, 4.6, 1).translate(0, -0.06, 0), '#29231a').box(mat, [0.035, -0.06, z + 0.001], [0.034, 0.036, 0.006], '#777871').box(mat, [0.035, -0.06, z + 0.0025], [0.02, 0.022, 0.006], '#29231a');
+  const path = [[-0.118, 0.012], [-0.146, 0.022], [-0.1565, 0.09], [-0.157, 0.18], ...(saw ? [[-0.15, 0.25], [-0.11, 0.293], [-0.03, 0.297]] : [[-0.135, 0.236], [-0.07, 0.25]]), [0.035, axe || saw ? 0.288 : 0.25], ...(axe ? [[0.085, 0.312], [0.122, 0.312], [0.158, 0.24]] : [[0.13, 0.238]]), [0.1585, 0.18], [0.158, 0.09], [0.147, 0.022], [0.118, 0.012]], z = axe || saw ? 0.291 : 0.25;
+  return b.add(mat, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path.map(([x, z]) => new V3(x, 0, z))), 32, 0.0032, 6).scale(1, 4.6, 1).translate(0, -0.06, 0), '#29231a').box(mat, [0.035, -0.06, z + 0.001], [0.034, 0.036, 0.006], '#777871').box(mat, [0.035, -0.06, z + 0.0025], [0.02, 0.022, 0.006], '#29231a');
 };
 type Shape = (b: Build, mat: THREE.Material, made: THREE.Material | null) => Build;
 /** The straps there can be, by what's under them (1 the saw, 2 the axe or the hatchet); and the tools, as they're made. */

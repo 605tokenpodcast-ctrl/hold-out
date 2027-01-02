@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { clamp } from './kit';
-import type { Group } from './models';
+import { shares, type Group } from './models';
 
 const ramp = (a: number, b: number, t: number) => { const k = clamp((t - a) / (b - a)); return k * k * (3 - 2 * k); };
 /**
@@ -26,9 +26,10 @@ export const GAPE = `uniform float uOpen;
       float from = mix(1.56, 0.58, min(1.0, uOpen / 0.6)), loose = y > 1.04 ? mix(0.026, 0.066, smoothstep(1.05, 1.36, y)) * mix(1.0, 0.72, smoothstep(1.4, 1.5, y)) : mix(0.026, 0.082, smoothstep(1.03, 0.76, y));
       return (loose + 0.0025 * sin(y * 29.0)) * smoothstep(from, from + 0.13, y) * mix(0.4, 1.0, smoothstep(0.6, 1.0, uOpen));
     }`;
-/** The edges stand out from you and turn back a little, and the ends of the rolled hood (the thinner weave) fall in against the neck; and the sweater is there only while there's something to see it through. */
-export const GAPE_VMAIN = `if (aWeave.z > 0.3 && position.y > 0.7 && position.y < 1.6) { if (uOpen <= 0.0) transformed = vec3(0.0, 1.2, 0.0); }
-      else if (uOpen > 0.0 && aWeave.x > 0.3 && position.z < 0.0) { float g = gape(position.y), e = (abs(position.x) - g) / 0.045, k = smoothstep(0.0, 0.03, g) * exp(-e * e); transformed += (aWeave.x < 0.75 ? vec3(sign(position.x) * 0.012, -0.012, 0.045) : vec3(sign(position.x) * 0.008, 0.0, -0.014)) * k; }`;
+/** Once the joints have moved it: the sweater in one point, where nothing of it shows. (Put there before they do, they pulled that point apart again, and a tongue of it stuck out at your back as you crouched.) */
+export const GAPE_AFTER = 'if (uOpen <= 0.0 && aWeave.z > 0.3 && position.y > 0.7 && position.y < 1.6) transformed = vec3(0.0);';
+/** The edges stand out from you and turn back a little, and the ends of the rolled hood (the thinner weave) fall in against the neck; and the sweater is there only while there's something to see it through (GAPE_AFTER). */
+export const GAPE_VMAIN = `if (uOpen > 0.0 && aWeave.x > 0.3 && position.z < 0.0) { float g = gape(position.y), e = (abs(position.x) - g) / 0.045, k = smoothstep(0.0, 0.03, g) * exp(-e * e); transformed += (aWeave.x < 0.75 ? vec3(sign(position.x) * 0.012, -0.012, 0.045) : vec3(sign(position.x) * 0.008, 0.0, -0.014)) * k; }`;
 /** Goes in once the cloth's colour is known, before the wet and the frost. `sweater`: whether the shape has one, or it's to be painted on. */
 export const gapeColor = (sweater: boolean) => `{ float fine = 1.0 - smoothstep(0.0028, 0.0058, fwidth(vOP.x) + fwidth(vOP.y)); // (whether a stitch is more than a dot from here: ribs any finer would shimmer in bands)
       if (uOpen > 0.0 && vOP.y > 0.7 && vOP.y < 1.6${sweater ? ' && (vOP.z < 0.0 || vWeave.z > 0.3)' : ' && vOP.z < 0.0'}) {
@@ -82,9 +83,9 @@ export function sweater(g: Group) {
   const longer = (a: THREE.BufferAttribute, fill: (k: number, out: number[]) => void) => { const z = a.itemSize, b = new (a.array.constructor as Float32ArrayConstructor)(all * z), v: number[] = []; b.set(a.array as Float32Array); for (let k = 0; k < more; k++) { v.length = 0; fill(k, v); for (let q = 0; q < z; q++) b[(had + k) * z + q] = v[q] ?? 0; } const o = new THREE.BufferAttribute(b, z, a.normalized); o.name = a.name; return o; };
   /** The coat's own, evened out over the few corners nearest. */
   const like = (a: THREE.BufferAttribute) => (k: number, out: number[]) => { const w = near[k].reduce((s, o) => s + o.w, 0); for (let q = 0; q < a.itemSize; q++) out.push(near[k].reduce((s, o) => s + a.array[o.i * a.itemSize + q] * o.w, 0) / w); };
-  const joints = near.map((list) => { const by = new Map<number, number>(); for (const { i, w } of list) for (let q = 0; q < 4; q++) by.set(A.skinIndex.array[i * 4 + q], (by.get(A.skinIndex.array[i * 4 + q]) ?? 0) + A.skinWeight.array[i * 4 + q] * w); const best = [...by].sort((a, b) => b[1] - a[1]).slice(0, 4), sum = best.reduce((s, b) => s + b[1], 0) || 1; return best.map(([j, w]) => [j, w / sum] as const); });
+  const joints = near.map((list) => { const by = new Map<number, number>(); for (const { i, w } of list) for (let q = 0; q < 4; q++) by.set(A.skinIndex.array[i * 4 + q], (by.get(A.skinIndex.array[i * 4 + q]) ?? 0) + A.skinWeight.array[i * 4 + q] * w); const best = [...by].sort((a, b) => b[1] - a[1]).slice(0, 4), much = shares([0, 1, 2, 3].map((q) => best[q]?.[1] ?? 0)); return much.map((w, q) => [best[q]?.[0] ?? 0, w] as const); });
   const face = (k: number, out: number[]) => { const c = k % COLS, r = Math.floor(k / COLS), a = at[k - (c ? 1 : 0)], b = at[k + (c < COLS - 1 ? 1 : 0)], d = at[k - (r ? COLS : 0)], u = at[k + (r < ROWS - 1 ? COLS : 0)]; n.subVectors(u, d).cross(p.subVectors(b, a)).normalize(); if (n.z > 0) n.negate(); out.push(n.x * 127, n.y * 127, n.z * 127); };
-  for (const k of Object.keys(A)) A[k] = longer(A[k], k === 'position' ? (i, out) => out.push(...at[i].toArray()) : k === 'normal' ? face : k === 'skinIndex' ? (i, out) => joints[i].forEach(([j]) => out.push(j)) : k === 'skinWeight' ? (i, out) => joints[i].forEach(([, w]) => out.push(w * 255)) : k === 'aTone' ? (_, out) => out.push(150, 138, 118) : (_, out) => out.push(...A[k].array.slice(coat.at * A[k].itemSize, (coat.at + 1) * A[k].itemSize)));
+  for (const k of Object.keys(A)) A[k] = longer(A[k], k === 'position' ? (i, out) => out.push(...at[i].toArray()) : k === 'normal' ? face : k === 'skinIndex' ? (i, out) => joints[i].forEach(([j]) => out.push(j)) : k === 'skinWeight' ? (i, out) => joints[i].forEach(([, w]) => out.push(w)) : k === 'aTone' ? (_, out) => out.push(150, 138, 118) : (_, out) => out.push(...A[k].array.slice(coat.at * A[k].itemSize, (coat.at + 1) * A[k].itemSize)));
   if (g.morphs) g.morphs = { position: g.morphs.position.map((m) => longer(m, like(m))), ...(g.morphs.normal ? { normal: g.morphs.normal.map((m) => longer(m, like(m))) } : {}) };
   const ix: number[] = []; for (let r = 0; r < ROWS - 1; r++) for (let c = 0; c < COLS - 1; c++) { const a = had + r * COLS + c, b = a + 1, d = a + COLS, e = d + 1; ix.push(a, d, b, b, d, e); }
   g.parts.push({ name: 'sweater', at: had, corners: more, runs: coat.runs.map(() => ix.length), index: coat.index.map(() => Uint16Array.from(ix)) }); g.corners = all;
