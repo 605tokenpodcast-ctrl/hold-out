@@ -763,7 +763,7 @@ export class Land {
               float t = fract(uTime * 0.7 + wob + 0.5 * float(i)), k2 = 1.0 - abs(2.0 * t - 1.0); vec2 q = vWP.xz - vRun.yz * (t - 0.5) * go + float(i) * 3.71;
               vec3 f1 = texture2D(uRipple, q * 0.43).rgb, f2 = texture2D(uRipple, B * q * 1.35).rgb; r += k2 * ((f1.rg - 0.5) + (f2.rg - 0.5) * B * 0.8); froth += k2 * (f1.b * 0.5 + f2.b * 0.5);
             }
-            rough = (0.05 + 0.08 * uSkyWind + 0.34 * rush + 0.07 * shoal) / (1.0 + away * 0.035); r *= rough; wBlur = 0.05 * rush + 0.002 * away;
+            rough = (0.13 + 0.08 * uSkyWind + 0.28 * rush + 0.06 * shoal) / (1.0 + away * 0.035); r *= rough; wBlur = 0.05 * rush + 0.002 * away;
             cap = smoothstep(0.66 - 0.14 * rush, 0.86 - 0.16 * rush, froth * 0.75 + 0.25 * texture2D(uDrift, vWP.xz * 0.23).r) * smoothstep(0.28, 0.9, vRun.w * 0.47 + 0.08 * shoal + vStir) * smoothstep(0.0, 0.05, depth) * 0.85;
           }
           else {
@@ -797,14 +797,12 @@ export class Land {
           vec3 water = mix(vec3(0.090, 0.110, 0.080), vec3(0.040, 0.135, 0.130), smoothstep(0.05, 0.9, depth));
           water = mix(water, vec3(0.017, 0.105, 0.118), smoothstep(0.7, 2.6, depth));
           if (pond > 0.0) water = mix(water, mix(vec3(0.080, 0.066, 0.030), vec3(0.014, 0.017, 0.011), smoothstep(0.05, 1.1, depth)), pond); // no glacier feeds a pond: the woods and bogs round it steep it dark as tea, and it lies still enough to hold the trees
-          if (uCreek > 0.5) water = mix(vec3(0.052, 0.054, 0.032), vec3(0.022, 0.034, 0.024), smoothstep(0.1, 0.9, depth)); // a creek out of the woods carries none of that: it's clear, and brown as weak tea where it's deep
           water *= 0.62 + 0.38 * smoothstep(0.02, 0.45, uSunCol.g); // it's the sun going down into it that makes it glow: under cloud it's duller
           #ifdef TONE_MAPPING
             water *= mix(vec3(1.0), vec3(0.97, 0.39, 0.32), min(floor(mod(toneMappingExposure, 1024.0) / 16.0) / 32.0, 1.0)); // by night, and by a fire's light, next to none of that shows
           #endif
           // How much of the bed it hides goes by how far you look through it: at a slant half as far again as straight down.
           float a = 1.0 - exp(-(1.25 + 0.9 * pond) * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y));
-          if (uCreek > 0.5) a = 1.0 - (1.0 - a) * mix(1.0, mix(0.42, 0.86, view.y), smoothstep(0.02, 0.12, depth)); // (and a bed seen through water is darker than the same stones dry, the more so at a slant: the light spreads as it comes out)
           if (uCreek < 0.5) {
             // Small waves run up the shore: a broken line of foam, and another on its way in behind it.
             float run = uTime * (0.5 + 0.35 * uSkyWind) + vWP.x * 0.35 + vWP.z * 0.28 + slow * 5.0, lap = 0.035 + 0.03 * sin(run);
@@ -825,8 +823,8 @@ export class Land {
             a *= rim; wFres *= rim;
           } else {
             // Clear, but brown as weak tea with what the bogs give it; white where it breaks; and it thins out to nothing over the gravel of its edge.
-            float edge = smoothstep(-0.02, 0.05, depth); a = (1.0 - exp(-2.3 * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y))) * edge;
-            water = mix(vec3(0.085, 0.072, 0.034), vec3(0.030, 0.034, 0.020), smoothstep(0.05, 0.5, depth)) * (0.62 + 0.38 * smoothstep(0.02, 0.45, uSunCol.g));
+            float edge = smoothstep(-0.02, 0.05, depth); a = (1.0 - 0.8 * exp(-0.9 * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y))) * edge;
+            water = mix(vec3(0.030, 0.024, 0.011), vec3(0.014, 0.012, 0.006), smoothstep(0.05, 0.8, depth)) * (0.62 + 0.38 * smoothstep(0.02, 0.45, uSunCol.g));
             water = mix(water, vec3(0.55, 0.58, 0.58), cap); a = max(a, cap * 0.85); wFres *= edge * (1.0 - 0.7 * cap);
           }
           diffuseColor.rgb = water; diffuseColor.a = a;
@@ -908,15 +906,16 @@ export class Land {
         if (wOpen > 0.5) outgoingLight = reflectedLight.indirectDiffuse * 1.5 + reflectedLight.directDiffuse * 0.4;
         if (wNet > 0.0) outgoingLight += uSunCol * vec3(0.20, 0.18, 0.13) * wNet * min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunCol, vec3(0.33)), 0.002)); // where the sun gets to
         // What a creek shows of the sky between its banks, and thick ice of all of it; the lake's own is laid on last.
+        float all = max(1.0 - (1.0 - clamp(wFres, 0.0, 1.0)) * (1.0 - diffuseColor.a), 0.01); // what it mirrors lies over what you see through it, and is no weaker where the water's clear
         if (uCreek > 0.5 || uIce > 1.5) { float up = max(reflect(-view, wN).y, 0.0); vec2 top = wOpen > 0.5 ? mix(vec2(0.05, 0.17), vec2(0.34, 0.78), clamp(0.55 * (texture2D(uMarks, (vWP.xz + vec2(6.0, 2.0)) / uSize).a + texture2D(uMarks, (vWP.xz + vec2(-2.0, 6.0)) / uSize).a + texture2D(uMarks, (vWP.xz - vec2(6.0, 2.0)) / uSize).a + texture2D(uMarks, (vWP.xz + vec2(2.0, -6.0)) / uSize).a), 0.0, 1.0)) : vec2(0.05, 0.17); // (in the woods there's little sky over it)
           // What stands on the far bank shows in it upside down: crowns and the gaps between them, where the way back from the water meets them.
           if (wOpen > 0.5) { vec3 b = reflect(-view, wN); vec2 hit = vWP.xz + b.xz / max(length(b.xz), 0.05) * 7.0; float crowns = vnoise(hit * 0.55) * 0.6 + vnoise(hit * 1.7 + 7.0) * 0.4; top += (crowns - 0.42) * vec2(0.42, 0.34) * smoothstep(0.05, 0.16, top.x) + 0.05; top.x = max(top.x, 0.03); top.y = max(top.y, top.x + 0.06); }
-          outgoingLight = mix(outgoingLight, mix(uSky * mix(vec3(0.150, 0.140, 0.085), vec3(0.030, 0.040, 0.024), clamp(top.x * 4.0 - 0.2, 0.0, 1.0)), mix(uSky, uZen, smoothstep(0.05, 0.6, up)) * (1.0 - clamp((top.x - 0.05) * 2.0, 0.0, 0.6)), max(smoothstep(top.x, top.y, up), 1.0 - wOpen)), clamp(wFres, 0.0, 1.0)); }
+          outgoingLight = mix(outgoingLight, mix(uSky * mix(vec3(0.088, 0.074, 0.040), vec3(0.026, 0.030, 0.017), clamp(top.x * 4.0 - 0.2, 0.0, 1.0)), mix(uSky, uZen, smoothstep(0.05, 0.6, up)) * (0.85 - clamp((top.x - 0.05) * 2.0, 0.0, 0.5)), max(smoothstep(top.x, top.y, up), 1.0 - wOpen)), clamp(wFres, 0.0, 1.0) / all); }
         float tight = mix(180.0, 1.0 / (0.0024 + 1.6 * wBlur * wBlur), wOpen); wGlint = uSunCol * pow(max(0.0, dot(wN, h)), tight) * mix(0.8 * clamp(wFres * 3.0, 0.0, 1.0), 0.0053 * tight, wOpen);
-        outgoingLight += wGlint;
+        outgoingLight += uCreek > 0.5 ? wGlint / max(all, 0.3) : wGlint;
         // #140: on a moonlit night the open water keeps a faint broad sheen toward the moon, so the shore edge reads. (A pond lies too still for that: it's dark, and holds the moon itself.)
         if (uMoonK > 0.01) outgoingLight += vec3(0.26, 0.33, 0.46) * uMoonK * (0.22 * clamp(wFres, 0.0, 1.0) + 0.55 * (1.0 - 0.9 * wPond) * pow(max(0.0, dot(wN, h)), 10.0)) * (uIce > 0.5 ? 0.45 : 1.0);
-        diffuseColor.a = max(diffuseColor.a, wFres);
+        diffuseColor.a = uCreek > 0.5 ? all : max(diffuseColor.a, wFres);
       }`,
       // The sky and the far shore, broken up by the ripples: each shows what stands higher up, or to one side, by twice its own slope.
       last: `if (uIce < 1.5 && uCreek < 0.5) {
