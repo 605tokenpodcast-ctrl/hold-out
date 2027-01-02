@@ -1254,6 +1254,24 @@ function snowOn(b: Build, M: CampMats, o: V, u: V, v: V, up: V, depth: number, s
   b.add(M.snow, g, SNOW);
 }
 /**
+ * Snow clinging to an A-frame's boughs, over its ridge and down both sides in one: deepest along the ridge, thin and lumpy further down, where it has let go in places and slid, and broken off ragged
+ * before the eaves. Where there's none the sheet runs under the boughs, so that they are its edge. `w` and `top`: half the width of the roof and its height; `full`: 1 to 3, how long it has snowed.
+ */
+function clung(b: Build, M: CampMats, w: number, top: number, z0: number, z1: number, depth: number, full: number, seed: number) {
+  const W = Math.hypot(w, top), sx = w / W, sy = top / W, nt = 34, nz = 64, A = nt * 2 + 1, L = z0 - z1, pos: number[] = [], col: number[] = [], on: boolean[] = [], ix: number[] = [];
+  for (let j = 0; j <= nz; j++) for (let i = 0; i < A; i++) {
+    const a = (i - nt) / nt, y = Math.abs(a) ** 1.25 * W * 0.98, s = Math.sign(a), x = j / nz * L, k = seed + s * 5, far = y / W;
+    const low = W * (0.5 + 0.14 * full) + 0.3 * sway(x * 1.3, 0, k) + 0.16 * sway(x * 3.9, 2, k + 1), slid = 0.62 * sway(x * 1.5, y * 0.8, k + 2) + 0.38 * sway(x * 4.4, y * 2.6, k + 3) + 0.07 * sway(x * 11, y * 8, k + 8) + 0.66 + 0.1 * full - 0.95 * far;
+    const e = clamp(Math.min((low - y) / 0.5, slid / 0.42, (Math.min(x, L - x) + 0.02 + 0.07 * sway(y * 3.3, x > L / 2 ? 1 : 0, k + 4)) / 0.16)), n = sway(x * 2.3, y * 2.1, k + 6), m = sway(x * 6.7, y * 5.9, k + 7);
+    const up = e > 0 ? 0.1 + (0.05 + depth * (1.15 - 0.7 * far)) * Math.sqrt(e * (2 - e)) * (1 + 0.42 * n + 0.22 * m) : -0.06, g = a * W / Math.hypot(a * W, 0.16), o = Math.hypot(g * sy, sx + (1 - Math.abs(g)) * (1 - sx)), crest = 0.1 * Math.exp(-((y / 0.22) ** 2));
+    pos.push(s * y * sx + g * sy / o * up, top - y * sy + (sx + (1 - Math.abs(g)) * (1 - sx)) / o * up + crest, z0 - x);
+    const old = 0.75 * (1 - e) ** 1.4 + 0.3 * clamp(-n) + 0.3 * clamp(-m); on.push(e > 0); col.push(0.72 * (1 - 0.3 * old), 0.77 * (1 - 0.26 * old), 0.85 * (1 - 0.2 * old)); // (its edge is in its own shade)
+    if (i && j) { const q = j * A + i; if (on[q] || on[q - 1] || on[q - A] || on[q - A - 1]) ix.push(q - A - 1, q - A, q - 1, q - A, q, q - 1); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(ix); g.computeVertexNormals(); b.add(M.snow, g, SNOW);
+}
+/**
  * One slope of a cabin's roof of moss and turf, a hand thick over its poles: `at` is a place on it (0 at the ridge to 1 at the eaves, and z), `face` the way out of it. It runs from `from` down
  * and from `z0` back to `z1`, its edges rounded and hanging a little ragged, with the earth showing where it's cut.
  */
@@ -1631,8 +1649,8 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     }
     // Dark inside, the more so the further back (what closes the back, square on to the door, gets what light comes in straight); and the damp ground's shade along the eaves.
     b.tone((x, y, z) => { const in_ = w * (1 - y / top) - Math.abs(x) > 0.02 && z < z0 + 0.02 && z > z1 - 0.02; return in_ ? DAYIN(z0 - z) * (1 + 0.3 * ease(z1 + 0.5, z1 + 0.15, z)) : 0.6 + 0.4 * clamp(y / 0.5 + 0.1); });
-    if (depth) for (const s of [-1, 1]) snowOn(b, M, [s * 0.08, top + 0.19, z0 + 0.08], [0, 0, -len - 0.16], [s * w * (0.84 + L.snow * 0.05), -top * (0.84 + L.snow * 0.05), 0], [s * 0.86, 0.5, 0], Math.max(depth, R ? 0.13 : 0) + 0.07, seed + s); // (over the poles too)
-    if (depth) b.add(M.snow, new THREE.CapsuleGeometry(0.1 + depth * 0.6, len - 0.1, 4, 10).rotateX(Math.PI / 2), SNOW, trs([0, top + 0.18 + depth * 0.4, zm]));
+    if (depth && R) clung(b, M, w, top, z0 + 0.12, z1 - 0.12, depth, L.snow, seed); else if (depth) for (const s of [-1, 1]) snowOn(b, M, [s * 0.08, top + 0.19, z0 + 0.08], [0, 0, -len - 0.16], [s * w * (0.84 + L.snow * 0.05), -top * (0.84 + L.snow * 0.05), 0], [s * 0.86, 0.5, 0], Math.max(depth, R ? 0.13 : 0) + 0.07, seed + s); // (over the poles too)
+    if (depth && !R) b.add(M.snow, new THREE.CapsuleGeometry(0.1 + depth * 0.6, len - 0.1, 4, 10).rotateX(Math.PI / 2), SNOW, trs([0, top + 0.18 + depth * 0.4, zm]));
     tarpOver(b, M, L, done, L.lashed ? LASHED.aframe.at.map((t) => z0 - len * t) : [], (u, v) => [u * w * 0.8, top + 0.58 - 2 * Math.abs(u) + 0.03 * Math.sin(u * 9 + v * 7), z1 + v * (z0 - z1)], depth && depth + 0.07);
     // Lashed down: cords thrown over the ridge and hauled tight across all that's on it, to pegs either side.
     if (done && L.lashed) for (const t of LASHED.aframe.at) {

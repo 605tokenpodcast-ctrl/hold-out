@@ -14,6 +14,8 @@ export const CLOTH = {
     // How they slope, worked out and not measured from one pixel to the next, which left steps along them.
     vec2 fan(vec2 d, float n, float turn) { float r = max(length(d), 0.001), w = r * 2.2 + turn, a = atan(d.y, d.x) * n + turn + 0.8 * sin(w) + 1.2 * vnoise(d * 1.3 + turn), c = 0.5 + 0.5 * cos(a), E = exp(-r * 1.15) * smoothstep(0.02, 0.3, r) * c * c; return E * (-1.5 * sin(a) * (n * vec2(-d.y, d.x) / (r * r) + d / r * 1.76 * cos(w)) - 1.15 * c * d / r); }
     vec2 pulled(vec2 q) { vec2 o = TARP - q; float h = q.x - TARP.x * 0.5; return fan(q, 11.0, 0.6) + fan(vec2(o.x, q.y), 11.0, 1.9) * vec2(-1.0, 1.0) + 0.8 * fan(vec2(q.x, o.y), 9.0, 0.2) * vec2(1.0, -1.0) - 0.8 * fan(o, 9.0, 2.6) + 0.6 * fan(vec2(h, q.y), 12.0, 1.1) + 0.5 * fan(vec2(h, o.y), 12.0, 3.1) * vec2(1.0, -1.0); }
+    // How deep snow lies at q, z of the way down: it has let go of the top along a cracked line, and lies in one sheet below that with a few places slid bare; scraps are left above. Under 0 there's none, and it's as deep as it gets from 1.
+    float lain(vec2 q, float z) { float line = 0.27 + 0.34 * (vnoise(vec2(q.x * 1.25 + 3.0, 1.5)) - 0.5) + 0.10 * (vnoise(vec2(q.x * 6.5, q.y * 3.0)) - 0.5), n = vnoise(q * vec2(2.3, 1.2) + 4.0) * 0.66 + vnoise(q * vec2(8.0, 4.5)) * 0.24 + vnoise(q * 24.0) * 0.10; return z > line ? min((z - line) * 7.0, (0.68 - n) * 6.0) : max((z - line) * 7.0, min((n - 0.64) * 6.0, (line - z) * 7.0 - 0.3)); }
     `,
   color: `{
     vec2 q = vCloth.xy * TARP, px = max(fwidth(q), vec2(0.0004)); vec2 rim = min(q, TARP - q); float e = min(rim.x, rim.y), pe = max(px.x, px.y);
@@ -29,10 +31,14 @@ export const CLOTH = {
     float d = length(m); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.33, 0.16), clamp((0.0125 - d) / pe + 0.5, 0.0, 1.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01), clamp((0.0062 - d) / pe + 0.5, 0.0, 1.0));
     if (!gl_FrontFacing) diffuseColor.rgb *= vec3(0.62, 0.92, 1.22); // from beneath it's its own dye the daylight comes through
     // Snow slides off a tarp and stays where it can: in drifts, thicker toward the foot, and never on the underside. Rime grows on both, more of it outside.
-    if (uSnow > 0.25 && gl_FrontFacing) { float n = vnoise(q * vec2(3.1, 1.7) + 4.0) * 0.62 + vnoise(q * vec2(9.0, 5.0)) * 0.24 + vnoise(q * 31.0) * 0.08, lie = smoothstep(0.44, 0.60, n + 0.34 * vCloth.z * vCloth.z) * smoothstep(0.1, 0.45, normalize(vWN).y); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97) * (1.0 - 0.12 * uThaw), max(lie * 0.96, 0.10) * smoothstep(0.25, 0.75, uSnow)); }
+    if (uSnow > 0.25) {
+      float deep = lain(q, vCloth.z), lie = smoothstep(0.0, 0.14, deep) * smoothstep(0.1, 0.45, abs(normalize(vWN).y)), much = smoothstep(0.25, 0.75, uSnow);
+      if (gl_FrontFacing) { diffuseColor.rgb *= 1.0 - 0.35 * much * smoothstep(-0.5, 0.0, deep) * (1.0 - lie); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97) * (1.0 - 0.12 * uThaw) * (0.84 + 0.16 * smoothstep(0.0, 0.7, deep)), max(lie * 0.97, 0.10) * much); }
+      else diffuseColor.rgb *= 1.0 - 0.38 * lie * much; // less daylight comes through where it lies
+    }
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (gl_FrontFacing ? 0.38 : 0.07));
   }`,
-  bump: `if (uSheen > 0.5) { float aw = distance(vWP, uEye); if (aw < 16.0) { vec2 q = vCloth.xy * TARP, f = foldAt(q); vec2 rim = min(q, TARP - q); float e = min(rim.x, rim.y), h = (f.x + f.y) * 0.003 + 0.0012 * smoothstep(0.036, 0.032, e) + 0.0010 * smoothstep(0.015, 0.012, abs(q.x - TARP.x * 0.5));
+  bump: `if (uSheen > 0.5) { float aw = distance(vWP, uEye); if (aw < 16.0) { vec2 q = vCloth.xy * TARP, f = foldAt(q); vec2 rim = min(q, TARP - q); float e = min(rim.x, rim.y), h = (gl_FrontFacing && uSnow > 0.25 ? 0.045 * smoothstep(0.25, 0.75, uSnow) * smoothstep(0.0, 1.0, lain(q, vCloth.z)) : 0.0) + (f.x + f.y) * 0.003 + 0.0012 * smoothstep(0.036, 0.032, e) + 0.0010 * smoothstep(0.015, 0.012, abs(q.x - TARP.x * 0.5));
     vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), R1 = cross(sy, normal), R2 = cross(normal, sx); float det = dot(sx, R1); vec2 w = pulled(q) * 0.034; normal = normalize(abs(det) * normal - sign(det) * ((dFdx(h) + dot(w, dFdx(q))) * R1 + (dFdy(h) + dot(w, dFdy(q))) * R2) * (1.0 - smoothstep(8.0, 16.0, aw))); } }
     `,
 };
