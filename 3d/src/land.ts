@@ -505,6 +505,8 @@ export class Land {
             // Too steep to be painted from above, it's painted from the side it faces.
             bool up = n.y > 0.72, east = abs(n.x) > abs(n.z); vec2 by = east ? vWP.zy : vWP.xy, at = up ? turned * 0.641 : by * 0.333;
             c.rgb = uSheen > 0.5 || dist < 20.0 ? texture2D(uStone, at).rgb : vec3(0.51, 0.502, 0.478); float grit = c.g; // which from afar is all one colour, so slow devices don't look it up
+            float crust = g1 * 0.5 + g2 * 0.35 + grit * 0.4; // black crust over most of it, clean in patches, and lichen the colour of rust
+            c.rgb *= mix(vec3(0.68, 0.70, 0.72), vec3(1.03, 1.0, 0.96), smoothstep(0.52, 0.78, crust)) * mix(vec3(1.0), vec3(1.30, 0.94, 0.52), smoothstep(0.56, 0.68, (1.0 - g1) * 0.7 + grit * 0.5) * (up ? 0.6 : 1.0));
             c = vec4(c.rgb * max(tone, up ? 0.38 : 0.46) * 1.42, 0.3 + 0.3 * grit); // nothing grows in the hollows of a steep face to hide how dark they'd be
             // Its grain and the lichen's crust stand up from it, close by, and at your feet it shows what it's made of: on a steep face as on a flat one.
             if (uSheen > 0.5 && dist < 12.0) {
