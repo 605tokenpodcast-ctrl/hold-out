@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import type { Gust } from '../src/airs';
-import { U, patch, shadeOf } from '../src/kit';
+import { U, patch, shadeOf, stillOf, stilled } from '../src/kit';
 import { BIRCH, BLOWN, SNAG, SPRUCE, WIND, becalmed, blowOn, blown, leanAt, swell, wayOf, type Sway } from '../src/wind';
 
 const me = { x: 100, z: 60 }, still = { wind: 0.85, low: 0.4, hold: 0, leaves: 1, push: 1, me, calm: false, heard: null };
@@ -11,12 +11,12 @@ const top = (t: number, x: number, z: number, s = 1, how: Sway = SPRUCE) => lean
 const mean = (f: (t: number) => number, secs = 200) => { let v = 0; for (let i = 0; i < secs * 10; i++) v += f(i / 10); return v / secs / 10; };
 
 /** The shader's own sums for the trunk, run here: GLSL this plain is JavaScript once its words for kinds of number are taken out. */
-function drawn(how: Sway, t: number, x: number, z: number, s: number, h: number, upright = 1) {
+function drawn(how: Sway, t: number, x: number, z: number, s: number, h: number, upright = 1, asked?: boolean) {
   const js = (c: string) => c.replace(/\/\/[^\n]*/g, '').replace(/uniform[^;]*;|varying[^;]*;/g, '').replace(/(?:float|vec2) (\w+)\(([^)]*)\) \{/g, (_, n, a) => `function ${n}(${a.replace(/\b(float|vec2|vec4) /g, '')}) {`).replace(/\b(float|vec2|vec3|mat3) (?=\w+ =)/g, 'let ');
-  const body = blown({ ...how, as: 'board' }).split('#ifdef USE_INSTANCING')[1].split('transformed +=')[0].replace(/^\s*\{/, '');
+  const body = blown({ ...how, as: 'board' }, asked).split('#ifdef USE_INSTANCING')[1].split('transformed +=')[0].replace(/^\s*\{/, '');
   const im = [{ x: s, y: 0, z: 0 }, { x: 0, y: s * upright, z: s * Math.sqrt(1 - upright * upright) }, { x: 0, y: 0, z: s }], M = Object.assign(im.map((v) => ({ ...v, xyz: v })), { 3: { xz: { x, y: z } } });
-  const run = new Function('uTime', 'uGale', 'uGustA', 'uGustB', 'instanceMatrix', 'transformed', `const {sin, sqrt, exp, max, pow} = Math, vec2 = (x, y) => ({x, y}), vec3 = (x, y, z) => ({x, y, z}), mat3 = (m) => m, length = (v) => Math.hypot(v.x, v.y, v.z); ${js(BLOWN)} ${js(body)} return go;`);
-  return run(t, WIND.blow.value, WIND.a.value, WIND.b.value, M, { y: h / s }) as { x: number; z: number };
+  const run = new Function('uTime', 'uGale', 'uGustA', 'uGustB', 'instanceMatrix', 'transformed', 'uWay', 'uWay2', `const {sin, sqrt, exp, max, pow} = Math, mix = (a, b, k) => a + (b - a) * k, vec2 = (x, y) => ({x, y}), vec3 = (x, y, z) => ({x, y, z}), mat3 = (m) => m, length = (v) => Math.hypot(v.x, v.y, v.z); ${js(BLOWN)} ${js(body)} return go;`);
+  return run(t, WIND.blow.value, WIND.a.value, WIND.b.value, M, { y: h / s }, wayOf(how).uWay.value, wayOf(how).uWay2.value) as { x: number; z: number };
 }
 
 describe('a tree in the wind', () => {
@@ -53,7 +53,7 @@ describe('a tree in the wind', () => {
 
   it('is drawn where the owl on it and the drips off it take it to be', () => {
     WIND.a.value.set(20 + 100 / 11, -1 / 11, 0.9, 1.1); WIND.b.value.set(14, -1 / 9, 0.5, 1.3); WIND.blow.value.w = 0.4;
-    for (const how of [SPRUCE, BIRCH, SNAG]) for (const [t, x, z, s, h] of [[3, 40, 30, 1, 8], [20.2, 101, 61, 0.7, 5], [22.5, 100, 60, 1.3, 11], [26, 88, 12, 1.1, 3]]) { const a = leanAt(t, x, z, s, h, how), b = drawn(how, t, x, z, s, h); expect(Math.abs(b.x)).toBeGreaterThan(1e-4); expect(b.x).toBeCloseTo(a.x, 3); expect(b.z).toBeCloseTo(a.z, 3); }
+    for (const how of [SPRUCE, BIRCH, SNAG]) for (const [t, x, z, s, h] of [[3, 40, 30, 1, 8], [20.2, 101, 61, 0.7, 5], [22.5, 100, 60, 1.3, 11], [26, 88, 12, 1.1, 3]]) for (const asked of [false, true]) { const a = leanAt(t, x, z, s, h, how), b = drawn(how, t, x, z, s, h, 1, asked); expect(Math.abs(b.x)).toBeGreaterThan(1e-4); expect(b.x).toBeCloseTo(a.x, 3); expect(b.z).toBeCloseTo(a.z, 3); } // (with its numbers written in, as near trees have them, and asked for, as far ones do)
   });
 
   it('stops swinging as it is felled', () => { const up = drawn(SPRUCE, 5, 40, 30, 1, 8).x, half = drawn(SPRUCE, 5, 40, 30, 1, 8, 0.5).x; expect(Math.abs(half)).toBeLessThan(Math.abs(up) * 0.2); expect(Math.abs(drawn(SPRUCE, 5, 40, 30, 1, 8, 0).x)).toBe(0); });
@@ -90,10 +90,23 @@ describe('what it is drawn with', () => {
     expect(sh.vertexShader).toContain(blown(SPRUCE, true)); expect(sh.uniforms.uGale).toBe(WIND.blow); expect(sh.uniforms.uTime).toBe(U.time); expect(shadeOf(made(undefined).M)).toBeUndefined();
     // The numbers it asks for, put back where they're asked for, make it the same sums as the tree's own.
     const told = (how: Sway) => { const { uWay: { value: w }, uWay2: { value: v } } = wayOf(how), n = (k: number) => k.toFixed(4); return blown(how, true).replace(/mix\(([^,]+), ([^,]+), uWay2\.x\)/g, (_, no, yes) => (v.x ? yes : no)).replace(how.sheds && how.leaf ? / \* uWay2\.x \* step\(0\.0001, uWay\.z\)/ : / \+ 0\.5 \* h \* s \* uWay2\.x \* step\(0\.0001, uWay\.z\)/, '').replace(' * step(0.0001, uWay.y);', ';').replace(/uWay\.x/g, n(w.x)).replace(/uWay\.y/g, n(w.y)).replace(/uWay\.z/g, n(w.z)).replace(/uWay\.w/g, n(w.w)).replace(/uWay2\.y/g, n(v.y)); };
-    for (const how of [SPRUCE, BIRCH, { as: 'low' as const, lean: 0.26, gives: 0.7 }]) { expect(told(how)).toBe(blown(how)); expect(told(how)).not.toContain('uWay'); }
+    for (const how of [SPRUCE, BIRCH, { as: 'low' as const, lean: 0.26, gives: 0.7 }]) { expect(told(how)).toBe(blown(how, false)); expect(told(how)).not.toContain('uWay'); }
     // And one shader does for all trees, another for all that's low: each more would hold up the start of a run.
     const key = (how: Sway) => shadeOf(made(how).M)!.customProgramCacheKey(); expect(key(BIRCH)).toBe(D.customProgramCacheKey()); expect(key(SNAG)).toBe(D.customProgramCacheKey()); expect(key({ as: 'low', lean: 0.6 })).toBe(key({ as: 'low', lean: 0.2, gives: 0.7 })); expect(key({ as: 'low', lean: 0.6 })).not.toBe(D.customProgramCacheKey());
     let gone = 0; D.addEventListener('dispose', () => gone++); q.M.dispose(); expect(gone).toBe(1);
+  });
+  it('is one shader for every kind of far tree, and for all that is low, each with its own numbers handed over', () => {
+    for (const [a, b] of [[{ ...BIRCH, as: 'board', leaf: 0 }, { ...SNAG, as: 'board', leaf: 0 }], [{ as: 'low', lean: 0.62 }, { as: 'low', lean: 0.26, gives: 0.7 }]] as [Sway, Sway][]) {
+      const p = made(a), q = made(b); expect(p.M.customProgramCacheKey()).toBe(q.M.customProgramCacheKey()); expect(p.vertexShader).toBe(q.vertexShader); expect(p.fragmentShader).toBe(q.fragmentShader);
+      expect(p.vertexShader.match(/uniform vec4 uWay;/g)).toHaveLength(1); for (const [how, m] of [[a, p], [b, q]] as const) expect(m.uniforms).toMatchObject(wayOf(how)); expect(p.uniforms.uWay).not.toEqual(q.uniforms.uWay);
+    }
+    expect(made(SPRUCE).vertexShader).not.toContain('uWay'); expect(made({ as: 'low', lean: 0.6, gives: 0 }).M.customProgramCacheKey()).not.toBe(made({ as: 'low', lean: 0.6 }).M.customProgramCacheKey());
+  });
+  it('has a copy for a picture of it by itself, which the weather and the eye have nothing to do with', () => {
+    expect(stilled('uniform float uCut, uSoft; uniform vec3 uWork; uniform sampler2D map;')).toBe('uniform float uSoft; const float uCut = 0.0; const vec3 uWork = vec3(0.0); uniform sampler2D map;');
+    const q = made(SPRUCE), m = stillOf(q.M), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; expect(stillOf(q.M)).toBe(m); expect(m.customProgramCacheKey()).not.toBe(q.M.customProgramCacheKey());
+    m.onBeforeCompile(sh as never, null as never); balanced(sh.fragmentShader); for (const n of ['uCut', 'uSheen', 'uRained', 'uOccK', 'uWork']) { expect(sh.fragmentShader.match(new RegExp(`const \\w+ ${n} = `, 'g')), n).toHaveLength(1); expect(sh.fragmentShader).not.toMatch(new RegExp(`uniform[^;]*\\b${n}\\b`)); }
+    let gone = 0; m.addEventListener('dispose', () => gone++); q.M.dispose(); expect(gone).toBe(1); expect(stillOf(q.M)).not.toBe(m);
   });
   it('looks up what is painted on it to one side, its relief too', () => { const q = made(SPRUCE, 'w', 'gUv.x += 0.1;'); expect(q.fragmentShader).toContain('#define vMapUv gUv'); expect(q.fragmentShader.indexOf('gUv.x += 0.1;')).toBeLessThan(q.fragmentShader.indexOf('#include <map_fragment>')); expect(q.M.customProgramCacheKey()).not.toBe(made(SPRUCE).M.customProgramCacheKey()); balanced(q.fragmentShader); });
 });

@@ -27,6 +27,8 @@ export interface Sway {
   sheds?: boolean;
   /** How readily it gives way to what goes through it (./brush.ts), 1 unless told: 0 for what nothing goes through. */
   gives?: number;
+  /** A tree's numbers are asked for, not written into its shader, so that it can share one with others of its stuff. */
+  shared?: boolean;
   /** Code for how high over its own foot a point of a low plant is, metres, if that isn't its height in the shape. */
   high?: string;
 }
@@ -73,9 +75,13 @@ export const BLOWN = `${PARTED}
 
 const n = (v: number) => v.toFixed(4);
 /** A thing's numbers as the shaders of shadows ask for them (`uWay`, `uWay2`): so that one shader does for every kind of tree and one for all that's low. Every shader has to be made before a run starts. */
+/** Whether the shader it's drawn with asks for them too: what's low and far trees' pictures, of which there are many kinds that differ in nothing else. (Near trees have theirs written in: they're the most corners there are.) */
+export const asksWay = (s: Sway) => s.as !== 'tree' || !!s.shared;
+/** What makes one kind's code other than another's. */
+export const wayKey = (s: Sway) => (asksWay(s) ? `${s.as}${s.high ?? ''}${s.gives === 0 ? '-stiff' : ''}` : JSON.stringify(s));
 export const wayOf = (s: Sway) => ({ uWay: { value: new THREE.Vector4(s.lean, s.bough ?? 0, s.leaf ?? 0, SWING * (s.quick ?? 1)) }, uWay2: { value: new THREE.Vector2(s.sheds ? 1 : 0, s.gives ?? 1) } });
 /** The code that moves a corner (`transformed`, before the instance's own place is worked in), and tips its face with it (`tip`: added to the way it faces, over the map). For kit.ts, which knows the rest. `asked`: with its numbers asked for instead of written in. */
-export function blown(s: Sway, asked = false): string {
+export function blown(s: Sway, asked = asksWay(s)): string {
   const lean = asked ? 'uWay.x' : n(s.lean), gives = asked ? 'uWay2.y' : n(s.gives ?? 1), bough = asked ? 'uWay.y' : n(s.bough ?? 0), leafy = asked ? 'uWay.z' : n(s.leaf ?? 0);
   // What holds for a tree that sheds its leaves, and for one that doesn't.
   const either = (sheds: string, not: string) => (asked ? `mix(${not}, ${sheds}, uWay2.x)` : s.sheds ? sheds : not);
