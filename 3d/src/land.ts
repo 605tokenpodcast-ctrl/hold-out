@@ -19,6 +19,7 @@ import { troddenShape, type Trodden } from './yard3d';
 import { FIRES, FIRE_GROUND } from './firemarks';
 import { FLECKS, FLECK_GROUND } from './flecks';
 import { HEATH_GROUND, Heath, heathed } from './heath';
+import { CARPET, fallen } from './leaves';
 import { SEA, SEA_U, SEA_V, Sea, ponds, reach } from './sea';
 
 const CHUNK = 16, FINELY = 2; // (and its finely cut squares in so many pieces a side)
@@ -431,7 +432,7 @@ export class Land {
     this.marks = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h);
     this.marks.magFilter = this.marks.minFilter = THREE.LinearFilter;
     this.marks.needsUpdate = true;
-    this.heath = new Heath(w, h, (x, y) => x >= 0 && y >= 0 && x <= w && y <= h ? R.at(x, y) : this.beyond(x, y), world.seed); this.lean = heathed(tex.lean, this.heath);
+    this.heath = new Heath(w, h, (x, y) => x >= 0 && y >= 0 && x <= w && y <= h ? R.at(x, y) : this.beyond(x, y), world.seed); this.lean = heathed(tex.lean, this.heath, tex.strewn && { carpet: tex.strewn, lie: fallen(256, this.heath.x0, this.heath.wide, this.heath.high, world.objects.filter((o) => o.type === 'birch')) });
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), this.spec = {
       key: 'ground',
       uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: this.lean }, uHeath: { value: new THREE.Vector4(this.heath.x0 * S, this.heath.x0 * S, this.heath.wide * S, this.heath.high * S) }, uLate: this.late, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uRing: this.wu.uRing, uMelt: FIRES.melt, uAsh: FIRES.ash, uFireNight: FIRES.night, uFleck: FLECKS, uSize: { value: new THREE.Vector2(w * S, h * S) } },
@@ -545,6 +546,14 @@ export class Land {
         // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
         vec3 even = vec3(dot(t, vec3(0.33))); diffuseColor.rgb *= mix(even, t, 0.85) * mix(even, t, 0.2) * mix(vec3(5.2), vec3(5.35, 5.0, 5.9), w.x + w.y) * (0.55 + g2 * 0.95);
         diffuseColor.rgb *= max(0.12, 1.0 + 2.6 * (tuft.r - 0.5) * off); if (off > 0.01) gLie += (texture(uLean, vec3(vWP.xz * 0.13, 1.0)).rg - 0.502) * off * 1.2;
+        // Under the birches and round them lie their leaves, over each other: the last to fall yellow yet, those under them brown, and whole ones left out where there are fewer.
+        if (dist < 90.0 && uSnow < 0.9) {
+          float lie = texture(uLean, vec3((vWP.xz - uHeath.xy) / uHeath.zw, 8.0)).r * mix(0.72, 1.1, uLate) + (g1 - 0.5) * 0.85 + (g2 - 0.5) * 1.5 - 0.1 - 0.45 * w.w, soft = 0.04 + 0.4 * smoothstep(8.0, 45.0, dist);
+          if (lie > 0.02 - soft && steep < 0.9) {
+            vec2 lf = texture(uLean, vec3(turned * ${(1 / 0.52 / CARPET).toFixed(4)}, 7.0)).rg; float on = smoothstep(-soft, soft, min(lie, 0.94) - lf.g) * smoothstep(0.0, 0.1, lie) * (1.0 - steep) * (1.0 - 0.7 * mk.b) * smoothstep(0.02, 0.10, vWP.y);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.46, 0.25, 0.035), vec3(0.15, 0.078, 0.034), smoothstep(0.02, 0.42, lf.g + 0.35 * uLate + (g1 - 0.5) * 0.3 - (g2 - 0.5) * 0.5)) * lf.r * 2.0, on); gLie *= 1.0 - 0.6 * on;
+          }
+        }
         // Wet at the water's edge, and dark under it.
         float wet = max(1.0 - smoothstep(0.0, 0.3, vWP.y), brook); // (brook: in and along a creek's water, banks.ts)
         diffuseColor.rgb *= 1.0 - 0.56 * wet;
