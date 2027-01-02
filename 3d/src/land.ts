@@ -806,9 +806,10 @@ export class Land {
   }
   /** The chunks whose finely cut squares have still to be made. Till they are, nothing's there to see of those. */
   private due: number[] = [];
+  private awayFrom(c: number, x: number, y: number) { const { cx, cy } = this.chunks[c].userData as { cx: number; cy: number }; return Math.hypot(Math.max(cx - x, 0, x - cx - CHUNK), Math.max(cy - y, 0, y - cy - CHUNK)); }
   /** Makes them, the nearest to a tile first and only those within `reach` tiles of it, a chunk at a time. */
   *cuts(x = 0, y = 0, reach = Infinity): Generator<void, void, void> {
-    const off = (c: number) => { const { cx, cy } = this.chunks[c].userData as { cx: number; cy: number }; return Math.hypot(Math.max(cx - x, 0, x - cx - CHUNK), Math.max(cy - y, 0, y - cy - CHUNK)); };
+    const off = (c: number) => this.awayFrom(c, x, y);
     this.due.sort((a, b) => off(a) - off(b)); while (this.due.length && off(this.due[0]) <= reach) { this.cutUp(this.due.shift()!); yield; }
   }
   /** Whether it's all there. */
@@ -1260,7 +1261,9 @@ export class Land {
   }
 
   /** The land's colours for the season: meadows go green, gold, straw. Cheap to call; it works only on a change. */
-  setSeason(day: number) {
+  setSeason(day: number) { for (const _ of this.turn(day)); }
+  /** The same a piece of the ground at a time, the nearest to a tile first: all at once it's a stop of a second and more on a slow processor. */
+  *turn(day: number, x = 0, y = 0): Generator<void, void, void> {
     const s = day < 4 ? 0 : day < 12 ? 1 : 2;
     if (s === this.seasonNow) return;
     this.seasonNow = s; this.wornRev++; this.late.value = s / 2;
@@ -1277,8 +1280,9 @@ export class Land {
     // Spruces drop needles all year, as far out as their boughs reach: brown ones a hand deep, where little else grows.
     const under = new Map<number, number>();
     for (const o of this.world.objects) if (o.type === 'spruce') for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const k = (o.y * 2 + 1 + j) * R.n + o.x * 2 + 1 + i, v = ease(3.1, 0.9, Math.hypot(i, j)); if (v) under.set(k, 1 - (1 - (under.get(k) ?? 0)) * (1 - v)); }
-    for (const ch of this.chunks) {
-      const { cx, cy } = ch.userData as { cx: number; cy: number }, a = ch.geometry.attributes.color as THREE.BufferAttribute, p = a.array as Float32Array, cv = ch.geometry.attributes.cover as THREE.BufferAttribute, q = cv.array as Float32Array;
+    const near = this.chunks.map((_, c) => c).sort((a, b) => this.awayFrom(a, x, y) - this.awayFrom(b, x, y));
+    for (const n of near) {
+      yield; const ch = this.chunks[n], { cx, cy } = ch.userData as { cx: number; cy: number }, a = ch.geometry.attributes.color as THREE.BufferAttribute, p = a.array as Float32Array, cv = ch.geometry.attributes.cover as THREE.BufferAttribute, q = cv.array as Float32Array;
       q.fill(0);
       for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
         // Nudge the point a little, so colours meet along a ragged line instead of the tile grid.
@@ -1307,8 +1311,8 @@ export class Land {
       }
       a.needsUpdate = true; cv.needsUpdate = true;
     }
-    for (const l of this.cut) for (const m of l) this.dress(m.geometry);
-    this.hem();
+    for (const n of near) for (const m of [...this.cut[n]]) { yield; if (m.parent) this.dress(m.geometry); }
+    yield; this.hem(); this.wornRev++;
   }
 
   /** Paths you've packed (r), slush under the snow (g) and trodden camp ground (b), 0..1 per tile. */

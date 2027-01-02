@@ -222,7 +222,7 @@ export default class World3D implements World {
   private mark!: THREE.Mesh;
   private lastTile = -1; private minuteAcc = 0; private saveAcc = 0; private gain = 0; private heading = { x: 0, y: 0 };
   private mirror!: Mirror; private painted!: Shore; private frames = 0; private ready = false; private soon!: Ahead;
-  private seasonKey = '';
+  private seasonKey = ''; private turning: Generator<void, void, void> | null = null; private minuteWas = 0;
 
   // ---------- Set-up ----------
 
@@ -295,7 +295,7 @@ export default class World3D implements World {
     this.yaw = -this.cam.yaw;
     look3d.yaw = this.cam.yaw;
 
-    on(); yield; this.land.setSeason(g.season); on(); yield; for (const _ of this.land.cuts(g.s.x, g.s.y, renderer.extensions.has(OWN_TIME) ? 24 : Infinity)) { on(); yield; }
+    on(); yield; for (const _ of this.land.turn(g.season)) { on(); yield; } on(); yield; for (const _ of this.land.cuts(g.s.x, g.s.y, renderer.extensions.has(OWN_TIME) ? 24 : Infinity)) { on(); yield; }
 
     this.introDue = !this.ui.touring && g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
     // A tree felled takes its shade with it straight away (#135: a sharpened axe fells one inside the hour).
@@ -1725,9 +1725,11 @@ export default class World3D implements World {
     this.land.nearIce();
     const season = `${g.day}|${Math.floor(g.hour)}|${Math.round(g.season)}`;
     if (season !== this.seasonKey) {
-      this.seasonKey = season; this.land.setSeason(g.season); this.setMarks();
+      this.seasonKey = season; const had = this.turning, { land } = this; this.turning = (function* () { if (had) yield* had; yield* land.turn(g.season, g.s.x, g.s.y); })(); this.setMarks();
       const ice = iceState(g.season); this.land.setIce(ice);
     }
+    // (As the season turns the ground changes its colours a little with every picture. If the clock was put on by a quarter of a day at once, nobody has seen it as it was.)
+    if (this.turning) { const t = performance.now(), leapt = !this.frames || Math.abs(g.s.minute - this.minuteWas) > 360; do if (this.turning.next().done) { this.turning = null; break; } while (leapt || performance.now() - t < 5); } this.minuteWas = g.s.minute;
     const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 2 ? 2 : pace.level < 3 ? 1 : pace.level < 5 ? 0.1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0; wu.uFresh.value = clamp(this.sky.air.snow * 2);
     this.stirWater(r, dt); this.land.surf(r, dt, C.position, this.sky.air.wind, pace.level, this.fast(), this.land.relief.toLake[g.idx(g.tx, g.ty)] < 40);
     if (this.drifts.watch()) this.tracks.shifted();
