@@ -52,7 +52,7 @@ export class Mounds {
     const g = new THREE.BufferGeometry(), own = new THREE.InterleavedBuffer(new Float32Array(MOST * EACH * 6), 6).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', new THREE.InterleavedBufferAttribute(own, 3, 0)); g.setAttribute('normal', new THREE.InterleavedBufferAttribute(own, 3, 3));
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MOST * EACH * 3).fill(0.12), 3));
-    g.setAttribute('cover', new THREE.BufferAttribute(Float32Array.from({ length: MOST * EACH * 4 }, (_, i) => i % 4 ? 0 : 1), 4)); // litter lies under it
+    g.setAttribute('cover', new THREE.BufferAttribute(Float32Array.from({ length: MOST * EACH * 4 }, (_, i) => i % 4 ? 0 : 1.7), 4)); // litter lies under it (over 1.5: snow however steep, as on a boulder, land.ts)
     g.setIndex(new THREE.BufferAttribute(new Uint16Array(MOST * NEAR.length), 1).setUsage(THREE.DynamicDrawUsage)); g.setDrawRange(0, 0);
     this.mesh = new THREE.Mesh(g, ground); this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; this.mesh.visible = false;
   }

@@ -251,9 +251,9 @@ export class Plants {
   private snowy(px: number, py: number, as: (sp: Spot) => string | null): Boulders[] {
     if (heaped(U.snow.value) <= 0) return [];
     return this.boulders.flatMap((sp) => {
-      if (Math.hypot(sp.o.x + 0.5 - px, sp.o.y + 0.5 - py) >= this.fine * 1.6 || this.hidden.has(sp.o.id)) return [];
+      const d = Math.hypot(sp.o.x + 0.5 - px, sp.o.y + 0.5 - py); if (d >= this.fine * 1.6 || this.hidden.has(sp.o.id)) return [];
       const name = as(sp), log = sp.o.type === 'deadfall', geo = !name || log && !this.felled ? null : log ? capOf(fallenAs(sp.o.id)) : this.kinds.get(name)!.meshes[0].geometry;
-      return geo ? [{ id: sp.o.id, geo, m: sp.m, cap: log }] : [];
+      return geo ? [{ id: sp.o.id, geo, m: sp.m, cap: log, close: d < 7 }] : [];
     });
   }
 
@@ -915,7 +915,7 @@ export class Plants {
       if (t === Tile.Forest && this.mats.bits) {
         const h = hashXY(x, y, 985), k = 0.7 + ((h >>> 8) & 15) / 25, gx = x + ((h >>> 12) & 31) / 31, gy = y + ((h >>> 17) & 31) / 31, bare = this.worn(g.idx(x, y)) < 0.3 && !g.s.structures.some((q) => Math.hypot(q.x + 0.5 - gx, q.y + 0.5 - gy) < 2.6);
         if (bare && (h & 255) < 34 + shade * 50 && snow < 0.8) { const v = 0.75 + ((h >>> 22) & 15) / 40; add(5, gx, gy, (h >>> 23) / 80, k, k, 0.01 + snow * 0.05, v, v * 0.97, v * 0.93); }
-        else if (bare && (h & 255) > 251 && !g.objIndex.get(g.idx(x, y))?.length) add(6, x + 0.5, y + 0.5, (h >>> 23) / 80, k, k, 0.04, 0.95, 0.95, 0.9);
+        else if (bare && (h & 255) > 251 && !g.objIndex.get(g.idx(x, y))?.length) { if (snow < 0.8) add(6, x + 0.5, y + 0.5, (h >>> 23) / 80, k, k, 0.04, 0.95, 0.95, 0.9); else heaps.push({ x: x + 0.5, y: y + 0.5, turn: h >>> 29, long: 0.72 * k, wide: 0.62 * k, high: 0.36 * k }); } // (deep snow buries it in a round hump)
       }
       // Cobbles all along the beach, and here and there a branch the lake has stripped, bleached and left.
       if (shore && this.more && t !== Tile.Water && heaped(snow) <= 0.6) for (let i = 0; i < (slow ? 2 : 5); i++) {
@@ -1121,7 +1121,7 @@ const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
     vec3 t = texture2D(uLitter, vWP.zy * 0.55).rgb * an.x + texture2D(uLitter, vWP.xz * 0.55).rgb * an.y + texture2D(uLitter, vWP.xy * 0.55).rgb * an.z;
     float lit = clamp(-vColor.r * 3.0, 0.12, 1.5), lump = vnoise(vec2(vWP.x + vWP.z, vWP.y) * 4.3 + 3.0), clod = vnoise(vec2(vWP.x - vWP.z, vWP.y * 1.2) * 11.0), g = dot(t, vec3(0.33));
     diffuseColor.rgb = mix(vec3(g), t, 0.6) * g * vec3(0.86, 0.57, 0.375) * (0.5 + 1.05 * lump * (0.4 + clod)) * lit;
-    turf = smoothstep(1.15, 1.5, vColor.g / vColor.r); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(g), t, 0.8) * g * vec3(0.25, 0.20, 0.105) * (0.5 + 0.9 * lump) * lit, turf);
+    turf = smoothstep(1.15, 1.5, vColor.g / vColor.r); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(g), t, 0.8) * g * vec3(0.56, 0.44, 0.23) * (0.5 + 0.9 * lump) * max(lit, 0.4), turf);
     gHigh = 0.1 + 1.1 * lump + 0.8 * clod + (uSheen > 0.5 ? 0.7 * vnoise(vec2(vWP.x - vWP.z, vWP.y * 1.1) * 27.0 + 5.0) : 0.35); gCut = 0.0;
   }
   // Where it broke the wood shows, which its colours tell (redder than any bark): pale once and gone grey, with the years' fine lines along it.
@@ -1176,11 +1176,8 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
     vec3 moss2(vec2 q) { return vec3(vnoise(q * 9.0), uSheen > 0.5 ? vnoise(q * 31.0) : 0.5, uSheen > 0.5 ? vnoise(q * 120.0) : 0.5); }`,
   vmain: `vLow = transformed.y; vStem = vec3(0.0, 1.0, 0.0);
           // Deep snow buries the spread of the roots (but not of a stump, whose cut would stand out over it like a cap: uRoots 0; nor is a stump ever in the way).
-          float under = 0.45;
-          #ifdef USE_INSTANCING
-            if (distance(instanceMatrix[3].xz, uYard.xy) < uYard.z) under = 0.72; // and where moose have trodden it away, what's left is heaped close round the trunk
-          #endif
-          transformed.xz *= 1.0 - uRoots * under * smoothstep(0.55, 0.0, transformed.y) * smoothstep(0.4, 0.8, uSnow);
+          // Down in the earth they run out a metre: on a slope the snow would lie below them, so there they're drawn in to the trunk altogether.
+          float wide = length(transformed.xz); transformed.xz *= mix(1.0, min(1.0, 0.12 + 0.17 / max(wide, 0.01)), uRoots * smoothstep(0.55, 0.15, transformed.y) * smoothstep(0.4, 0.8, uSnow));
           #ifdef USE_INSTANCING
             // On a slope each root follows the ground down or up from the trunk: level all round, the ones downhill ended in the air, cut off straight.
             if (transformed.y < 0.9) { float high = length(instanceMatrix[1].xyz), d = clamp(lay((modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xz) - lay((modelMatrix * instanceMatrix[3]).xz), -1.1, 0.7) * smoothstep(0.9, 0.0, transformed.y); if (transformed.y < -0.3) d -= 0.5; /* (its lowest ring goes deep, for a bank cut away under it) */ transformed.y += d / high; wpp.y += d; }
@@ -1205,7 +1202,7 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
     { vec3 a = vec3(0.5), b = a; if (way < 1.0) a = moss2(vWP.xy); if (way > 0.0) b = moss2(vWP.zy + 7.0); vec3 m = mix(a, b, way); m.x = 0.5 + (m.x - 0.5) / sqrt(1.0 - 2.0 * way * (1.0 - way)); n = m.x * 0.6 + m.y * 0.4; fuzz = m.z; }
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.078, 0.02) * (0.35 + 0.9 * n + 0.5 * fuzz), smoothstep(0.45, 0.0, vLow - n * 0.5) * smoothstep(0.47, 0.62, n + fuzz * 0.1) * 0.85 * (1.0 - lie));
     diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(-0.05, 0.4, vLow);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.73, 0.82) * (0.40 + 0.30 * n + 2.0 * max(vLow, 0.0)), smoothstep(0.07, 0.0, vLow - n * 0.16 - (fuzz - 0.5) * 0.08 + gHigh * 0.05) * lie);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.80, 0.86) * (0.38 + 0.30 * n + min(3.5 * abs(vLow), 0.75)), smoothstep(0.07, 0.0, vLow - n * 0.16 - (fuzz - 0.5) * 0.08 + gHigh * 0.05) * lie);
   }`,
 };
 /** A birch's trunk and limbs, which carry its leaves with them. */
