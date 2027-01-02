@@ -61,9 +61,11 @@ def frond(seed, dry):
     s.line(main, np.linspace(0.0125, 0.003, 41) * K, rgb('#8a6238'), 1.2, 0.5); return s
 
 
+SQUARES = {4: lambda: frond(5, 0.0), 5: lambda: frond(6, 1.0), 6: lambda: tuft(7, 150, 0.84, 0.0072, 7, 0.10, 60), 7: lambda: tuft(8, 170, 0.80, 0.0056, 1, 0.22, 60),
+           12: lambda: tuft(21, 95, 0.92, 0.0066, 13, 0.16, 46), 13: lambda: tuft(22, 300, 0.60, 0.0040, 3, 0.05, 130)}      # a tall loose one in flower, and a fine-leaved one thick as hair
 if __name__ == '__main__':
-    out, rise = Image.new('RGBA', (K * 4, K)), Image.new('RGB', (K * 2, K // 2))
-    for i, s in enumerate((frond(5, 0.0), frond(6, 1.0), tuft(7, 150, 0.84, 0.0072, 7, 0.10, 60), tuft(8, 170, 0.80, 0.0056, 1, 0.22, 60))):
-        cut = (slice(M, M + K), slice(M, M + K)); a = s.a[cut]; c = np.clip(s.c[cut] / np.maximum(a, 0.02)[..., None], 0, 1) ** (1 / 2.2); out.paste(Image.fromarray((np.dstack([c, a]) * 255).round().astype(np.uint8), 'RGBA'), (i * K, 0))
-        h = ndimage.gaussian_filter(s.h, 1.4) * 5; gy, gx = np.gradient(h); n = np.stack([-gx, gy, np.ones_like(h)], -1); n = (n / np.linalg.norm(n, axis=-1, keepdims=True))[cut]; rise.paste(Image.fromarray(((n * 0.5 + 0.5) * 255).round().astype(np.uint8)).resize((K // 2, K // 2), Image.BOX), (i * K // 2, 0)); print('square', i + 4, 'cover', round(float((a > 0.4).mean()), 2))
+    out, rise = Image.new('RGBA', (K * 6, K)), Image.new('RGB', (K * 3, K // 2))
+    for i, (at, make) in enumerate(SQUARES.items()):
+        s = make(); cut = (slice(M, M + K), slice(M, M + K)); a = s.a[cut]; c = np.clip(s.c[cut] / np.maximum(a, 0.02)[..., None], 0, 1) ** (1 / 2.2); out.paste(Image.fromarray((np.dstack([c, a]) * 255).round().astype(np.uint8), 'RGBA'), (i * K, 0))
+        h = ndimage.gaussian_filter(s.h, 1.4) * 5; gy, gx = np.gradient(h); n = np.stack([-gx, gy, np.ones_like(h)], -1); n = (n / np.linalg.norm(n, axis=-1, keepdims=True))[cut]; rise.paste(Image.fromarray(((n * 0.5 + 0.5) * 255).round().astype(np.uint8)).resize((K // 2, K // 2), Image.BOX), (i * K // 2, 0)); print('square', at, 'cover', round(float((a > 0.4).mean()), 2))
     out.save(f'{WORK}/tex/withered_c.png'); rise.save(f'{WORK}/tex/withered_n.png')

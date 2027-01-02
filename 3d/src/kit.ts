@@ -120,6 +120,8 @@ export interface Patch {
   cut?: boolean;
   /** How much more its cut-out picture counts each time it halves in size, so leaves far off don't thin out to nothing: 0.25 unless it says so, 0 for none. */
   full?: number;
+  /** Where its picture is of threads finer than a pixel (bare twigs), 0..1, as code for the shader: far off they're drawn as a haze, as many of a pixel's samples as they'd cover, for there's no single edge of them left to cut out. */
+  haze?: string;
   /** Foliage: the see-through corridor and the clear space round the eye are wider (#138). Keep CUT in step. */
   wide?: boolean;
   /** A tree, each one an instance: where its trunk stands between the camera and the player, all of it above so many metres goes (or as much as code for the vertex shader says, 0..1), not just a window in it (`CUT.tree`), or its top would hang in the air and its trunk stand bare. */
@@ -194,7 +196,7 @@ export const SUN_ASKS = /directLight\.color \*= [^;]*?(getShadow\( directionalSh
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
   // Materials with one key share one program, so what the code is made with has to be in it: an animal's matte coat came out glossy when another's was there first.
-  mat.customProgramCacheKey = () => p.key + (p.sway ? JSON.stringify(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.full ?? '') + (p.tree ?? '') + (p.aloof ?? '') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
+  mat.customProgramCacheKey = () => p.key + (p.sway ? JSON.stringify(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.full ?? '') + (p.haze ?? '') + (p.tree ?? '') + (p.aloof ?? '') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
   if (p.sway) SHADES.set(mat, { sway: p.sway });
   if (p.plain) {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
@@ -244,7 +246,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         ${p.sway ? 'varying vec2 vRock; uniform vec4 uGale;' : ''} ${p.stir ? 'float gTurn = 0.0;' : ''}
         ${p.pars ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-        ${mat.alphaTest && 'map' in mat && mat.map && p.full !== 0 ? '// A picture of needles or grass thins out as it gets smaller, for its smaller copies are an even grey where there were thin blades: so there it counts for more (Golus 2017).\n        { vec2 dots = vec2(textureSize(map, 0)), qx = dFdx(vMapUv) * dots, qy = dFdy(vMapUv) * dots; diffuseColor.a *= 1.0 + ' + (p.full ?? 0.25).toFixed(2) + ' * clamp(0.5 * log2(max(min(dot(qx, qx), dot(qy, qy)), 1e-8)), 0.0, 5.0); }\n' : ''}
+        ${mat.alphaTest && 'map' in mat && mat.map && (p.full !== 0 || p.haze) ? '// A picture of needles or grass thins out as it gets smaller, for its smaller copies are an even grey where there were thin blades: so there it counts for more (Golus 2017).\n        ' + (p.haze ? 'float hazed = 0.0, film = 1.0; ' : '') + '{ vec2 dots = vec2(textureSize(map, 0)), qx = dFdx(vMapUv) * dots, qy = dFdy(vMapUv) * dots; float halved = clamp(0.5 * log2(max(min(dot(qx, qx), dot(qy, qy)), 1e-8)), 0.0, 5.0)' + (p.haze ? `, thread = ${p.haze}; film = min(1.0, diffuseColor.a * 1.05); hazed = uSoft > 0.5 ? thread * smoothstep(0.4, 1.4, halved) : 0.0; halved *= 1.0 - thread` : '') + '; diffuseColor.a *= 1.0 + ' + (p.full ?? 0.25).toFixed(2) + ' * halved;' + (p.haze ? ' float edge = fwidth(diffuseColor.a); if (hazed > 0.0) { film = mix(smoothstep(' + mat.alphaTest.toFixed(2) + ', ' + mat.alphaTest.toFixed(2) + ' + edge, diffuseColor.a), film, hazed); if (film < 0.03) discard; diffuseColor.a = 1.0; }' : '') + ' }\n' : ''}
         ${mat.alphaTest ? '// The holes in its picture go first, before any more sums are done on them. (In winter snow can fill their edges.)\n        if (diffuseColor.a < (uSnow > 0.25 ? 0.02 : ' + (mat.alphaTest * 0.5).toFixed(3) + ')) discard;' : ''}
         ${p.cut ? `float keep = 1.0; if (uCut > 0.5) {
           vec3 ab = uMe - uEye; float L = length(ab); float t = clamp(dot(vWP - uEye, ab) / (L * L), 0.0, 1.0);
@@ -261,7 +263,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           vec3 across = cross(dFdx(vWP), dFdy(vWP));
           keep *= smoothstep(0.05, 0.25, abs(dot(normalize(across), normalize(uEye - vWP))));` : ''}
           if (keep < 0.06 || uSoft < 0.5 && keep < dither(gl_FragCoord.xy)) discard;
-        }` : ''}`)
+        } ${p.haze ? 'if (hazed > 0.0) keep *= film;' : ''}` : ''}`)
       // #169: thinned out by how many of a pixel's four samples it covers, so it fades instead of breaking into dots. The noise only smooths the steps between.
       .replace('#include <alphatest_fragment>', `${mat.alphaTest ? '#include <alphatest_fragment>' : p.cut ? 'diffuseColor.a = 1.0;' : '#include <alphatest_fragment>'}
         ${p.cut ? 'if (uSoft > 0.5 && keep < 0.99) diffuseColor.a *= keep + (dither(gl_FragCoord.xy) - 0.5) * 0.25;' : ''}`)
@@ -384,7 +386,7 @@ export type Stuff = THREE.Material | Grain;
 const grained = (m: Stuff): m is Grain => 'strip' in m;
 /** A number 0..1 from a place, so each log has its own part of the grain, the same every time. */
 const from = (a: V, k: number) => { const n = Math.sin(a[0] * 12.9 + a[1] * 78.2 + a[2] * 37.7 + k * 9.1) * 43758.5; return n - Math.floor(n); };
-type V = [number, number, number];
+export type V = [number, number, number];
 export const v3 = (a: V) => new THREE.Vector3(...a);
 
 /** Steel among painted colours: grey, and lighter than rubber. */
@@ -476,7 +478,7 @@ export class Build {
       if (HOME.has(mat)) { const says = new Uint8Array(mesh.geometry.attributes.position.count); let at = 0; for (const g of list) says.fill(g.userData.home as number, at, at += g.attributes.position.count); mesh.geometry.setAttribute('aHome', new THREE.BufferAttribute(says, 1, true)); }
       // Tarps among them: whose corners are whose (./pitched.ts moves them).
       { let at = 0; const hangs = []; for (const g of list) { if (g.userData.hangs) hangs.push({ ...g.userData.hangs, at }); at += g.attributes.position.count; } if (hangs.length) mesh.geometry.userData.hangs = hangs; }
-      mesh.castShadow = cast; mesh.receiveShadow = receive;
+      mesh.castShadow = cast && mat.depthWrite; mesh.receiveShadow = receive; // (what's only laid over the ground throws none)
       out.add(mesh);
     }
     return out;

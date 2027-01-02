@@ -7,7 +7,7 @@ vi.mock('../src/models', async (real) => {
   const m = await real<typeof import('../src/models')>(), read = (n: string) => m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url)))), kept = { flora: read('flora'), wild: read('wild') };
   return { ...m, model: (n: 'flora' | 'wild') => kept[n] };
 });
-const { REED_SNOW, SQUARE, floraMats, fallenLeaves, fireweed, birchCrown, level, lingonberry, lowShrub, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
+const { REED_SNOW, SQUARE, floraMats, fallenLeaves, fireweed, birchCrown, level, drift, lingonberry, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
 
 /** Which squares of the picture a shape's triangles look at, by their middles (their edges lie right on a square's). */
 const squares = (g: THREE.BufferGeometry) => {
@@ -33,14 +33,16 @@ describe('the Blender plants', () => {
       expect(tipped).toBeGreaterThan(0.15); // as it's built it does need it
     }
   });
-  it('a birch has a crown twice as thick, in whole cards, lower down than the first and no wider', () => {
-    const one = plant('birchcrown', [SQUARE.leafy, SQUARE.leafy2]), two = birchCrown([SQUARE.leafy, SQUARE.leafy2], [SQUARE.leafy2, SQUARE.leafy]), n = one.attributes.position.count, runs = two.userData.runs as [number, number][], was = one.userData.runs as [number, number][];
-    expect(squares(two)).toEqual([0, 1]); expect(two.attributes.position.count).toBe(2 * n); expect(runs).toHaveLength(was.length); expect(runs[0][1]).toBe(2 * was[0][1]);
-    for (let k = 1; k < runs.length; k++) { expect(runs[k][1]).toBeGreaterThan(was[k][1] * 1.3); expect(runs[k][1], 'fewer more far off').toBeLessThan(was[k][1] * 1.7); expect(runs[k][0]).toBe(runs[k - 1][0] + runs[k - 1][1]); }
-    expect(Math.max(...two.index!.array)).toBeLessThan(2 * n); for (let i = 0; i < two.attributes.normal.count; i += 7) expect(Math.hypot(two.attributes.normal.getX(i), two.attributes.normal.getY(i), two.attributes.normal.getZ(i))).toBeCloseTo(Math.hypot(one.attributes.normal.getX(i % n), one.attributes.normal.getY(i % n), one.attributes.normal.getZ(i % n)), 4);
-    const a = one.boundingBox!, b = two.boundingBox!; expect(b.min.y).toBeLessThan(a.min.y - 0.5); expect(b.min.y, 'over your head where you walk by').toBeGreaterThan(0.3); expect(b.max.y).toBeLessThan(a.max.y + 0.05);
-    expect(Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z)).toBeLessThan(Math.max(-a.min.x, a.max.x, -a.min.z, a.max.z) * 1.1);
-    expect(squares(birchCrown([SQUARE.thin], [SQUARE.leafy2, SQUARE.leafy], 0.5))).toEqual([0, 1, 2]);
+  it('a birch stands in two shapes, each with its leaves at its twigs, over your head, and losing them by whole cards', () => {
+    for (const k of ['', '2']) {
+      const wood = plant(`birchwood${k}`), all = birchCrown(`birchcrown${k}`, [SQUARE.leafy, SQUARE.leafy2]), some = birchCrown(`birchcrown${k}`, [SQUARE.thin, SQUARE.leafy2], 0.5), runs = all.userData.runs as [number, number][], left = some.userData.runs as [number, number][];
+      expect(squares(all)).toEqual([0, 1]); expect(left).toHaveLength(runs.length); expect(left[0][0]).toBe(0); all.computeBoundingBox(); wood.computeBoundingBox();
+      for (let i = 0; i < runs.length; i++) { expect(left[i][1] / runs[i][1]).toBeGreaterThan(0.35); expect(left[i][1] / runs[i][1]).toBeLessThan(0.65); if (i) expect(left[i][0]).toBe(left[i - 1][0] + left[i - 1][1]); }
+      expect(left.at(-1)![0] + left.at(-1)![1]).toBe(some.index!.count);
+      // No card is cut in half: a corner is used by as many triangles as before, or by none.
+      const uses = (g: THREE.BufferGeometry, [at, n]: [number, number]) => { const m = new Map<number, number>(); for (let i = at; i < at + n; i++) { const v = g.index!.getX(i); m.set(v, (m.get(v) ?? 0) + 1); } return m; }, was = uses(all, runs[0]); for (const [v, n] of uses(some, left[0])) expect(n).toBe(was.get(v));
+      expect(all.boundingBox!.min.y, 'over your head where you walk by').toBeGreaterThan(1.2); expect(all.boundingBox!.max.y).toBeLessThan(wood.boundingBox!.max.y + 0.8); expect(wood.boundingBox!.max.y).toBeGreaterThan(7);
+    }
   });
   it('fallen birch leaves lie one by one, thickest under the birch, and fewer are drawn far off', () => {
     const g = fallenLeaves(), uv = g.attributes.uv, at = g.attributes.position, up = g.attributes.normal, runs = g.userData.runs as [number, number][], n = at.count / 9, span = (get: (i: number) => number, leaf: number) => { const v = [...Array(9).keys()].map((j) => get(leaf * 9 + j)); return [Math.min(...v), Math.max(...v)]; };
@@ -74,11 +76,19 @@ describe('the Blender plants', () => {
     }
     expect(berries[0]).toBeGreaterThan(0); expect(berries[1]).toBeGreaterThan(0);
   });
-  it('dwarf birch is a knee-high clump out of one square of the picture, with fewer cards far off', () => {
-    for (const square of [SQUARE.bushRed, SQUARE.bushBare]) {
-      const g = lowShrub(square), uv = g.attributes.uv, at = g.attributes.position, runs = g.userData.runs as [number, number][]; let high = 0;
-      for (let i = 0; i < at.count; i++) { high = Math.max(high, at.getY(i)); expect(Math.hypot(at.getX(i), at.getZ(i))).toBeLessThan(1.1); expect(Math.floor(uv.getX(i) * 4)).toBe(square % 4); expect(Math.floor(uv.getY(i) * 4)).toBe(Math.floor(square / 4)); }
-      expect(high).toBeGreaterThan(0.35); expect(high).toBeLessThan(0.65); expect(runs[1][1]).toBeLessThan(runs[0][1] / 2);
+  it('dwarf birch is a knee-high clump of many small twig-ends, turned every way, all out of one square of the picture, with fewer far off', () => {
+    for (const [name, low, top] of [['heath', 0.4, 0.75], ['heath2', 0.3, 0.6], ['bush', 0.8, 1.3]] as const) for (const square of [SQUARE.bushRed, SQUARE.bushThin, SQUARE.bushBare]) {
+      const g = plant(name, [square]), uv = g.attributes.uv, at = g.attributes.position, runs = g.userData.runs as [number, number][], ways = new Set<number>(); let high = 0;
+      for (let i = 0; i < at.count; i++) { high = Math.max(high, at.getY(i)); expect(Math.hypot(at.getX(i), at.getZ(i))).toBeLessThan(1.1); expect(Math.floor(uv.getX(i) * 4)).toBe(square % 4); expect(Math.abs(uv.getY(i) * 4 - Math.floor(square / 4) - 0.5)).toBeLessThan(0.502); }
+      for (let i = runs[0][0]; i < runs[0][0] + runs[0][1]; i += 3) { const [a, b] = [0, 1].map((k) => g.index!.getX(i + k)); ways.add(Math.round(Math.atan2(at.getZ(b) - at.getZ(a), at.getX(b) - at.getX(a)) * 3)); }
+      expect(high, name).toBeGreaterThan(low); expect(high, name).toBeLessThan(top); expect(runs[1][1]).toBeLessThan(runs[0][1] / 3); expect(ways.size, 'no side from which it is flat').toBeGreaterThan(9);
+    }
+  });
+  it('a patch for open ground far off is a few flat cards, feet in the ground, over as much ground as it stands for', () => {
+    for (const [squares, n, wide, high] of [[[SQUARE.fescue, SQUARE.sedge], 7, 2.3, 0.72], [[SQUARE.bushFar], 5, 1.7, 0.6]] as const) {
+      const g = drift(squares, n, wide, high), at = g.attributes.position, uv = g.attributes.uv, used = new Set<number>(); expect(at.count).toBe(n * 4); expect(g.index!.count).toBe(n * 6);
+      for (let i = 0; i < n; i++) { for (const k of [0, 1]) expect(at.getY(i * 4 + k)).toBeLessThan(0); for (const k of [2, 3]) { expect(at.getY(i * 4 + k)).toBeGreaterThan(high * 0.6); expect(at.getY(i * 4 + k)).toBeLessThan(high * 1.4); } expect(Math.hypot(at.getX(i * 4), at.getZ(i * 4))).toBeLessThan(wide); used.add(Math.floor((uv.getX(i * 4) + uv.getX(i * 4 + 1)) * 2) + 4 * Math.floor((uv.getY(i * 4) + uv.getY(i * 4 + 2)) * 2)); }
+      expect([...used].sort()).toEqual([...squares].sort());
     }
   });
   it('fireweed stands in single stalks as tall as your waist, all four of them, fewer and flat far off', () => {
@@ -96,7 +106,7 @@ describe('the Blender plants', () => {
     expect(readFileSync(new URL('../src/plants.ts', import.meta.url), 'utf8')).toMatch(/cattail: lam\(.*\.\.\.REED_SNOW/); expect((floraMats().reed as THREE.Material).customProgramCacheKey()).toContain('reed');
   });
   it('each has fewer triangles the further off it is', () => {
-    for (const g of [plant('birchwood'), plant('birchcrown', [0, 1]), plant('sapling'), plant('fern'), wild('snag'), wild('stump'), wild('moss')]) {
+    for (const g of [plant('birchwood'), plant('birchcrown', [0, 1]), plant('birchwood2'), plant('birchcrown2', [0, 1]), plant('sapling'), plant('fern'), wild('snag'), wild('stump'), wild('moss')]) {
       const runs = g.userData.runs as [number, number][]; expect(runs.length).toBeGreaterThan(1);
       for (let i = 1; i < runs.length; i++) expect(runs[i][1]).toBeLessThan(runs[i - 1][1]);
       expect(runs.at(-1)![0] + runs.at(-1)![1]).toBe(g.index!.count);

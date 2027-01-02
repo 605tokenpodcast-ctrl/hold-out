@@ -29,16 +29,33 @@ def round_(B, P, r, n, m, seed, tone=BARK, lump=.05, ends=(None, None), peel=0.,
             V.append(p); U.append((j / n * turns, v0 + d[i] / 1.15 / grain)); bare = clamp((rough(p * .55 + f[3]) - (1 - 2.2 * peel)) * 4) if peel else 0; C.append(mix(tone, GREY, bare) * (.92 + .16 * rough(p * 1.4 + 3)) * (1 if paint is None else paint(p, w)))
     F = [(i * (n + 1) + j, i * (n + 1) + j + 1, (i + 1) * (n + 1) + j + 1, (i + 1) * (n + 1) + j) for i in range(m - 1) for j in range(n)]; F = outward(V, F, np.repeat(L, n + 1, 0)); B.add(V, F, np.c_[A(U)[:, 0], 1 - A(U)[:, 1]], C)
     for e, i in ((0, 0), (1, m - 1)):
-        if ends[e] is None: continue
-        way, long = (1 if e else -1), ends[e]; rim = [V[i * (n + 1) + j] for j in range(n)]; W, X, K = [], [], []                            # the torn wood inside: pale splinters standing up out of a rotten heart
-        for j in range(n + 1): p = rim[j % n]; W.append(p); X.append((j / n * .5, v0)); K.append(TORN * .55)
-        if not B.low:
-            sp = q.uniform(0, 1, n) ** 1.6
-            for j in range(n + 1): a = j % n / n * 6.2832; W.append(L[i] + (s[i] * np.cos(a) + o[i] * np.sin(a)) * r[i] * q.uniform(.60, .74) * [1, flat, 1] + T[i] * way * r[i] * long * (.25 + 1.3 * sp[j % n])); X.append((j / n * .5, v0 + .1)); K.append(TORN * (.75 + .35 * sp[j % n]))
-            for j in range(n + 1): W[n + 1 + n] = W[n + 1]
-        W.append(L[i] + T[i] * way * r[i] * (.05 if not B.low else long * .5)); X.append((.25, v0 + .2)); K.append(ROT if not B.low else TORN * .7); c = len(W) - 1; k = n + 1; G = [] if B.low else [(j, j + 1, k + j + 1, k + j) for j in range(n)]; base = 0 if B.low else k; G += [(base + j, base + j + 1, c) for j in range(n)]
-        B.add(W, outward(W, G, [L[i] - T[i] * way * r[i] * 1.2] * len(W)), X, K)
+        if ends[e] is not None: broken(B, L[i], T[i] * (1 if e else -1), s[i], o[i], r[i], ends[e], [V[i * (n + 1) + j] for j in range(n)], np.random.default_rng(seed * 2 + e + 500), flat, v0)
     return L, T, s, o, r
+def broken(B, c, out, s, o, r, long, rim, q, flat=1., v0=0.):
+    """Where wood broke across: the bark's own ragged edge (`rim`), the wood inside a step lower and rough, and out of it many thin splinters, longest down the side that let go last."""
+    n = len(rim); big = r > .06 and not B.low; at = lambda a, k, h: c + (s * np.cos(a) + o * np.sin(a)) * r * k * [1, flat, 1] + out * r * h; last = q.uniform(0, 6.28); lift = lambda a: clamp(.5 + .5 * np.cos(a - last)) ** 1.5
+    inner = n * 2 if big else n; W = [rim[j % n] for j in range(n + 1)]; X = [(j / n * .5, v0) for j in range(n + 1)]; K = [TORN * .42] * (n + 1)
+    if not big:                                                                                              # small or far off: a short ragged tooth
+        W.append(at(last, .3, long * (.5 if B.low else .8))); X.append((.25, v0 + .2)); K.append(TORN * .7); B.add(W, outward(W, [(j, j + 1, n + 1) for j in range(n)], [c - out * r * 1.2] * len(W)), X, K); return
+    rows = ((.84, -.10, .50), (.60, .10, .80), (.34, .02, .62), (.12, -.16, .30))                            # out from under the bark, over sound wood, in to the rotten heart
+    for k, h, t in rows:
+        for j in range(n + 1): a = j / n * 6.2832; u = q.uniform(-1, 1, 3); W.append(at(a + u[0] * .12, k + u[1] * .05, h + u[2] * .13 + .55 * long * lift(a) * (k < .8) * k)); X.append((j / n * .5, v0 + .06 * (1 - k))); K.append(mix(ROT, TORN, t) * (.85 + .2 * u[2]))
+        W[-1] = W[-1 - n]; K[-1] = K[-1 - n]
+    W.append(at(0, 0, -.22)); X.append((.25, v0 + .2)); K.append(ROT * .7); G = [(k * (n + 1) + j, k * (n + 1) + j + 1, (k + 1) * (n + 1) + j + 1, (k + 1) * (n + 1) + j) for k in range(len(rows)) for j in range(n)] + [(len(rows) * (n + 1) + j, len(rows) * (n + 1) + j + 1, len(W) - 1) for j in range(n)]
+    B.add(W, outward(W, G, [c - out * r * 1.6] * len(W)), X, K)
+    def sheet(k, a0, wide, m, high, seed_):                                                                  # wood that tore off in a sheet along its years: whole at its foot, run out in teeth of every length
+        V, X, K = [], [], []; u0 = q.uniform(0, .8)
+        for j in range(m + 1):
+            f = j / m; a = a0 + (f - .5) * wide; tooth = (q.uniform(.5, 1.) ** 1.5 if j % 2 else q.uniform(.05, .45)) * np.sin(np.pi * np.clip(f, .07, .93)) ** .5; h = long * r * high * tooth; w_ = s * np.cos(a) + o * np.sin(a); foot_ = at(a, k, -.30); top = at(a + q.normal(0, .05), k + .10 * tooth * q.uniform(-.4, 1.), -.02) + out * h; half = foot_ * .45 + top * .55 + w_ * r * .02 * q.normal()
+            V += [foot_, half, top, top - w_ * r * .012, half - w_ * r * .07, foot_ - w_ * r * .09]; t = q.uniform(.78, 1.08); X += [(u0 + f * wide * .16, v0), (u0 + f * wide * .16, v0 + h * .5), (u0 + f * wide * .16, v0 + h)] * 1 + [(u0 + f * wide * .16, v0 + h), (u0 + f * wide * .16, v0 + h * .5), (u0 + f * wide * .16, v0)]; K += [TORN * .5 * t, TORN * .85 * t, TORN * 1.05 * t, TORN * t, TORN * .7 * t, TORN * .35 * t]
+        F = [(j * 6 + c_, j * 6 + 6 + c_, j * 6 + 7 + c_, j * 6 + 1 + c_) for j in range(m) for c_ in (0, 1, 2, 3, 4)]; mid = [(V[i // 6 * 6 + i % 6] + V[i // 6 * 6 + 5 - i % 6]) * .5 for i in range(len(V))]; B.add(V, outward(V, F, mid), X, K)
+    for i in range(5 if long > 1 else 3):                                                                                 # most of it on the side that let go last, the tallest outermost
+        a0 = last + (i - 2) * .95 + q.normal(0, .25); hi = .22 + 1.15 * lift(a0); sheet(.84 - .02 * (i % 3), a0, q.uniform(.7, 1.25), 7, hi * q.uniform(.8, 1.05), i)
+    for i in range(3 if long > 1 else 1): a0 = last + q.normal(0, .9); sheet(q.uniform(.35, .68), a0, q.uniform(.9, 1.6), 6, (.15 + .75 * lift(a0)) * q.uniform(.6, 1.), i)
+    for i in range(int(5 + 30 * r)):                                                                         # and a few that stand alone: thin wedges, flat to the way the tree grew
+        a = last + q.normal(0, 1.); k = np.sqrt(q.uniform(.12, .75)); l = long * r * (.15 + .9 * lift(a) * q.uniform(.4, 1.)); w = r * q.uniform(.03, .10); w_ = s * np.cos(a) + o * np.sin(a); d = o * np.cos(a) - s * np.sin(a); lean = w_ * q.normal(.08, .14) + d * q.normal(0, .16)
+        p = at(a, k, -.15); e = p + (out + lean) * (l + .15 * r); mid = p + (out + lean * .6) * l * .55; t = q.uniform(.72, 1.12); u0 = q.uniform(0, .9); V = [p - d * w, p + d * w, p + w_ * w * .6, mid - d * w * .75, mid + d * w * .7, mid + w_ * w * .4, e]
+        F = [(0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4), (2, 0, 3), (2, 3, 5), (3, 4, 6), (4, 5, 6), (5, 3, 6)]; B.add(V, outward(V, F, [(p + w_ * w * .2) + (out + lean) * np.dot(A(v) - p, out) for v in V]), [(u0 + (.03, 0, .05)[j % 3] * (j < 6), v0 + (0, .5, 1)[j // 3] * l) for j in range(7)], [TORN * t * (.62, .95, 1.1)[j // 3] for j in range(7)])
 def limb(B, at, way, l, r, seed, twigs=0, droop=0., tone=None):
     """A dead limb from `at`: crooked, snapped off at its end, with what's left of its twigs."""
     q = np.random.default_rng(seed + 900); way = unit(A(way)); side = unit(np.cross(way, [0, 1, .01])); P = [A(at) - way * r * 1.2]
