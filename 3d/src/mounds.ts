@@ -20,6 +20,8 @@ const reach = (a: number) => 1 + 0.13 * Math.sin(a * 2 + 1) + 0.08 * Math.sin(a 
 
 /** The corners of some mounds: for each, where it is and which way it faces. */
 export function moundsOn(land: Pick<Relief, 'at' | 'slope'>, list: readonly Mound[]): Float32Array {
+  // Over the edge of a bank snow lies thin, for the wind takes it: a hump laid there stood up as a tall pointed cone.
+  list = list.filter((m) => { const d = m.long / S, mid = 2 * land.at(m.x, m.y); return Math.max(mid - land.at(m.x - d, m.y) - land.at(m.x + d, m.y), mid - land.at(m.x, m.y - d) - land.at(m.x, m.y + d)) < 0.3 * m.long; });
   const out = new Float32Array(list.length * EACH * 6); let n = 0;
   for (const m of list) {
     const c = Math.cos(m.turn), s = Math.sin(m.turn), e = 0.04;

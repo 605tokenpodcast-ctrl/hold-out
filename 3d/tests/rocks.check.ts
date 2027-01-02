@@ -14,11 +14,17 @@ vi.mock('../src/models', async (real) => {
   const m = await real<typeof import('../src/models')>(), [kept, snow, trees] = ['rocks', 'logsnow', 'fallen'].map((n) => m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url)))));
   return { ...m, model: (n: string) => (n === 'logsnow' ? snow : n === 'fallen' ? trees : here.yes && n === 'rocks' ? kept : null) };
 });
-const { LAID, heap, rock } = await import('../src/scans'), { BOULDERS, COBBLES, SHARDS } = await import('../src/plants'), { Land, Relief } = await import('../src/land');
+const { GROUND, LAID, heap, onGround, rock } = await import('../src/scans'), { BOULDERS, COBBLES, SHARDS } = await import('../src/plants'), { Land, Relief } = await import('../src/land');
 afterEach(() => { here.yes = true; });
 const runs = (g: THREE.BufferGeometry) => (g.userData.runs as [number, number][]).map((r) => r[1] / 3);
 
 describe('stone', () => {
+  it('knows the ground as it is cut out at banks and ledges, so none of it that stands in the open is taken for buried', () => {
+    const grid = new Float32Array(12).fill(2), at = (x: number, y: number) => (x >= 1 && y >= 0.5 ? -0.8 : 0);
+    onGround({ grid, n: 4, cuts: { at } }); const { data, width, height } = GROUND.value.image as unknown as { data: Float32Array; width: number; height: number }; expect([width, height]).toEqual([4, 3]);
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) expect(data[(j * 4 + i) * 2]).toBeCloseTo(2 + at(i / 2, j / 2), 5);
+    onGround();
+  });
   it('is light to draw, and lighter the further off it is', () => {
     for (const lay of BOULDERS) { const n = runs(heap(lay)); expect(n[0]).toBeLessThan(4200); expect(n[1]).toBeLessThan(960); expect(n[2]).toBeLessThan(340); }
     for (const lay of [SHARDS, COBBLES]) { const n = runs(heap(lay)); expect(n[0]).toBeLessThan(1100); expect(n[1]).toBeLessThan(360); expect(n[1]).toBeLessThan(n[0]); expect(n[2]).toBeLessThan(n[1]); }
