@@ -23,6 +23,9 @@ export const may = (most: number, slow: number, fresh: number, kept: number) => 
 const limits = new WeakMap<object, (most: number) => void>();
 /** Says whether `r`'s picture is being played in: fewer are made at once then. */
 export const playedIn = (r: THREE.WebGLRenderer, playing: boolean) => limits.get(r.getContext())?.(room(playing));
+const firsts = new WeakMap<object, (all: Iterable<WebGLProgram>) => void>();
+/** These are wanted in the picture: of all that wait their turn, they go first. */
+export const hurry = (r: THREE.WebGLRenderer, all: Iterable<WebGLProgram>) => firsts.get(r.getContext())?.(all);
 /**
  * Hands the graphics card its shaders a few at a time, first come first served, but for one that's wanted on the spot.
  * Those a browser has kept from an earlier visit are there in no time: while some of the last few were, many more go at once.
@@ -47,6 +50,7 @@ export function inTurn(gl: WebGL2RenderingContext) {
   gl.getProgramInfoLog = first(gl.getProgramInfoLog); gl.getUniformLocation = first(gl.getUniformLocation); gl.getAttribLocation = first(gl.getAttribLocation);
   gl.getActiveUniform = first(gl.getActiveUniform); gl.getActiveAttrib = first(gl.getActiveAttrib); gl.getUniformBlockIndex = first(gl.getUniformBlockIndex);
   limits.set(gl, (n) => { most = n; });
+  firsts.set(gl, (all) => { const some = [...all].filter((p) => queue.delete(p)), rest = [...queue]; queue.clear(); for (const p of [...some, ...rest]) queue.add(p); });
 }
 /** Something to draw once. */
 interface Speck { root: THREE.Object3D; dispose(): void }

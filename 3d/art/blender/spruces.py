@@ -98,17 +98,27 @@ def ragged():
 
 # ---- The trunk: tapered, a little crooked, swelling into roots, with snags of dead twigs low down.
 def trunk(seed, twigs, upto):
-    r = np.random.default_rng(seed); rows, sides = 22, 14; v, f, t = [], [], []; ph = r.uniform(0.6, 1.0, 5)
-    for i in range(rows + 1):
-        y = -0.3 + (H * 0.95 + 0.3) * (i / rows) ** 1.5; R0 = 0.15 * (1 - np.clip(y / (H * 0.97), 0, 1)) ** 0.85 + 0.006; low = np.clip(1 - y / 0.95, 0, 1.3)
-        for j in range(sides + 1):
-            a = j / sides * 2 * np.pi; q = (a + 0.4) / (2 * np.pi) * 5; ridge = np.sin(np.pi * (q % 1)) ** 1.5 * ph[int(np.floor(q)) % 5]; lump = 1 + 0.05 * np.sin(3 * a + y * 2.1) + 0.03 * np.sin(5 * a - y * 3.7)
-            rr = R0 * lump + low ** 4.5 * 0.26 * ridge + low * 0.02; off = A([0.02 * np.sin(y * 0.9), 0, 0.02 * np.cos(y * 1.2) - 0.02]) * min(1, max(0, y) / 2); v.append(A([np.sin(a) * rr, y, np.cos(a) * rr]) + off); t.append([j / sides, y / 1.15])
-    for i in range(rows):
-        for j in range(sides): a = i * (sides + 1) + j; f.append([a, a + 1, a + sides + 2, a + sides + 1])
-    lowf = []; ri = [0, 3, 5, 7, 10, 14, 18, rows]; ci = [0, 2, 4, 6, 8, 10, 12, sides]
-    for i, i2 in zip(ri, ri[1:]):
-        for j, j2 in zip(ci, ci[1:]): p, q = i * (sides + 1), i2 * (sides + 1); lowf.append([p + j, p + j2, q + j2, q + j])
+    """Its foot has twice as many sides as the rest. The roots spread as they come down, each its own way and as far as it likes, and get narrower as they go; they end well under the ground, which the game lays them along (`FOOT` in src/plants.ts)."""
+    r = np.random.default_rng(seed); v, f, t = [], [], []; fine, sides = 28, 14; q = np.random.default_rng(seed + 100)
+    ys = [-0.38, -0.2, -0.08, 0.0, 0.07, 0.16, 0.29, 0.48, 0.78, 1.2]; ys += [1.2 + (H * 0.95 - 1.2) * (i / 13) ** 1.15 for i in range(1, 14)]; split = 9
+    r.uniform(0.6, 1.0, 5); n = 5 + seed % 2; at = (np.arange(n) + q.uniform(-.28, .28, n)) / n * 2 * np.pi; far = q.uniform(0.35, 0.85, n); bend = q.uniform(-.5, .5, n); start = []
+    def ring(y, k):
+        start.append(len(v)); R0 = 0.15 * (1 - np.clip(y / (H * 0.97), 0, 1)) ** 0.85 + 0.006; low = np.clip(1 - y / 1.05, 0, 1.19)                        # (and from there straight down, for where a bank falls away under it)
+        for j in range(k + 1):
+            a = j / k * 2 * np.pi; lump = 1 + 0.05 * np.sin(3 * a + y * 2.1) + 0.03 * np.sin(5 * a - y * 3.7); out = 0
+            for c, l, b_ in zip(at, far, bend): d = (a - c - b_ * max(0, low - .55) + np.pi) % (2 * np.pi) - np.pi; out = max(out, l * np.exp(-(d / (.62 - .40 * min(low, 1.1))) ** 2))
+            rr = R0 * lump + 0.24 * low ** 4.2 * out + 0.10 * low ** 2 * out ** 2 + 0.20 * min(low, 1.12) ** 14 * out ** 2 + low * 0.02 + 0.012 * low * np.sin(9 * a + 3 * y + seed); off = A([0.02 * np.sin(y * 0.9) * (y > 0), 0, 0.02 * np.cos(y * 1.2) - 0.02]) * min(1, max(0, y) / 2); v.append(A([np.sin(a) * rr, y, np.cos(a) * rr]) + off); t.append([j / k, (y - 0.9 * (rr - R0 * lump)) / 1.15])
+    def band(p, q_, k, step=1, into=f):
+        for j in range(0, k, step): a, b_ = p + j, q_ + j; into += [[a, a + step, b_ + step], [a, b_ + step, b_]]
+    for i, y in enumerate(ys): ring(y, fine if i <= split else sides)
+    for i in range(len(ys) - 1):
+        if i != split: band(start[i], start[i + 1], fine if i < split else sides)
+        else:                                                                                            # from two sides to one
+            for j in range(sides): a, b_ = start[i] + 2 * j, start[i + 1] + j; f.extend([[a, a + 1, b_], [a + 1, b_ + 1, b_], [a + 1, a + 2, b_ + 1]])
+    lowf = []; ri = [0, 3, 5, 7, 9]; up = [split, 12, 15, 18, len(ys) - 1]                                      # seven sides and few rows for its shadow
+    for i, i2 in zip(ri, ri[1:]): band(start[i], start[i2], fine, 4, lowf)
+    for j in range(7): a, b_ = start[split] + 4 * j, start[up[1]] + 2 * j; lowf += [[a, a + 4, b_ + 2], [a, b_ + 2, b_]]
+    for i, i2 in zip(up[1:], up[2:]): band(start[i], start[i2], sides, 2, lowf)
     v, f, t = A(v), A(f), A(t); shade = np.repeat((0.55 + 0.45 * np.clip(v[:, 1:2] / 0.5, 0, 1)) * (1 - 0.60 * np.clip((v[:, 1:2] - upto) / 1.6, 0, 1)), 3, 1) * [0.8, 0.86, 0.92]; sv, sf, n = [], [], 0
     def stick(a, b, r0):
         nonlocal n; d = unit(b - a); s1 = unit(np.cross(d, [0, 1, 0.1])); s2 = np.cross(d, s1); sv.append(A([a + (s1 * np.cos(k) + s2 * np.sin(k)) * r0 for k in (0, 2.09, 4.19)] + [b])); sf.append(A([[0, 1, 3], [1, 2, 3], [2, 0, 3]]) + n); n += 4

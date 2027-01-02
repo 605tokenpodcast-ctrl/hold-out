@@ -32,7 +32,7 @@ export function rootsOf(land: Ground, t: Rooted, sides: number, clear: readonly 
       if (kids && k > 0.22 && u() < 0.22) { kids--; run(x, z, way + (u() < 0.5 ? -1 : 1) * (0.45 + u() * 0.5), rr * 0.68, long * (1 - k) * (0.6 + u() * 0.4), 0); }
       way += (Math.sin(i * 0.55 + slow) * 0.11 + (u() - 0.5) * 0.20 + bend / n) * (k < 0.08 ? 0.3 : 1); x += Math.cos(way) * long / n; z += Math.sin(way) * long / n;
     }
-    if (line.length > 3) out.push(trunk(line, r, sides, [false, false], t.id + out.length));
+    if (line.length > 3) { const g = trunk(line, r, sides, [false, false], t.id + out.length), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) + 8); out.push(g); } // (by which the bark's shader knows a root: less moss grows on one)
   };
   for (let i = 0; i < n; i++) { const a = first + (i + (u() - 0.5) * 0.6) / n * 6.283; run(t.x * S + Math.cos(a) * t.r * 0.8, t.y * S + Math.sin(a) * t.r * 0.8, a, (0.042 + 0.032 * u()) * big, (1.4 + 2.2 * u()) * big, 1 + Math.floor(u() * 1.99)); }
   return out;
@@ -46,7 +46,7 @@ export function droppedBy(land: Ground, t: Rooted, clear: readonly Clear[] = [])
     for (let i = 0; i <= n; i++) { const k = i / n, w = way + bend * (k - 0.5); r.push(thick(k)); line.push([x, land.at(x / S, z / S) + over, z]); x += Math.cos(w) * long / n; z += Math.sin(w) * long / n; }
     // Stiff: it lies on the two highest places under it.
     const a = line[0][1], b = line[n][1]; let up = 0; for (let i = 1; i < n; i++) up = Math.max(up, line[i][1] - (a + (b - a) * i / n)); for (let i = 0; i <= n; i++) line[i][1] = a + (b - a) * i / n + up;
-    const g = trunk(line, r, 4, [false, false], t.id + out.length), c = g.attributes.color.array; for (let i = 0; i < c.length; i++) c[i] *= grey; out.push(g);
+    const g = trunk(line, r, 4, [false, false], t.id + out.length), c = g.attributes.color.array, uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) + 8); for (let i = 0; i < c.length; i++) c[i] *= grey; out.push(g);
   };
   const free = (x: number, z: number) => !clear.some((c) => Math.hypot(x / S - c.x, z / S - c.y) < c.r);
   for (let i = 0, n = 11 + u() * 9; i < n; i++) {

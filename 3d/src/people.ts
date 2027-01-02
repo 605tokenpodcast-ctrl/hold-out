@@ -20,7 +20,7 @@ import { BODY } from './walks';
 import { FACE, POSE, SKIN, mixed, shown, stance, type Need, type Needs } from './needs';
 import { KEYS, REST, type Hold } from './hold';
 import { FireProps, firePose, fireTools, type FireTool } from './firepose';
-import { PROPS } from './acts/late';
+import { COVERS, PROPS } from './acts/late';
 import { Stuffs } from './acts/stuff';
 import type { Textures } from './paint';
 import { Build, STEEL, U, clamp, dispose, mix, patch } from './kit';
@@ -412,7 +412,7 @@ export class Person {
     for (const p of props) {
       const n = (seen[p.what] = (seen[p.what] ?? 0) + 1), key = `${p.what}#${n}`; let o = this.things.get(key);
       if (!o) { const make = PROPS[p.what]; if (!make) continue; o = make(this.stuffs).group(true, true); o.traverse((m) => { m.userData.small = true; }); this.things.set(key, o); this.root.add(o); }
-      o.visible = true; o.scale.setScalar(p.size ?? 1);
+      o.visible = true; o.scale.setScalar(p.size ?? 1); if (p.age !== undefined) COVERS[p.what]?.(o, p.age);
       const [dx, dy, dz] = p.dir ?? [0, 0, -1], [ux, uy, uz] = p.up ?? [0, 1, 0], [x, y, z] = p.at ?? [0, 0, 0]; _z.set(-dx, -dy, -dz).normalize(); _y.set(ux, uy, uz).addScaledVector(_z, -_z.dot(_y)).normalize(); _x.crossVectors(_y, _z);
       o.quaternion.setFromRotationMatrix(_m.makeBasis(_x, _y, _z)); o.position.set(x, y, z);
       if (p.hand) { const i = p.hand === 'R' ? 1 : 0, f = this.fists[i]; o.quaternion.premultiply(f.turn); o.position.applyQuaternion(f.turn).add(f.at); } else if (st.ground && y < 0.85) o.position.y += this.surface(st, x * c + z * s, z * c - x * s) * (1 - smooth((y - 0.25) / 0.6));
@@ -636,8 +636,8 @@ export class Person {
     if (this.shoes) for (const s of this.shoes.pair) s.group.visible = shod;
     let sag = 0; for (let n = 0; n < 2; n++) LIMB.forEach((l, i) => {
       const hip = _a.copy(l.hip).applyQuaternion(Q[B.pelvis]).add(hips), d = _b.copy(target[i]).sub(hip), far = (l.thigh + l.shin) * 0.998, flatLen = Math.hypot(d.x, d.z);
-      // A foot in the air may trail out of reach; as it comes down, or has just left, the hips give.
-      if (d.length() > far) { const by = (-d.y - Math.sqrt(Math.max(0.05, far * far - flatLen * flatLen))) * (walked ? (this.walker.feet[i].held ? 1 : 0) : 1 - smooth(this.off[i] / 0.09)); hips.y -= by; sag += by; }
+      // A foot in the air may trail out of reach; as it comes down, or has just left, the hips give. (They only ever come down for it: lying with your legs out straight, you'd float.)
+      if (d.length() > far) { const by = Math.max(0, -d.y - Math.sqrt(Math.max(0.05, far * far - flatLen * flatLen))) * (walked ? (this.walker.feet[i].held ? 1 : 0) : 1 - smooth(this.off[i] / 0.09)); hips.y -= by; sag += by; }
     });
     if (walked) { hips.y += sag; const to = Math.min(0.3, sag), q = Math.exp(-dt * 34), o = floor.sag - to, j = floor.down + 34 * o; floor.sag = to + (o + j * dt) * q; floor.down = (floor.down - j * 34 * dt) * q; hips.y -= floor.sag; } else floor.sag = floor.down = 0;
     // (Twice over at work, if need be: a knee that would go into the ground bears you up.)
@@ -649,7 +649,7 @@ export class Person {
     }); }
     this.near[2] = hips.y - land(hips.x, hips.z);
     // Back: the lean and twist shared out up the spine; the pack rides on it a beat behind.
-    const lean = J.lean - over.z * 0.8, tw = J.twist, spine = Q[B.spine].setFromEuler(_e.set(-lean * 0.62, mix(J.pyaw, tw, 0.5), J.roll * 0.5 - this.bank * 0.85, 'YXZ')), shake = this.shiver(now, st);
+    const lean = J.lean - over.z * 0.8, tw = J.twist, spine = Q[B.spine].setFromEuler(_e.set(-lean * mix(0.62, 1, smooth((-lean - 0.9) / 0.5)), mix(J.pyaw, tw, 0.5), J.roll * 0.5 - this.bank * 0.85, 'YXZ')), shake = this.shiver(now, st);
     const chest = Q[B.chest].setFromEuler(_e.set(-lean + shake * 0.012 + this.chest * 0.014, tw + shake * 0.03, J.roll - this.bank + shake * 0.014, 'YXZ'));
     this.joint('spine', hips, Q[B.pelvis]); this.joint('chest', P[B.spine], spine); this.joint('neck', P[B.chest], chest);
     // The head keeps level and looks where you're going, whatever the shoulders do.
@@ -664,7 +664,7 @@ export class Person {
     const g_ = _b.set(0, -1, 0).applyQuaternion(_q.copy(chest).invert()); this.slid.set(g_.x * 0.05, (1 + g_.y) * 0.02, 0); P[B.pack].add(_a.copy(this.slid).applyQuaternion(chest)); Q[B.pack].multiply(_q.setFromAxisAngle(_a.set(0, 0, 1), g_.x * 0.3));
     const off = clamp(J.off); if (off > 0.001) {
       // Off by the right shoulder strap, round by your side, and stood on the ground there; the right hand has it by the top all the way.
-      const k = smooth(off), swing = Math.sin(Math.PI * k), [x, z] = SETDOWN; _b.set(x, 0.41 + land(x, z), z); const by = _a.copy(P[B.pack]).lerp(_b, k); by.x += swing * 0.2; by.y += swing * 0.12; P[B.pack].copy(by);
+      const k = smooth(off), swing = Math.sin(Math.PI * k), [x, z] = SETDOWN; _b.set(x, 0.41 + (abed && st.ground ? clamp(st.ground(x * cy + z * sy, z * cy - x * sy), -0.45, 0.45) : land(x, z)), z); const by = _a.copy(P[B.pack]).lerp(_b, k); by.x += swing * 0.2; by.y += swing * 0.12; P[B.pack].copy(by);
       Q[B.pack].slerp(_q.setFromEuler(_e.set(-0.1, 0.5, 0.04, 'YXZ')), k);
     }
     // Tool, then arms: free ones swing from the shoulder, held ones reach for their grip.

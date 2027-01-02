@@ -7,7 +7,7 @@ import { SWELL } from '../src/art/bedrock';
 import { S } from '../src/kit';
 import type { Textures } from '../src/paint';
 import { FALLEN, fallen } from '../src/logs';
-import { BoulderSnow, blank, capOf, capped, heaped, settle } from '../src/rocks';
+import { BoulderSnow, blank, capOf, capped, heaped, rounded, settle } from '../src/rocks';
 
 const here = vi.hoisted(() => ({ yes: true }));
 vi.mock('../src/models', async (real) => {
@@ -90,6 +90,15 @@ describe('stone', () => {
       }
     }
   });
+  it('close by it has a corner more on every edge, with no gap between, and bulges only a little', () => {
+    for (const name of FALLEN) {
+      const geo = capOf(name)!, fine = rounded(geo), p = fine.attributes.position, was = geo.attributes.position, ix = [...fine.index!.array], open = (list: ArrayLike<number>) => { const n = new Map<string, number>(); for (let i = 0; i < list.length; i += 3) for (let e = 0; e < 3; e++) { const a = list[i + e], b = list[i + (e + 1) % 3], k = `${Math.min(a, b)}|${Math.max(a, b)}`; n.set(k, (n.get(k) ?? 0) + 1); } return [...n.values()].filter((v) => v === 1).length; };
+      expect(rounded(geo)).toBe(fine); expect(ix.length).toBe(geo.index!.count * 4); expect(open(ix)).toBe(open(geo.index!.array) * 2); expect([...p.array].every(Number.isFinite)).toBe(true);
+      for (let i = 0; i < was.count; i++) expect(p.getX(i)).toBe(was.getX(i));
+      geo.computeBoundingBox(); fine.computeBoundingBox(); const a = geo.boundingBox!, b = fine.boundingBox!; expect(b.min.distanceTo(a.min)).toBeLessThan(0.04); expect(b.max.distanceTo(a.max)).toBeLessThan(0.04);
+      for (let i = 0; i < fine.attributes.normal.count; i++) expect(Math.hypot(fine.attributes.normal.getX(i), fine.attributes.normal.getY(i), fine.attributes.normal.getZ(i))).toBeCloseTo(1, 1);
+    }
+  });
   it('begins with everything the ground\'s shader reads, or that would be made twice over', () => {
     const snow = new BoulderSnow(new Land(generateWorld(12345), {} as Textures)).mesh.geometry;
     for (const g of [blank(), snow]) for (const [name, size] of [['position', 3], ['normal', 3], ['cover', 4], ['color', 3]] as const) expect(g.getAttribute(name)?.itemSize, name).toBe(size);
@@ -99,5 +108,6 @@ describe('stone', () => {
     snow.lay([tree], 0.4, true); expect(snow.mesh.visible).toBe(false);
     snow.lay([tree], 1, true); expect(snow.mesh.visible).toBe(true); const x = first(), was = snow.mesh.geometry; snow.lay([tree], 1, true); expect(snow.mesh.geometry).toBe(was);
     m[12] += 3; snow.lay([tree], 1, true); expect(first()).toBeCloseTo(x + 3, 3);
+    const few = snow.mesh.geometry.index!.count; snow.lay([{ ...tree, close: true }], 1, true); expect(snow.mesh.geometry.index!.count).toBe(few * 4); snow.lay([{ ...tree, close: true }], 1, false); expect(snow.mesh.geometry.index!.count).toBe(few);
   });
 });

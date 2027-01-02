@@ -15,3 +15,11 @@ def read(p):
             for r in q['runs']: F.append(np.frombuffer(b,'<u2',r,at).reshape(-1,3)); at+=pad(r*2)
         out[g['name']]=dict(p=P.copy(),uv=U.copy(),n=N.copy(),c=C,f=F,uvat=ut,g=g)
     assert at==len(b) or any('morphs' in g for g in h['groups']),(at,len(b)); return out,b
+def drop(p,names):
+    """Takes models out of a .bin that have no morphs, and writes it again."""
+    b=open(p,'rb').read(); n=struct.unpack('<I',b[:4])[0]; h=json.loads(b[4:4+n]); at=4+n; keep=[]; blobs=[]
+    for g in h['groups']:
+        assert 'morphs' not in g; c=g['corners']; l=pad(c*6)+pad(c*4)+pad(c*3)*(1+bool(g['bright'])+bool(g['tone'])+(g['stains'] or 0))+(2*pad(c*4) if g['bones'] else 0)+sum(pad(r*2) for q in g['parts'] for r in q['runs'])
+        if g['name'] not in names: keep.append(g); blobs.append(b[at:at+l])
+        at+=l
+    assert at==len(b); t=json.dumps({**h,'groups':keep},separators=(',',':')).encode(); t+=b' '*(-len(t)%4); open(p,'wb').write(struct.pack('<I',len(t))+t+b''.join(blobs))

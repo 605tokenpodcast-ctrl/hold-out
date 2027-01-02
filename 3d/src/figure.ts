@@ -248,7 +248,7 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THR
         ${medic ? '' : HAT}
         // Uneven with wear and weather: blotches, and paler where the sun and the straps get at it.
         float blot = vnoise(vOP.xy * vec2(17.0, 12.0) + vOP.z * 13.0) * 0.6 + vnoise(vOP.yx * 41.0 + vOP.z * 37.0) * 0.4, top = smoothstep(0.35, 0.95, normalize(vON).y) * vWeave.x;
-        diffuseColor.rgb *= 1.0 + weaveH * 0.8 + (blot - 0.5) * 0.42 * any;
+        diffuseColor.rgb *= 1.0 + weaveH * 0.8 + (blot - 0.5) * 0.7 * any;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3333))) * vec3(1.55, 1.3, 1.1) + 0.006, top * (0.08 + 0.3 * blot));
         // Dirt: splashed up the boots and shins, ground into the knees, the seat of the coat's hem and the cuffs.
         float up = vOP.y, arm = abs(vOP.x), knee = exp(-pow((up - 0.5) / 0.075, 2.0)) * smoothstep(0.2, -0.5, normalize(vON).z), hem = smoothstep(0.86, 0.72, up) * step(0.6, up) * vWeave.x, cuff = smoothstep(0.44, 0.55, arm);
@@ -275,7 +275,7 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THR
         normal = normalize(abs(det) * normal - deep * sign(det) * (h.x * r1 + h.y * r2)); } }`,
     // Cloth is rough, so it stays bright toward its edges, and its nap catches light there.
     light: 'mix(max(ndl, 0.0), smoothstep(-0.12, 1.0, ndl) * 0.96, min(1.0, dot(vWeave.xyz, vec3(1.0))))',
-    glow: `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))), nap = dot(vWeave.xyz, vec3(1.0)); outgoingLight += uBounce * (diffuseColor.rgb + 0.035) + (uSkyC * (0.05 + diffuseColor.rgb) * 0.4 + reflectedLight.directDiffuse * 0.5) * e * e * (0.35 + 0.65 * e) * (0.35 + nap) * (1.0 - 0.6 * uWet); }`,
+    glow: `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))), nap = dot(vWeave.xyz, vec3(1.0)); outgoingLight += uBounce * (diffuseColor.rgb * 1.25 + 0.008) + (uSkyC * (0.05 + diffuseColor.rgb) * 0.4 + reflectedLight.directDiffuse * 0.5) * 0.35 * e * e * (0.35 + 0.65 * e) * (0.35 + nap) * (1.0 - 0.6 * uWet); }`,
   });
 }
 /**

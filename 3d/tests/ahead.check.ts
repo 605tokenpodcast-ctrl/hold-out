@@ -1,7 +1,7 @@
 /** Shaders made before they're needed: nothing in camp, in a room or on a medic stops the picture when it first shows. */
 import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ASIDE, Ahead, EVERY, inTurn, may, playedIn, room, type Coming } from '../src/ahead';
+import { ASIDE, Ahead, EVERY, hurry, inTurn, may, playedIn, room, type Coming } from '../src/ahead';
 import { CampMats } from '../src/camp';
 import { shaderKeeper } from '../src/host';
 import { Build } from '../src/kit';
@@ -106,6 +106,15 @@ describe('how many are made at once', () => {
       const { gl, sent, done } = maker(); inTurn(gl); playedIn({ getContext: () => gl } as unknown as THREE.WebGLRenderer, false); for (let i = 0; i < 200; i++) gl.linkProgram(p(i));
       for (let t = 0; t < 40; t++) { for (const k of sent) if (k !== 7) done.add(k); vi.advanceTimersByTime(5); } // (number 7 isn't among the kept ones, and takes its time)
       expect(sent).toHaveLength(200);
+    } finally { vi.useRealTimers(); }
+  });
+  it('lets those the picture waits for go before all others, and loses none', () => {
+    vi.useFakeTimers();
+    try {
+      const { gl, sent, done } = maker(), r = { getContext: () => gl } as unknown as THREE.WebGLRenderer; inTurn(gl); playedIn(r, true); const n = room(true), all = Array.from({ length: n + 6 }, (_, i) => i + 1);
+      for (const k of all) gl.linkProgram(p(k)); hurry(r, [p(n + 5), p(1), p(n + 3)]); // (the first is on its way already)
+      done.add(1); vi.advanceTimersByTime(10); done.add(2); done.add(n + 5); vi.advanceTimersByTime(10); expect(sent.slice(n, n + 2)).toEqual([n + 5, n + 3]);
+      for (const k of all) done.add(k); vi.advanceTimersByTime(50); expect([...sent].sort((a, b) => a - b)).toEqual(all);
     } finally { vi.useRealTimers(); }
   });
   it('changes nothing where they are made on the spot', () => { const { gl, sent } = maker(false), was = gl.linkProgram; inTurn(gl); expect(gl.linkProgram).toBe(was); for (let i = 0; i < 40; i++) gl.linkProgram(p(i)); expect(sent).toHaveLength(40); });
