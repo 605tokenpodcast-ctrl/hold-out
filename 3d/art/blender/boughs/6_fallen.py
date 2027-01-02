@@ -61,13 +61,20 @@ def broken(B, c, out, s, o, r, long, rim, q, flat=1., v0=0.):
         p = at(a, k, -.15); e = p + (out + lean) * (l + .15 * r); mid = p + (out + lean * .6) * l * .55; t = q.uniform(.72, 1.12); u0 = q.uniform(0, .9); V = [p - d * w, p + d * w, p + w_ * w * .6, mid - d * w * .75, mid + d * w * .7, mid + w_ * w * .4, e]
         F = [(0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4), (2, 0, 3), (2, 3, 5), (3, 4, 6), (4, 5, 6), (5, 3, 6)]; B.add(V, outward(V, F, [(p + w_ * w * .2) + (out + lean) * np.dot(A(v) - p, out) for v in V]), [(u0 + (.03, 0, .05)[j % 3] * (j < 6), v0 + (0, .5, 1)[j // 3] * l) for j in range(7)], [TORN * t * (.62, .95, 1.1)[j // 3] for j in range(7)])
 def limb(B, at, way, l, r, seed, twigs=0, droop=0., tone=None):
-    """A dead limb from `at`: crooked, snapped off at its end, with what's left of its twigs."""
+    """A dead limb from `at`: crooked, thick where it grew out, with knots, snapped off at its end, and what's left of its twigs, each round: you may stand right beside it."""
     q = np.random.default_rng(seed + 900); way = unit(A(way)); side = unit(np.cross(way, [0, 1, .01])); P = [A(at) - way * r * 1.2]
     for k in (.35, .7, 1.): P.append(A(at) + way * l * k + (side * q.normal(0, .07) + A([0, 1, 0]) * (q.normal(0, .05) - droop * k * k)) * l)
-    tone = BARK * q.uniform(.75, 1.1) if tone is None else tone; n, m = (3, 3) if B.low else (5 if r > .022 else 4, 4); round_(B, P, (r * 1.45, r, r * .8, r * .45), n, m, seed, tone, .04, (None, None if B.low else 1.6), .25, .5)
-    if B.low: return
+    tone = BARK * q.uniform(.75, 1.1) if tone is None else tone
+    if B.low: round_(B, P, (r * 1.45, r, r * .8, r * .45), 3, 3, seed, tone, .04, (None, None), .25, .5); return
+    n, m = (8 if r > .022 else 6), (9 if l > .5 else 7); z = np.random.default_rng(seed + 7000); L = curve(P, m); u_, w_ = side, np.cross(way, side); th = np.interp(np.linspace(0, 1, m), (0, .12, .35, .7, 1), (1.75, 1.15, 1., .8, .5)) * r
+    for i in range(1, m - 1): L[i] = L[i] + (u_ * z.normal(0, .30) + w_ * z.normal(0, .30)) * r; th[i] *= 1 + .16 * (i % 2) * z.uniform(.2, 1)           # crooked from knot to knot, and thicker at them
+    round_(B, L, th, n, m, seed, tone, .07, (None, None), .25, .5); e, t = L[-1], unit(L[-1] - L[-2]); a_ = unit(np.cross(t, [.01, 1, 0])); b_ = np.cross(t, a_); R = th[-1]; last = z.uniform(0, 6.28)
+    # Where it snapped: bare wood in the bark's ring, drawn out into splinters down the side that let go last.
+    out = lambda a, k, h: e + (a_ * np.cos(a) + b_ * np.sin(a)) * R * k + t * R * h; ang = np.arange(n) / n * 6.2832; long = [.35 + 2.6 * clamp(.5 + .5 * np.cos(x - last)) ** 2 * z.uniform(.5, 1.1) for x in ang]; V = [out(x, 1.0, -.10) for x in ang] + [out(x + .2, .74, g_) for x, g_ in zip(ang, long)] + [out(0, 0, -.15)]
+    F = [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)] + [(n + k, n + (k + 1) % n, 2 * n) for k in range(n)]; B.add(V, outward(V, F, [e - t * R * 2.5] * len(V)), [(k / n * .25, 0) for k in range(n)] + [(k / n * .25, .05) for k in range(n)] + [(.12, .1)], [TORN * .45] * n + [TORN * .85] * n + [TORN * .35])
     for i in range(twigs):
-        k = q.uniform(.30, .95); L = curve(P, 9); p = L[int(k * 8)]; d = unit(way * .7 + side * q.choice([-1, 1]) * q.uniform(.5, 1.) + A([0, 1, 0]) * q.normal(-.1, .3)); ln = l * q.uniform(.22, .45); e = p + d * ln + A([0, -.10 * ln, 0]); rr = max(.005, r * .32); u = unit(np.cross(d, [0, 1, .01])); w = np.cross(d, u); V = [p + (u * np.cos(a) + w * np.sin(a)) * rr for a in (0, 2.094, 4.189)] + [e]; F = [(0, 1, 3), (1, 2, 3), (2, 0, 3)]; B.add(V, outward(V, F, [p] * 4), [(0, 0), (.1, 0), (.2, 0), (.1, ln)], [tone * .9] * 4)
+        k = q.uniform(.30, .95); C = curve(P, 9); p = C[int(k * 8)]; d = unit(way * .7 + side * q.choice([-1, 1]) * q.uniform(.5, 1.) + A([0, 1, 0]) * q.normal(-.1, .3)); ln = l * q.uniform(.22, .45); rr = max(.005, r * .32); p = L[int(np.argmin(np.linalg.norm(L - p, axis=1)))]; g_ = unit(np.cross(d, [z.normal(), z.normal(), z.normal()]))
+        D = [p, p + d * ln * .36 + g_ * ln * .05, p + d * ln * .70 - g_ * ln * .07 - A([0, .03 * ln, 0]), p + d * ln + g_ * ln * .04 - A([0, .10 * ln, 0])]; round_(B, D, (rr * 1.25, rr, rr * .75, rr * .22), 4, 4, seed * 31 + i, tone * .92, .05, (None, None), .2, .25)
 def along(info, x, a):
     """A place on a trunk's skin: `x` 0..1 along it, `a` round it from straight up. And the way out."""
     L, T, s, o, r = info; i = min(int(x * (len(L) - 1)), len(L) - 2); f = x * (len(L) - 1) - i; p, t, rr = L[i] * (1 - f) + L[i + 1] * f, unit(T[i] * (1 - f) + T[i + 1] * f), r[i] * (1 - f) + r[i + 1] * f; up = unit(A([0, 1, 0]) - t * t[1]); sd = np.cross(t, up); w = up * np.cos(a) + sd * np.sin(a); return p + w * rr * .86, w, t
