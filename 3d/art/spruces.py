@@ -16,7 +16,7 @@ A = np.array; look = sys.argv[2] if len(sys.argv) > 2 else None; only = sys.argv
 N, X, PX = 2048, 2, 820                                                               # the picture's size, how much finer it's drawn, and its dots to a metre
 #        left, top, wide, high; where the stem starts in it (dots from its left, from its top)
 CELLS = dict(top1=(0, 0, 720, 900, 360, 890), top2=(720, 0, 720, 900, 360, 890), leader=(1440, 0, 360, 900, 180, 894), small=(1440, 1324, 608, 724, 304, 716),
-             side1=(0, 900, 1000, 424, 8, 84), side2=(1000, 900, 1048, 424, 8, 84), thin=(0, 1324, 1000, 360, 8, 84), dead=(0, 1684, 1000, 364, 8, 150))
+             side1=(0, 900, 1000, 424, 8, 84), side2=(1000, 900, 1048, 424, 8, 84), thin=(0, 1324, 1000, 360, 8, 84), dead=(0, 1684, 1000, 364, 8, 150), shoots=(1006, 1330, 432, 356, 0, 0))
 FINE = 0.64                                                                              # dots here (drawn finer) to one of the photograph: needles 1.6 cm long
 def unit(v): return v / max(1e-9, float(np.hypot(*v)))
 
@@ -155,7 +155,39 @@ def load(name, lines, seed):
     high = np.maximum(gaussian_filter(high, 1.4), gaussian_filter(high, 5) * 0.98); dy, dx = np.gradient(high); n = 1 / np.sqrt(1 + 1.2 * (dx * dx + dy * dy)); sunny = np.clip(((0.25 * dx + 1.15 * dy + 0.85) if aside else (1.05 * dx * 0.55 + 1.05 * dy * 0.45 + 1)) * n * (0.78 if aside else 0.72), 0, 1.3); pit = np.clip((high - gaussian_filter(high, 7)) / 7, -1, 0.6)
     return np.clip(0.50 + 0.36 * sunny + 0.22 * pit, 0, 1), np.clip(high / (0.0165 * PX), 0, 1)
 
+def shoots(seed, each=4, long=0.13):
+    """Four shoots from close to, side by side, foot down, `long` metres each: needle by needle, as they stand all round the twig and lean forward. A tree within a few steps of you wears these one by one (`twigged` in src/needles.ts).
+    This year's, pale toward its tip and shut with a bud; two older ones, one of them forked; and one that has lost many of its needles."""
+    _, _, w, h, _, _ = CELLS['shoots']; one = w // each; Z = 4; r = np.random.default_rng(seed); P = h * Z / (long * 1.03); col, face, cov, deep, light = np.zeros((h * Z, w * Z, 3), np.float32), np.zeros((h * Z, w * Z, 3), np.float32), np.zeros((h * Z, w * Z), np.float32), np.zeros((h, w)), np.zeros((h, w))
+    def stroke(a, b, w0, w1, c0, c1, nx, pale=0.0):
+        """A needle or a bit of twig from a to b (dots), rounded, `nx` how far to the right it faces. `pale`: the light lines along it."""
+        (x0, y0), (x1, y1) = a, b; m = max(w0, w1) + 2; bx0, bx1, by0, by1 = max(0, int(min(x0, x1) - m)), min(w * Z, int(max(x0, x1) + m)), max(0, int(min(y0, y1) - m)), min(h * Z, int(max(y0, y1) + m))
+        if bx1 <= bx0 or by1 <= by0: return
+        gx, gy = np.meshgrid(np.arange(bx0, bx1), np.arange(by0, by1)); dx, dy = x1 - x0, y1 - y0; l = max(1e-6, np.hypot(dx, dy)); t = ((gx - x0) * dx + (gy - y0) * dy) / l ** 2; off = ((gx - x0) * dy - (gy - y0) * dx) / l; tc = np.clip(t, 0, 1); half = np.maximum((w0 + (w1 - w0) * tc ** 2.2) / 2, 0.3)
+        a_ = np.clip(half + 0.5 - np.hypot(off, (t - tc) * l), 0, 1)[..., None]; u = np.clip(off / half, -1, 1); k = slice(by0, by1), slice(bx0, bx1); c = (A(c0) + (A(c1) - A(c0)) * tc[..., None]) * (0.62 + 0.46 * np.sqrt(1 - u * u))[..., None] * (1 + pale * (np.abs(np.abs(u) - 0.45) < 0.2))[..., None]
+        col[k] = col[k] * (1 - a_) + c * a_; face[k] = face[k] * (1 - a_) + np.dstack([u * dy / l * 0.6 + nx * 0.55, u * dx / l * 0.6, np.full(u.shape, 0.75)]) * a_; cov[k] = cov[k] * (1 - a_[..., 0]) + a_[..., 0]
+    for j in range(each):
+        x0 = (j + 0.5) * one * Z; thin, fresh = (1.0, 1.0, 0.95, 0.52)[j], (1.0, 0.45, 0.55, 0.15)[j]; green, tip, bark = A([0.036, 0.063, 0.020]), A([0.114, 0.152, 0.042]), A([0.125, 0.078, 0.045]) * (1.15 if j == 0 else 0.85)
+        bend = r.uniform(-0.04, 0.04); axes = [(lambda t, b_=bend, x0=x0: A([x0 + b_ * one * Z * 2.2 * t * t, h * Z * (0.995 - 0.90 * t)]), 1.0, 0.0)]
+        if j == 2: o = axes[0][0](0.36); axes.append((lambda t, o=o: o + A([one * Z * 0.27 * t, -h * Z * 0.33 * t]), 0.38, 0.55))
+        for on, size, _ in axes:
+            n = int(190 * thin * size * (1.15 if size < 1 else 1)); need = []
+            for i in range(n):
+                t = (i + r.uniform(0, 1)) / n * 0.97 + 0.01; ph = r.uniform(0, 2 * np.pi); lean = np.radians(r.uniform(44, 62) * (1 - 0.55 * t ** 3) ) ; l = P * r.uniform(0.0125, 0.0175) * (0.85 if size < 1 else 1) * (1 - 0.25 * t ** 4) * min(1, 0.6 + t * 4); need.append((np.cos(ph), t, np.sin(ph), lean, l, r.uniform(0.8, 1.2), r.random()))
+            need.sort(); cut = next((k for k, q in enumerate(need) if q[0] > 0), 0)
+            for k, (near, t, aside, lean, l, tone, q) in enumerate(need):
+                if k == cut:
+                    for m in range(12): stroke(on(m / 12 * 0.97), on((m + 1.1) / 12 * 0.97), P * 0.0034 * (1 - 0.4 * m / 12) * size ** 0.3, P * 0.0031 * (1 - 0.4 * m / 12) * size ** 0.3, bark, bark * 1.08, 0)
+                a = on(t); up = unit(on(min(1, t + 0.02)) - on(t)); right = A([-up[1], up[0]]); d = right * aside * np.sin(lean) + up * np.cos(lean); b_ = a + d * l + A([0, 0]); k_ = tone * (0.46 + 0.34 * (near + 1)) * (0.8 + 0.25 * t); g0 = green * k_; g1 = (green * (1 - fresh * t ** 0.7 * 0.75) + tip * (fresh * t ** 0.7 * 0.75 + 0.12)) * k_ * 1.18
+                if q < (0.03 if j < 3 else 0.16): g0, g1 = A([0.11, 0.062, 0.026]) * k_, A([0.15, 0.085, 0.034]) * k_
+                mid = a + d * l * 0.55 + up * l * 0.02; e = b_ + up * l * 0.10; stroke(a, mid, P * 0.00125, P * 0.00135, g0, (g0 + g1) / 2, aside, 0.22 if q > 0.5 else 0); stroke(mid, e, P * 0.00135, P * 0.00035, (g0 + g1) / 2, g1, aside, 0.22 if q > 0.5 else 0)
+            if j == 0 or size < 1: c = on(0.985); stroke(c, on(1.02), P * 0.0042 * size ** 0.4, P * 0.0020, bark * 1.3, bark * 1.6, 0)
+        # Snow lies along its back, and the needles' ends stand out of it.
+        gy, gx = np.mgrid[0:h, 0:one]; t = 1 - gy / h; mid = (on := axes[0][0]) and np.array([axes[0][0](v)[0] / Z - j * one for v in 1 - np.arange(h) / h]); cloud = zoom(r.normal(size=(14, 7)), ((h + 8) / 14, (one + 8) / 7), order=3)[4:4 + h, 4:4 + one]
+        hi = np.clip(1.25 - np.abs(gx - mid[:, None]) / (one * (0.27 + 0.05 * cloud)), 0, 1) * np.clip((0.93 - t) / 0.12, 0, 1) * np.clip((t - 0.02) / 0.06, 0, 1); deep[:, j * one:(j + 1) * one] = hi; light[:, j * one:(j + 1) * one] = np.clip(0.55 + 0.5 * hi, 0, 1)
+    return [v.reshape(h, Z, w, Z, -1).mean((1, 3)) for v in (col, face, cov)], (light, deep)
 def cell(name):
+    if name == 'shoots': c, l = shoots(77); return name, c, l
     seed = list(CELLS).index(name) + 1; s, lines = draw(name, seed); _, _, w, h, _, _ = CELLS[name]; return name, [v.reshape(h, X, w, X, -1).mean((1, 3)) for v in (s.col, s.face, s.cov)], load(name, lines, 20 + seed)
 
 if __name__ == '__main__':

@@ -129,6 +129,8 @@ export interface Patch {
   haze?: string;
   /** Foliage: the see-through corridor and the clear space round the eye are wider (#138). Keep CUT in step. */
   wide?: boolean;
+  /** With `wide`: which bits of it go together right at the eye, as code for when (0 to 1, the highest first; a bit has the same all over). Leaf-sized spots unless it says so. */
+  bit?: string;
   /** A tree, each one an instance: where its trunk stands between the camera and the player, all of it above so many metres goes (or as much as code for the vertex shader says, 0..1), not just a window in it (`CUT.tree`), or its top would hang in the air and its trunk stand bare. */
   tree?: number | string;
   /** Uses the geometry's own normals on both faces (foliage cards). */
@@ -234,7 +236,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
   if (mat.alphaToCoverage) Object.assign(mat, KEPT); // (after `cut`)
   // Materials with one key share one program, so what the code is made with has to be in it: an animal's matte coat came out glossy when another's was there first.
-  mat.customProgramCacheKey = () => p.key + (p.sway ? wayKey(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.full ?? '') + (p.haze ?? '') + (p.tree ?? '') + (p.aloof === undefined ? '' : 'aloof') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
+  mat.customProgramCacheKey = () => p.key + (p.sway ? wayKey(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.full ?? '') + (p.haze ?? '') + (p.tree ?? '') + (p.aloof === undefined ? '' : 'aloof') + (p.rim ?? '') + (p.bit ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
   if (p.sway) SHADES.set(mat, { sway: p.sway });
   if (p.plain) {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
@@ -301,11 +303,11 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           vec3 across = cross(dFdx(vWP), dFdy(vWP));
           keep *= smoothstep(0.05, 0.25, abs(dot(normalize(across), normalize(uEye - vWP))));
           // And it goes leaf by leaf, those still there as solid as ever: all of them at once, half there, were a dotted ghost of a bush.
-          if (keep < 0.995) { vec2 leaf = vMapUv * 90.0;
+          if (keep < 0.995) { ${p.bit ? `float own = ${p.bit};` : `vec2 leaf = vMapUv * 90.0;
             #ifdef USE_COLOR
               leaf += vColor.rg * vec2(23.0, 310.0);
             #endif
-            float own = clamp(vnoise(leaf) * 1.5 - 0.25, 0.0, 1.0); keep = smoothstep(own - 0.08, own + 0.08, keep * 1.16 - 0.08); }` : ''}
+            float own = clamp(vnoise(leaf) * 1.5 - 0.25, 0.0, 1.0);`} keep = smoothstep(own - 0.08, own + 0.08, keep * 1.16 - 0.08); }` : ''}
           if (keep < 0.06 || uSoft < 0.5 && keep < dither(gl_FragCoord.xy)) discard;
         } ${p.haze ? 'if (hazed > 0.0) keep *= film;' : ''}` : ''}`)
       // #169: thinned out by how many of a pixel's four samples it covers, so it fades instead of breaking into dots. The noise only smooths the steps between.
