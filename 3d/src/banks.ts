@@ -16,7 +16,7 @@ const STONES = srgb('#7a7160'), WEED = srgb('#4f4a2c'), EARTH = srgb('#4b3a29');
 
 /** How many of their points they're drawn with: every one close to, every other one, every fourth. */
 const STEPS = [1, 2, 4];
-const tiers = (g: THREE.BufferGeometry, all: number[][]) => { let from = 0; return tiered(g, Uint32Array.from(all.flat()), all.map((l) => { from += l.length; return [from - l.length, l.length]; })); };
+const tiers = (g: THREE.BufferGeometry, all: number[][]) => { let from = 0; const ix = new Uint32Array(all.reduce((n, l) => n + l.length, 0)); return tiered(g, ix, all.map((l) => { ix.set(l, from); from += l.length; return [from - l.length, l.length]; })); };
 
 /** A corner of the land's squares as `Land.corner` tells it. */
 type Corner = (i: number, j: number, out: Float32Array, o: number) => void;

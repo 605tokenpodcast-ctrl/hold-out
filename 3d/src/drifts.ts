@@ -13,6 +13,7 @@ import { meltNow } from '../../src/game/winter-look';
 import { BODY } from './eye';
 import { S, clamp, ease, mix } from './kit';
 import type { Land } from './land';
+import { blank } from './rocks';
 import { shelf } from './shelf';
 import { airNow, type Air } from './sky';
 
@@ -86,7 +87,7 @@ export class Drifts {
   private high = new Map<number, number>(); private squares = new Set<number>(); private key = ''; private asked = ''; private blown: Blown; private noise: Noise;
   constructor(private g: Game, private land: Land, private site: Site, private run: string, sky?: ConstructorParameters<typeof Blown>[1]) {
     this.blown = new Blown(g, sky); this.noise = new Noise(g.world.seed ^ 0x277);
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), land.ground); this.mesh.receiveShadow = true; this.mesh.visible = false; this.mesh.renderOrder = 4; // before the ground it hides
+    this.mesh = new THREE.Mesh(blank(), land.ground); this.mesh.receiveShadow = true; this.mesh.visible = false; this.mesh.renderOrder = 4; // before the ground it hides
     let kept: number[][] = []; if (run) try { kept = JSON.parse(shelf.getItem(`drift.${run}`) ?? '[]'); } catch { /* storage blocked or spoilt */ }
     for (const st of this.things()) { const was = kept.find(([id]) => id === st.id)?.[1] ?? 0; this.since.set(st.id, was <= g.s.minute ? was : 0); }
   }

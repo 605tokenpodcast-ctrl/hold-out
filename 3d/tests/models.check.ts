@@ -82,16 +82,16 @@ describe('the Blender models', () => {
     expect(Math.abs(long[0] - long[1])).toBeLessThan(0.004);
   });
   it('the plane, the helicopter and the boat are whole, looking ahead, and the size they were', () => {
-    const b = file('rides'), s = unpackModel(b), box = (n: string) => new THREE.Box3().setFromBufferAttribute(s.groups.get(n)!.attributes.position), size = (n: string) => box(n).getSize(new THREE.Vector3()).toArray(); expect(b.length).toBeLessThan(330e3);
-    for (const [n, [w, h, l]] of Object.entries({ plane: [11.6, 2.6, 8.5], heli: [2.2, 3.5, 8.7], rotor: [9.6, 0.2, 9.6], tailrotor: [0.2, 1.44, 0.1], boat: [1.8, 1.8, 5.6] })) size(n).forEach((v, i) => expect(Math.abs(v - [w, h, l][i]), `${n} ${'xyz'[i]}`).toBeLessThan(0.15));
+    const b = file('rides'), s = unpackModel(b), box = (n: string) => new THREE.Box3().setFromBufferAttribute(s.groups.get(n)!.attributes.position), size = (n: string) => box(n).getSize(new THREE.Vector3()).toArray(); expect(b.length).toBeLessThan(990e3);
+    for (const [n, [w, h, l]] of Object.entries({ plane: [11.2, 2.6, 8.2], heli: [2.1, 3.2, 9.3], rotor: [10.1, 0.2, 0.5], tailrotor: [0.1, 1.65, 0.2], boat: [1.75, 1.76, 6] })) size(n).forEach((v, i) => expect(Math.abs(v - [w, h, l][i]), `${n} ${'xyz'[i]}`).toBeLessThan(0.15));
     for (const n of ['rotor', 'tailrotor']) expect(Math.abs(box(n).getCenter(new THREE.Vector3()).y), `${n} turns about its middle`).toBeLessThan(0.05);
-    expect(box('skis').min.y).toBeGreaterThan(-0.01); expect(box('heli').min.y).toBeGreaterThan(-0.01);
+    for (const n of ['ski', 'tailski']) expect(Math.abs(box(n).max.y), `${n} lies under its axle`).toBeLessThan(0.12); expect(box('heli').min.y).toBeGreaterThan(-0.01);
   });
   it('the boat, the plane and the helicopter share their paint, and let go of it as a run ends: kept, it held on to the whole of a finished run', async () => {
     vi.stubGlobal('Image', class { src = ''; decode() { return Promise.resolve(); } }); const paints = new Set<THREE.Material>(); let gone = 0;
     const look = () => { for (const kind of ['boat', 'plane', 'heli'] as const) { const c = craft(kind, true); c.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) paints.add((o as THREE.Mesh).material as THREE.Material); }); c.free(); } };
-    look(); await loadModel('rides'); look(); expect(paints.size).toBe(4); for (const m of paints) m.addEventListener('dispose', () => gone++);
-    freeRides(); expect(gone).toBe(4); vi.unstubAllGlobals();
+    look(); await loadModel('rides'); look(); expect(paints.size).toBe(6); for (const m of paints) m.addEventListener('dispose', () => gone++);
+    freeRides(); expect(gone).toBe(6); vi.unstubAllGlobals();
   });
   it('the hand tools run forward from the fist with their edges down, and are light to send', () => {
     const b = file('tools'), s = unpackModel(b); expect(b.length).toBeLessThan(110e3);

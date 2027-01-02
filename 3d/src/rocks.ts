@@ -28,6 +28,8 @@ export const heaped = (snow: number) => clamp((snow - 0.55) / 0.35);
 export interface Boulders { id: number; geo: THREE.BufferGeometry; m: ArrayLike<number>; cap?: boolean }
 interface Skin { pos: number[]; nor: number[]; cover: number[]; color: number[]; ix: number[] }
 
+/** How far a pillow turns down over the brink it lies on, metres: followed further down the stone it hung there in torn flaps. */
+const LIP = 0.05;
 /** The snow over one lot of boulders, `deep` 0..1. `fine`: its pillows at every point, not every other one. */
 export function settle(land: Pick<Land, 'relief' | 'wears'>, { geo, m }: Boulders, deep: number, fine: boolean): Skin {
   const R = land.relief, x0 = m[12] - (N >> 1) * C, z0 = m[14] - (N >> 1) * C, flat = (): Float32Array => new Float32Array(N * N), g = flat(), top = flat();
@@ -58,7 +60,7 @@ export function settle(land: Pick<Land, 'relief' | 'wears'>, { geo, m }: Boulder
   // What's level enough holds a pillow, as far as `rim` is over nothing: rounded off there down to the stone's own face, or thinning out where the drift comes up to it (`bare` says which).
   const even = soft(top, 1), wide = soft(top, 4), bare = soft(top.map((h, k) => ease(0, 0.22, h - drift[k])), 1); let rim = flat();
   for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const k = j * N + i; rim[k] = ease(1.25, 0.55, Math.hypot(even[k + 1] - even[k - 1], even[k + N] - even[k - N]) / (2 * C)) * ease(0.02, 0.12, top[k]); }
-  rim = soft(rim, 2).map((r, k) => r - 0.4 + (CLODS.at((x0 + k % N * C) * 2.3, (z0 + Math.floor(k / N) * C) * 2.3) - 0.5) * 0.45 * ease(0, 0.3, r)); // it breaks off in clods, not along a line
+  rim = soft(rim, 3).map((r, k) => r - 0.4 + (CLODS.at((x0 + k % N * C) * 2.3, (z0 + Math.floor(k / N) * C) * 2.3) - 0.5) * 0.22 * ease(0, 0.3, r)); // it breaks off in clods, not along a line
   const pillow = top.map((h, k) => Math.max(h + 0.03 * deep, wide[k] + 0.2 * deep * clamp(rim[k] / 0.6) ** mix(1.5, 0.5, bare[k])));
   // Where the two meet they make one round shape. The drift ends a little way under the pillow, or inside the stone.
   const B = 0.16, shows = drift.map((h, k) => {
@@ -79,7 +81,7 @@ export function settle(land: Pick<Land, 'relief' | 'wears'>, { geo, m }: Boulder
     const cut = (a: number, b: number) => { // where its rim crosses from a point that has it to one that hasn't
       const key = -(Math.min(a, b) * N * N + Math.max(a, b)); let n = at.get(key); if (n !== undefined) return n;
       const t = is[a] / (is[a] - is[b]), i = mix(a % N, b % N, t), j = mix(Math.floor(a / N), Math.floor(b / N), t), [sx, sz] = slope(a), gx = is[a + 1] - is[a - 1], gz = is[a + N] - is[a - N], l = (Math.hypot(gx, gz) || 1) / (1.1 * mix(bare[a], bare[b], t));
-      at.set(key, n = edge ? add(x0 + i * C, z0 + j * C, mix(edge[a], edge[b], t), sx + gx / l, sz + gz / l) : h[b] > 0.02 ? add(x0 + i * C, z0 + j * C, mix(h[a], h[b], t), sx, sz) : add(x0 + i * C, z0 + j * C, 0.004, 0, 0)); return n;
+      at.set(key, n = edge ? add(x0 + i * C, z0 + j * C, Math.max(mix(edge[a], edge[b], t), edge[a] - LIP), sx + gx / l, sz + gz / l) : h[b] > 0.02 ? add(x0 + i * C, z0 + j * C, mix(h[a], h[b], t), sx, sz) : add(x0 + i * C, z0 + j * C, 0.004, 0, 0)); return n;
     };
     for (let j = 1; j + q < N - 1; j += q) for (let i = 1; i + q < N - 1; i += q) {
       const a = j * N + i, b = a + q, c = a + q * N, d = c + q;
@@ -121,12 +123,15 @@ const PARTS = [['position', 'pos', 3], ['normal', 'nor', 3], ['cover', 'cover', 
 /** One lot's snow as the graphics card takes it, so putting them all together as you walk is only copying. */
 const packed = (s: Skin) => ({ corners: s.pos.length / 3, ix: s.ix, parts: PARTS.map(([, k]) => Float32Array.from(s[k])) });
 
+/** Nothing yet, but with everything the ground's own shader reads: a mesh without a `normal` would have that made a second time, without (it's among the slowest there are to make). */
+export const blank = () => { const g = new THREE.BufferGeometry(); for (const [name, , size] of PARTS) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(size * 3), size)); return g; };
+
 /** The snow on all the boulders and fallen trees near you, in one shape. */
 export class BoulderSnow {
   readonly mesh: THREE.Mesh;
   /** What's been worked out: for which stone or tree, where it lies, and how much snow. */
   private kept = new Map<number, { skin: ReturnType<typeof packed>; geo: THREE.BufferGeometry; level: string; x: number; z: number }>(); private key = '';
-  constructor(private land: Land) { this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), land.ground); this.mesh.receiveShadow = true; this.mesh.frustumCulled = this.mesh.visible = false; this.mesh.renderOrder = 4; }
+  constructor(private land: Land) { this.mesh = new THREE.Mesh(blank(), land.ground); this.mesh.receiveShadow = true; this.mesh.frustumCulled = this.mesh.visible = false; this.mesh.renderOrder = 4; }
   lay(near: Boulders[], snow: number, fine: boolean) {
     const deep = Math.round(heaped(snow) * 10) / 10, level = `${deep}|${fine}`;
     if (!(this.mesh.visible = deep > 0 && near.length > 0)) return;

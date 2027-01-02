@@ -15,7 +15,8 @@ const CALM = { snow: 0, rain: 0, wind: 0.14 }, WIND = { snow: 0, rain: 0, wind: 
 vi.setConfig({ testTimeout: 90_000 }); // it reckons whole winters of wind: half a minute each where several tests share a slow machine
 const DAY = 1440, START = 40 * DAY, HOUR = 60;
 const st = (id: number, type: string, x: number, y: number, over: Partial<Structure> = {}) => ({ id, type, x, y, progress: 9999, built: true, fuel: 0, lastCheck: 0, ...over }) as Structure;
-const land = (g: Game) => new Land(g.world, {} as Textures);
+/** The land, worked out once for each map: it takes a second or two, and most of these tests stand on the same one. */
+const lands = new Map<number, Land>(), land = (g: Game) => { let L = lands.get(g.world.seed); if (!L) lands.set(g.world.seed, L = new Land(g.world, {} as Textures)); return L; };
 /** Level open ground for a camp: a patch of meadow well away from the water. */
 const field = () => {
   const g = new Game(newGame('drifts', 0, [])), w = g.world, L = land(g); g.s.structures = [];
