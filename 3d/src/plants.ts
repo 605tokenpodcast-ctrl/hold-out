@@ -1085,16 +1085,17 @@ const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
   // line along the far edge of the snow. What lies on it goes by the side that's there to see.
   vec3 wn = normalize(vWN), eye = normalize(uEye - vWP); wn = normalize(wn - eye * min(0.0, dot(wn, eye)));
   float up = vColor.b < 0.0 ? wn.y - 0.42 * smoothstep(0.98, 0.62, wn.y) : wn.y, slow = vnoise(vWP.xz * 3.1), n = slow * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06 + (vColor.b < 0.0 ? 0.34 * turf - 0.10 : 0.0));
-  m *= 1.0 - 0.7 * wood;
+  float heart = vColor.b < 0.0 ? 1.0 : smoothstep(0.01, 0.07, vColor.r); // (nothing grows or lies in the hollow heart of a broken trunk, which is black)
+  m *= (1.0 - 0.7 * wood) * heart;
   if (m > 0.01) { vec4 c = texture2D(uMoss, vWP.xz * 1.2 + vWP.y * 0.5); m *= smoothstep(0.2, 0.5, c.a + m * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26), m); gHigh = mix(gHigh, c.a + 0.4, m); gCut *= 1.0 - m; }
   if (uSnow > 0.25 || uRime > 0.0) {
     // Its edge is never a harder line than the screen can draw: on one drawn coarsely, as most phones' are, a hard line comes out in steps.
-    float deep = smoothstep(0.25, 0.6, uSnow), lie = smoothstep(0.26, 0.66, up - 0.22 * wood + (slow - 0.5) * 0.36) * deep, soft = clamp(fwidth(lie) * 1.5, 0.13, 0.45), cap = smoothstep(0.5 - soft, 0.5 + soft, lie); if (vColor.b < 1.5 * vColor.r && vColor.b < 0.0) cap = max(cap, smoothstep(0.5, 0.8, deep)); // (and clods on the ground are under it)
+    float deep = smoothstep(0.25, 0.6, uSnow), lie = smoothstep(0.26, 0.66, up - 0.22 * wood + (slow - 0.5) * 0.36 - (vColor.b < 0.0 ? 0.0 : 0.2)) * deep * heart, soft = clamp(fwidth(lie) * 1.5, 0.13, 0.45), cap = smoothstep(0.5 - soft, 0.5 + soft, lie); if (vColor.b < 1.5 * vColor.r && vColor.b < 0.0) cap = max(cap, smoothstep(0.5, 0.8, deep)); // (and clods on the ground are under it)
     // The first snow is a dusting the bark shows through; it's a cap, with shade under its edge, once there's enough of it.
     float set = smoothstep(0.4, 0.62, deep);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.3);
-    // Earth that stands up holds no cap: frozen, it's paler than wet earth, with grains of blown snow caught on the tops of its clods.
-    if (vColor.b < 0.0) { float grain = (vnoise(vWP.xy * 57.0) + vnoise(vWP.zy * 57.0 + 7.0)) * 0.36 + vnoise(vec2(vWP.x - vWP.z, vWP.y) * 17.0) * 0.28; diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 + 0.7 * deep), vec3(0.78, 0.83, 0.9), deep * 0.5 * smoothstep(0.0, 0.8, wn.y) * smoothstep(0.56, 0.70, grain)); }
+    // Earth that stands up holds no cap: frozen, it's paler than wet earth, and a breath of blown snow lies on what leans back.
+    if (vColor.b < 0.0) diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 + 0.7 * deep), vec3(0.78, 0.83, 0.9), deep * 0.14 * smoothstep(0.4, 0.95, wn.y));
     diffuseColor.rgb *= 1.0 - 0.38 * smoothstep(0.04, 0.42, lie) * (1.0 - cap) * set;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96), max(cap, lie * (1.0 - set)));
     // Smooth where the bark was rough, but for the soft lumps snow lies in (close by, on devices with time for it).

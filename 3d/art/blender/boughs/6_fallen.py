@@ -40,12 +40,13 @@ def broken(B, c, out, s, o, r, long, rim, q, flat=1., v0=0.):
         W.append(at(0, 0, -.25)); X.append((.25, v0 + .2)); K.append(TORN * .55); B.add(W, outward(W, [(j, j + 1, n + 1) for j in range(n)], [c - out * r * 1.6] * len(W)), X, K)      # a trunk far off: hollowed where it broke, and three long teeth of wood down one side of it, never a cone
         for i in range(3): a = last + (i - 1) * .8; f = at(a - .42, .86, -.25), at(a + .42, .86, -.25), at(a, .50, -.25), at(a, .80, long * (.9, 1.25, .6)[i]); B.add(f, outward(f, [(0, 1, 3), (1, 2, 3), (2, 0, 3)], [at(a, .7, -.3)] * 4), [(.1, v0), (.3, v0), (.2, v0), (.2, v0 + long * r)], [TORN * .6] * 3 + [TORN])
         return
-    rows = ((.84, -.10, .50), (.60, .10, .80), (.34, .02, .62), (.12, -.16, .30))                            # out from under the bark, over sound wood, in to the rotten heart
+    rise = (A([0, 1, 0]) - out * out[1]) * r                                                                 # (a hollow in a trunk that lies rots upward: its floor stays clear of the ground)
+    rows = ((.84, -.10, .50), (.60, .10, .80), (.32, -.02, .36), (.25, -.46, .0))                            # out from under the bark, over sound wood, in to the rotten heart
     for k, h, t in rows:
-        for j in range(n + 1): a = j / n * 6.2832; u = q.uniform(-1, 1, 3); W.append(at(a + u[0] * .12, k + u[1] * .05, h + u[2] * .13 + .55 * long * lift(a) * (k < .8) * k)); X.append((j / n * .5, v0 + .06 * (1 - k))); K.append(mix(ROT, TORN, t) * (.85 + .2 * u[2]))
+        for j in range(n + 1): a = j / n * 6.2832; u = q.uniform(-1, 1, 3); W.append(at(a + u[0] * .12, k + u[1] * .05, h + u[2] * .13 + .55 * long * lift(a) * (k < .8) * (t > 0) * k) + rise * .24 * (k < .5)); X.append((j / n * .5, v0 + .06 * (1 - k))); K.append(mix(ROT, TORN, t) * (.85 + .2 * u[2]) * (1 if k > .5 else .12 * (t > 0)))
         W[-1] = W[-1 - n]; K[-1] = K[-1 - n]
-    W.append(at(0, 0, -.22)); X.append((.25, v0 + .2)); K.append(ROT * .7); G = [(k * (n + 1) + j, k * (n + 1) + j + 1, (k + 1) * (n + 1) + j + 1, (k + 1) * (n + 1) + j) for k in range(len(rows)) for j in range(n)] + [(len(rows) * (n + 1) + j, len(rows) * (n + 1) + j + 1, len(W) - 1) for j in range(n)]
-    B.add(W, outward(W, G, [c - out * r * 1.6] * len(W)), X, K)
+    W.append(at(0, 0, -.60) + rise * .24); X.append((.25, v0 + .2)); K.append(ROT * 0); G = [(k * (n + 1) + j, k * (n + 1) + j + 1, (k + 1) * (n + 1) + j + 1, (k + 1) * (n + 1) + j) for k in range(len(rows)) for j in range(n)] + [(len(rows) * (n + 1) + j, len(rows) * (n + 1) + j + 1, len(W) - 1) for j in range(n)]
+    B.add(W, outward(W, G, [c - out * r * 6] * len(W)), X, K)
     def sheet(k, a0, wide, m, high, seed_):                                                                  # wood that tore off in a sheet along its years: whole at its foot, run out in teeth of every length
         V, X, K = [], [], []; u0 = q.uniform(0, .8)
         for j in range(m + 1):
@@ -70,12 +71,6 @@ def limb(B, at, way, l, r, seed, twigs=0, droop=0., tone=None):
 def along(info, x, a):
     """A place on a trunk's skin: `x` 0..1 along it, `a` round it from straight up. And the way out."""
     L, T, s, o, r = info; i = min(int(x * (len(L) - 1)), len(L) - 2); f = x * (len(L) - 1) - i; p, t, rr = L[i] * (1 - f) + L[i + 1] * f, unit(T[i] * (1 - f) + T[i + 1] * f), r[i] * (1 - f) + r[i + 1] * f; up = unit(A([0, 1, 0]) - t * t[1]); sd = np.cross(t, up); w = up * np.cos(a) + sd * np.sin(a); return p + w * rr * .86, w, t
-def slab(B, c, ln, wd, turn, tip, seed, tone=BARK):
-    """A piece of bark come off, curled as it grew."""
-    q = np.random.default_rng(seed + 300); m, n = (2, 2) if B.low else (3, 4); V, U, C = [], [], []; R = rot_y(turn)
-    for i in range(m + 1):
-        for j in range(n + 1): x, y = i / m - .5, j / n - .5; k = 1 - .55 * abs(2 * x) * q.uniform(.1, 1); z = y * wd * k; h = .16 * wd * (1 - (2 * y) ** 2) + tip * (x + .5) * ln * .12 + .006 * q.normal() - .02; V.append(A(c) + R @ A([x * ln * (1 - .35 * q.random() * (i in (0, m))), h, z])); U.append((y * .4, x * ln)); C.append(tone * (.8 + .3 * q.random()))
-    F = grid(m + 1, n + 1); F = outward(V, F, [A(c) - [0, .3, 0]] * len(V)); B.add(V, F, U, C)
 def rot_y(a): c, s = np.cos(a), np.sin(a); return A([[c, 0, s], [0, 1, 0], [-s, 0, c]])
 ground = lambda p, w=None: .52 + .48 * float(step(-.02, .22, p[1]))                                            # dark where it lies on the ground
 # ================ torn up by the roots
@@ -137,7 +132,6 @@ def snapped(B):
     for i, (x, a, l, r, tw) in enumerate(((.22, -.5, .34, .026, 0), (.32, .9, .46, .026, 1), (.40, -1.25, .60, .028, 2), (.48, 2.35, .42, .024, 0), (.52, .15, .74, .026, 4), (.60, -2.2, .34, .024, 0), (.66, 1.15, .74, .024, 3), (.73, -.65, .82, .022, 4), (.81, .45, .66, .02, 3), (.87, -1.45, .60, .018, 2), (.93, .9, .46, .016, 2), (.97, -.2, .44, .014, 1))):
         if lo and i in (0, 3, 5, 8, 9, 10): continue
         p, w_, t = along(T, x, a); limb(B, p, w_ + t * .6, l, r, 40 + i, tw, .08)
-    for i, (x, z, ln, wd, tu) in enumerate(((-.92, -.32, .46, .17, .5), (-1.55, .38, .34, .14, 2.2))[:1 if lo else 2]): slab(B, (x, .015, z), ln, wd, tu, .12, i)
 # ================ old, and going back into the ground
 def sunk(B):
     lo = B.low; dull = mix(BARK, ROT, .32)
@@ -148,7 +142,6 @@ def sunk(B):
         if lo and i in (0, 1, 4): continue
         p, w_, t = along(X, x, a); limb(B, p, w_ + t * .6, l, r, 70 + i, tw, .06)
     for i, (x, a, l, r) in enumerate(((.22, .35, .16, .03), (.50, -.9, .20, .032), (.74, .6, .13, .028))[:1 if lo else 3]): p, w_, t = along(T, x, a); limb(B, p, w_ + t * .3, l, r, 80 + i, 0, 0, GREY * .8)
-    for i, (x, z, ln, wd, tu, tip) in enumerate(((-1.25, .36, .52, .20, .15, -.1), (-.45, -.27, .44, .18, -.3, .15), (.46, .14, .30, .16, 1.0, .2), (1.15, .06, .40, .17, -.25, -.1))[:2 if lo else 4]): slab(B, (x, .02, z), ln, wd, tu, tip, 10 + i, dull)
     q = np.random.default_rng(47)
     for i in range(0 if lo else 6):                                                                          # shelf fungus along its side
         p, w_, t = along(T, .30 + i * .085 + q.uniform(-.02, .02), 1.12 + q.normal(0, .14)); r = q.uniform(.035, .062); up = A([0, 1, 0]); o_ = unit(w_ * [1, .15, 1]); V = [p + up * r * .10] + [p + o_ * r * 1.25 * np.sin(k) + t * r * np.cos(k) - up * r * .18 for k in np.linspace(0, np.pi, 6)] + [p - up * r * .5]; F = [(0, k, k + 1) for k in range(1, 6)] + [(7, k + 1, k) for k in range(1, 6)]; B.add(V, outward(V, F, [p + o_ * r * .4 - up * r * .15] * 8), [(.1 * k, .05 * k) for k in range(8)], [TORN * .55] + [TORN * 1.05] * 6 + [TORN * .8])

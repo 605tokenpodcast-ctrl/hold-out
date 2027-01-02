@@ -26,7 +26,7 @@ for name, trunks in WOOD.items():
             if T < .012: continue
             hit = tree.ray_cast(Vector((p[0], p[1] + r * 1.15, p[2])), Vector((0, -1, 0)))[0]; top = min(hit.y, p[1] + r * 1.1) if hit else p[1] + r
             side = A([-q[2], 0, q[0]]); side /= max(1e-6, np.linalg.norm(side)); at = p + side * r * .10 * math.sin(s * 4.1 + seed)
-            ball(bm, (at[0], top - r * .10 + T * .04, at[2]), (.085, T * .95 + r * .10, r * (1.0 + .16 * wave(s * 1.7, seed + 2)) * (.55 + .45 * min(1, T / (deep * .7)))), math.atan2(-q[2], q[0]))
+            ball(bm, (at[0], top - r * .10 + T * .04, at[2]), (.085, T * .95 + r * .10, r * (1.10 + .12 * wave(s * 1.7, seed + 2)) * (.68 + .42 * min(1, T / (deep * .7)))), math.atan2(-q[2], q[0]))
     if name == 'snapped': ball(bm, (-1.245, .83, .03), (.185, .125, .18), .4); ball(bm, (-1.20, .90, .06), (.11, .10, .12), 1.)
     if name == 'torn':                                                             # along the top of the earth in its roots
         rim = []
