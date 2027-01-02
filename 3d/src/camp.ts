@@ -1349,10 +1349,10 @@ export function boughWall(b: Build, M: CampMats, foot: [V, V], top: [V, V], out:
 }
 /** How wide and long the bed built in Blender is, and how high the pad under it. */
 const BED = [1.5, 1.9, 0.16] as const;
-/** Spruce boughs laid for a bed, `w` by `l`, humped in the middle, `high` at the most; `lie` is how high the ground is there. With something lying flat on them they're pressed down to less than `under`; and nothing of it comes above `lid` (a roof that slopes down over it). */
-export function boughBed(b: Build, M: CampMats, w: number, l: number, seed: number, high = 0.12, at: V = [0, 0, 0], lie: (x: number, z: number) => number = () => 0, under = 0, lid: (x: number, z: number) => number = () => Infinity) {
+/** Spruce boughs laid for a bed, `w` by `l`, humped in the middle, `high` at the most; `lie` is how high the ground is there. With something lying flat on them they're pressed down to less than `under`; and nothing of it comes above `lid` (a roof that slopes down over it). `down`: it's on the ground, and its tips hang to it all round. */
+export function boughBed(b: Build, M: CampMats, w: number, l: number, seed: number, high = 0.12, at: V = [0, 0, 0], lie: (x: number, z: number) => number = () => 0, under = 0, lid: (x: number, z: number) => number = () => Infinity, down = false) {
   // (Whole boughs lie out over the edge of the pad, or it would end in a clean cut.)
-  const nu = 12, nv = 18, drawn = !M.laid ? 0 : w > l ? 0.4 : 0.3, short = !M.laid ? 0 : w > l ? 0.55 : 0.2, g = new THREE.PlaneGeometry(w - drawn, l - short, nu, nv).rotateX(-Math.PI / 2), p = g.attributes.position, uv = g.attributes.uv, col = new Float32Array(p.count * 3);
+  const nu = 12, nv = 18, drawn = !M.laid ? 0 : down ? 0.4 : 0.3, short = !M.laid ? 0 : down ? 0.55 : 0.2, g = new THREE.PlaneGeometry(w - drawn, l - short, nu, nv).rotateX(-Math.PI / 2), p = g.attributes.position, uv = g.attributes.uv, col = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i), u = Math.abs(x / (w - drawn) * 2), v = Math.abs(z / (l - short) * 2), e = Math.max(0, (1 - u ** 4) * (1 - v ** 8)), rag = 0.05 * sway(x * 7, z * 6, seed), c = 1 / Math.max(1, (u ** 3.5 + v ** 5) ** 0.25), X = at[0] + x * c + rag * u ** 3 * Math.sign(x), Z = at[2] + z * c + rag * v ** 6 * Math.sign(z), foot = 1 - Math.min(1, e / 0.2), k = 0.75 + 0.6 * e + 0.16 * sway(x * 5, z * 4, seed + 2);
     p.setXYZ(i, X, Math.min(lid(X, Z), at[1] + lie(X, Z) + 0.012 - (at[1] + 0.05) * foot * foot + (under ? Math.min(high, under - 0.015) : high) * Math.sqrt(e) * (0.8 + 0.2 * sway(x * 6, z * 5, seed + 4))), Z); uv.setXY(i, (x + seed * 0.37) / TILE * 1.25, -z / TILE * 1.25); col.set([k * 1.05, k * 0.95, k * 0.72], i * 3);
@@ -1360,12 +1360,12 @@ export function boughBed(b: Build, M: CampMats, w: number, l: number, seed: numb
   // Wound the other way about, since it lies under a roof: no snow is drawn on a back face.
   const ix = g.index!.array; for (let i = 0; i < ix.length; i += 3) { const k = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = k; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); b.add(M.thatch, g);
-  // Whole boughs over it, longer or shorter to fit: on a bed wider than it's long (across a lean-to) two lengths side by side, so their tips and not their bare sides show at its open front, and bent down there to the ground, for you look in under them.
+  // Whole boughs over it, longer or shorter to fit: on a bed wider than it's long (across a lean-to) two lengths side by side, so their tips and not their bare sides show at its open front. On the ground they're bent down to it, for you look in under them.
   if (M.laid) {
     const n = w > l ? 2 : 1;
     for (let j = 0; j < n; j++) {
       const off = (j + 0.5 - n / 2) * w / n * 0.88, bed = laid('bed'), q = bed.applyMatrix4(new THREE.Matrix4().makeScale(w / n * (n > 1 ? 1.3 : 1) / BED[0], high / BED[2], l / BED[1]).premultiply(new THREE.Matrix4().makeRotationY(j * Math.PI))).attributes;
-      for (let i = 0; i < q.position.count; i++) { const x = at[0] + off + q.position.getX(i), z = at[2] + q.position.getZ(i), sag = n > 1 ? Math.max(ease(0.24, 0.6, Math.abs(z - at[2])), ease(w / 2 - 0.25, w / 2 + 0.12, Math.abs(x - at[0]))) : 0, y = q.position.getY(i) * (1 - 0.3 * sag) - 0.065 * sag + 0.012 * j; q.position.setXYZ(i, x, Math.min(lid(x, z), at[1] + lie(x, z) + (under ? under * (1 - Math.exp(-y / under)) : y)), z); q.uv.setX(i, q.uv.getX(i) + DRY); }
+      for (let i = 0; i < q.position.count; i++) { const x = at[0] + off + q.position.getX(i), z = at[2] + q.position.getZ(i), sag = down ? Math.max(ease(l / 2 - 0.38, l / 2 - 0.02, Math.abs(z - at[2])), ease(w / 2 - 0.25, w / 2 + 0.12, Math.abs(x - at[0]))) : 0, y = q.position.getY(i) * (1 - 0.3 * sag) - (0.045 + at[1]) * sag + 0.012 * j; q.position.setXYZ(i, x, Math.min(lid(x, z), at[1] + lie(x, z) + (under ? under * (1 - Math.exp(-y / under)) : y)), z); q.uv.setX(i, q.uv.getX(i) + DRY); }
       b.add(M.laid.boughs, bed);
     }
     return;
@@ -1477,7 +1477,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     }
     if (done) {
       for (const x of [-w * 0.8, w * 0.8]) b.log(M.bark, [x, 0.05, z0 - 0.35], [x, 0.05, back + 0.29], 0.07, WOOD);
-      if (M.thatch.map) boughBed(b, M, w * 1.5, back - z0 < -1.4 ? 1.25 : 1.1, seed, 0.16, [0, 0.02, z0 - 0.95], (x, z) => Math.max(0, ground(x, z)), 0, overhead);
+      if (M.thatch.map) boughBed(b, M, w * 1.5, back - z0 < -1.4 ? 1.25 : 1.1, seed, 0.16, [0, 0.02, z0 - 0.95], (x, z) => Math.max(0, ground(x, z)), 0, overhead, true);
       else for (let i = 0; i < 40; i++) thatch([(r() - 0.5) * w * 1.7, 0.06 + r() * 0.08, z0 - 0.4 - r() * 1.25], 0.75, [1.38 + r() * 0.24, r() * 6, 0], 1.0);
     }
     b.tone((_, y, z) => (z < z0 - 0.3 && y < 0.4 ? 0.85 : 1));
@@ -1529,7 +1529,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
       if (done) {
         // The way in, with a bed of boughs going back into the dark.
         if (!R) b.add(M.void, new THREE.CircleGeometry(0.62, 20, 0, Math.PI).scale(1.05, 1.75, 1), lit ? '#3a1a08' : DARK, trs([0, -0.05, z0 - 0.55]));
-        if (M.thatch.map) boughBed(b, M, 0.72, R ? 1.9 : 0.9, seed, 0.08, [0, 0.02, z0 - (R ? 1.05 : 0.4)], (x, z) => Math.max(0, ground(x, z)));
+        if (M.thatch.map) boughBed(b, M, 0.72, R ? 1.9 : 0.9, seed, 0.08, [0, 0.02, z0 - (R ? 1.05 : 0.4)], (x, z) => Math.max(0, ground(x, z)), 0, undefined, true);
         else for (let i = 0; i < 7; i++) thatch([(r() - 0.5) * 0.6, 0.05, z0 - 0.1 - r() * 0.3], 0.5, [1.4, r() * 6, 0], 0.7);
       }
       // Boughs laid over in patches, sticks and slabs of bark on top to hold it all down.
@@ -1570,7 +1570,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
       const sl = Math.hypot(w, top), nx = top / sl, ny = w / sl;
       if (done) {
         b.add(M.earth, floor(w * 1.86, len - 0.1));
-        if (M.thatch.map) boughBed(b, M, w * 0.95, 1.9, seed, 0.1, [0, 0.08, z0 - 1.3], (x, z) => Math.max(0, ground(x, z)));
+        if (M.thatch.map) boughBed(b, M, w * 0.95, 1.9, seed, 0.1, [0, 0.08, z0 - 1.3], (x, z) => Math.max(0, ground(x, z)), 0, undefined, true);
         else for (let i = 0; i < 12; i++) thatch([(r() - 0.5) * w, 0.12, z0 - 0.15 - r() * 0.9], 0.6, [1.4 + r() * 0.15, r() * 6, 0], 1);
         // The back: boughs stood against the end poles.
         for (const within of [false, true]) boughs(b, M, [0, top + 0.12, z1 + (within ? 0.05 : -0.04)], [0.02, 0, 0], [0, -top - 0.16, 0], [0, 0, within ? 1 : -1], seed + 7, within, w * 104);
