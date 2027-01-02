@@ -1,34 +1,12 @@
 /**
- * Fur on the animals built in Blender: their hide drawn again a few times, each time a little further out, with only the strands that
- * reach that far left (`strandPic`). Which way the hair lies and how long it is comes from the locks laid on the model, which stand out
- * past it and break up its edge. All the layers are one draw. Nothing is downloaded for it.
+ * Fur and feathers on the animals built in Blender: their hide drawn again a few times, each time a little further out, with only what reaches that far left of it
+ * (`combedMat`). Which way the hair lies and how long it is comes from the locks laid on the model, which stand out past it and break up its edge. All the layers are one draw.
  */
 import * as THREE from 'three';
-import { JOINTED, picture, type Group, type Picture, type Shape } from './models';
+import { JOINTED, picture, relief, type AnimalModel, type Group, type Shape } from './models';
 import { patch } from './kit';
 
-/** Strands along each side of the strand picture, and its dots. */
-const STRANDS = 64, DOTS = 512;
-let pic: THREE.DataTexture | null = null;
 const made = new Set<THREE.BufferGeometry>();
-/** Strands seen from above: how high each stands at each dot (red: a point in the middle, sloping off), how light it is (green), and how they gather (blue). */
-export function strandDots(): Uint8Array {
-  const d = new Uint8Array(DOTS * DOTS * 4), c = DOTS / STRANDS; let a = 7;
-  const r = () => { a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-  const lumps = Array.from({ length: 256 }, r), smooth = (t: number) => t * t * (3 - 2 * t);
-  const gather = (x: number, y: number) => { const u = x / DOTS * 16, v = y / DOTS * 16, i = Math.floor(u), j = Math.floor(v), f = smooth(u - i), g = smooth(v - j), at = (p: number, q: number) => lumps[(q & 15) * 16 + (p & 15)]; return (at(i, j) * (1 - f) + at(i + 1, j) * f) * (1 - g) + (at(i, j + 1) * (1 - f) + at(i + 1, j + 1) * f) * g; };
-  for (let y = 0; y < DOTS; y++) for (let x = 0; x < DOTS; x++) { const i = (y * DOTS + x) * 4; d[i + 1] = 90; d[i + 2] = gather(x, y) * 255; d[i + 3] = 255; }
-  for (let n = 0; n < STRANDS * STRANDS * 1.25; n++) {
-    const x = r() * DOTS, y = r() * DOTS, high = (0.45 + 0.55 * r()) * (0.62 + 0.38 * gather(x, y)), light = 70 + r() * 185, R = c * (0.62 + 0.3 * r());
-    for (let j = Math.floor(y - R); j <= y + R; j++) for (let i = Math.floor(x - R); i <= x + R; i++) {
-      const h = high * (1 - Math.hypot(i - x, j - y) / R) ** 0.55 * 255, at = ((j & DOTS - 1) * DOTS + (i & DOTS - 1)) * 4;
-      if (h > d[at]) { d[at] = h; d[at + 1] = light; }
-    }
-  }
-  return d;
-}
-const strandPic = () => { if (!pic) { pic = new THREE.DataTexture(strandDots(), DOTS, DOTS); pic.wrapS = pic.wrapT = THREE.RepeatWrapping; pic.magFilter = THREE.LinearFilter; pic.minFilter = THREE.LinearMipmapLinearFilter; pic.generateMipmaps = true; pic.anisotropy = 4; pic.needsUpdate = true; } return pic; };
-
 /** Parts of a hide that grow no hair. */
 const BALD = new Set(['claw', 'hoof', 'antler', 'beak', 'feet']);
 /** A nose, and any pupils on the same piece out to its sides: for each, its middle and how far it reaches from there, along x, y and z in turn. */
@@ -70,20 +48,10 @@ export function combed(hide: Group, coat: Group, wet: Group[], nap: number): Flo
   }
   return out;
 }
-/** How many of the hide's picture's widths go to a metre of the animal. */
-function widths(g: Group): number {
-  const P = g.attributes.position.array, T = g.attributes.uv.array, ix = g.parts[0].index[0]; let real = 0, flat = 0;
-  for (let i = 0; i < ix.length; i += 3) {
-    const [a, b, c] = ix.subarray(i, i + 3), e = [0, 1, 2].map((k) => P[b * 3 + k] - P[a * 3 + k]), f = [0, 1, 2].map((k) => P[c * 3 + k] - P[a * 3 + k]);
-    real += Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]); flat += Math.abs((T[b * 2] - T[a * 2]) * (T[c * 2 + 1] - T[a * 2 + 1]) - (T[c * 2] - T[a * 2]) * (T[b * 2 + 1] - T[a * 2 + 1]));
-  }
-  return Math.sqrt(flat / Math.max(1e-9, real));
-}
-
 /** The most layers drawn. */
 export const LAYERS = 8;
-/** The hide's shape for its fur: the same corners and triangles, drawn over and over, each with the way its hair lies. `fine`: strands to the metre. */
-export function furShape(s: Shape, name: string, fine: number, nap: number, skull = -1): THREE.InstancedBufferGeometry {
+/** The hide's shape for its fur: the same corners and triangles, drawn over and over, each with the way its hair lies. */
+export function furShape(s: Shape, name: string, nap: number, skull = -1): THREE.InstancedBufferGeometry {
   const hide = s.groups.get('hide')!, geo = new THREE.InstancedBufferGeometry(), lie = combed(hide, s.groups.get('coat')!, ['eye', 'eyes', 'nose'].flatMap((n) => s.groups.get(n) ?? []), nap);
   for (const n of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']) if (hide.attributes[n]) geo.setAttribute(n, hide.attributes[n]);
   geo.setAttribute('aLie', new THREE.BufferAttribute(lie, 3));
@@ -93,7 +61,6 @@ export function furShape(s: Shape, name: string, fine: number, nap: number, skul
   const ix: number[] = [], grows = (c: number) => lie[c * 3] || lie[c * 3 + 1] || lie[c * 3 + 2];
   for (const p of hide.parts) if (!BALD.has(p.name)) { for (const level of skull < 0 ? [1] : [0, 1]) { const t = p.index[level]; for (let i = 0; i < t.length; i += 3) if ((grows(t[i]) || grows(t[i + 1]) || grows(t[i + 2])) && (skull < 0 || (own(t[i]) && own(t[i + 1]) && own(t[i + 2])) === !level)) ix.push(t[i], t[i + 1], t[i + 2]); } }
   geo.setIndex(new THREE.BufferAttribute(Uint16Array.from(ix), 1)); geo.instanceCount = LAYERS; geo.name = `${name} fur`; made.add(geo);
-  geo.userData.fine = fine / STRANDS / widths(hide);
   return geo;
 }
 
@@ -112,7 +79,7 @@ export const WINTER = `vRest = transformed;
         if (vRest.y < 0.06) transformed.y = max(transformed.y, 0.001);
       }`;
 /** And its colours: a little warm, and duller from as far off as you shoot from, or it couldn't be told from the snow. The bill is black, and the claws, and all of the tail but its middle feathers. The folded wing is darkest on the brown bird, so more is made of what shows its feathers. Each `part` that differs needs a key of its own. */
-export const pale = (part: string) => `if (uWhite > 0.0) { float l = dot(diffuseColor.rgb, vec3(0.33)); vec3 w = vec3(0.87, 0.86, 0.845) * ${part === 'wing' ? '(0.70 + 0.30 * smoothstep(0.012, 0.085, l))' : '(0.80 + 0.20 * smoothstep(0.004, 0.16, l))'} * mix(1.0, 0.76, smoothstep(2.5, 7.0, distance(vWP, uEye)));
+export const pale = (part: string) => `if (uWhite > 0.0) { float l = dot(diffuseColor.rgb, vec3(0.33)); vec3 w = vec3(0.87, 0.86, 0.845) * ${part === 'wing' ? '(0.80 + 0.20 * smoothstep(0.012, 0.085, l))' : '(0.88 + 0.12 * smoothstep(0.004, 0.16, l))'} * mix(1.0, 0.76, smoothstep(2.5, 7.0, distance(vWP, uEye)));
       ${part === 'hide' || part === 'fur' ? 'w = mix(w, vec3(0.018, 0.017, 0.018), smoothstep(-0.1742, -0.1756, vRest.z) * smoothstep(0.0084, 0.0070, length(vRest.xy - vec2(0.0, 0.2795))));' : ''}
       ${part === 'hide' ? 'if (vRest.y < 0.012) w = mix(w, vec3(0.05), smoothstep(-0.036, -0.041, vRest.z) * 0.9);' : ''}
       ${part === 'tail' ? 'w = mix(w, vec3(0.022, 0.020, 0.021), smoothstep(0.009, 0.013, abs(vRest.x)) * smoothstep(0.247, 0.238, vRest.z));' : ''}
@@ -124,38 +91,47 @@ export const pale = (part: string) => `if (uWhite > 0.0) { float l = dot(diffuse
 export const skied = (k: string, hair: string) => `{ vec3 n = normalize(vWN); float e = 1.0 - abs(dot(n, normalize(uEye - vWP))); vec3 c = mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.92); outgoingLight += c * ${k} * (0.22 + 0.78 * e * e) * mix(smoothstep(-0.7, 0.8, n.y), 1.0, 0.45 * uSnow) * ${hair}; }`;
 /** A camera set for the day takes some of the sky's blue out of the shade: without this, by the day's strong colours (./tone.ts), grey and black animals come out blue there. */
 export const SHADED = 'outgoingLight += reflectedLight.indirectDiffuse * vec3(0.12, 0.01, -0.20);';
-/** `gleam`: how the strands shine, 0..1; `even`: how alike they are, root and tip and side by side, 0..1; `sky`: see `skied`, on bare ground and with snow all round. */
-export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gleam: number, even = 0, sky: readonly [number, number] = [0, 0]): THREE.Material {
-  return patch(new THREE.MeshLambertMaterial({ map: picture(name), alphaTest: 0.5, alphaToCoverage: true }), {
-    key: w.white ? 'fur-pale' : 'fur', rim: 0.3, uniforms: { ...(w.white && { uWhite: w.white }), uLayers: w.layers, uShow: w.show, uFine: { value: geo.userData.fine }, uStrands: { value: strandPic() }, uGleam: { value: gleam }, uEven: { value: even }, uSky: { value: new THREE.Vector2(...sky) } },
-    vpars: `${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}attribute vec3 aLie; uniform float uLayers; varying float vLayer; varying vec3 vAlong;`,
-    // Each layer lies over further than the one below, the way real hair bends.
-    vmain: `vLayer = (float(gl_InstanceID) + 0.7) / uLayers;
-      ${w.white ? WINTER : ''}
-      { float long_ = length(aLie); transformed += normal * long_ * 0.34 * vLayer + aLie * vLayer * (0.35 + 0.65 * vLayer) + vec3(0.0, -long_ * 0.1 * vLayer * vLayer, 0.0); if (long_ < 0.0008) transformed -= normal * 0.004; }
+/**
+ * A coat that was combed hair by hair (../art/blender/groom.py): the hide's own picture shows every hair from above, and a second one how high the coat stands at each place.
+ * Each layer is cut out where the coat reaches it, so the locks that are painted stand up just where they're painted, and the light goes by them. `gleam`: how much it shines; `deep`: how thick the coat is for the hair's length; `dark`: how
+ * much light is left at the foot of a hair (white fur hands it on from hair to hair, black swallows it); `sky`: see `skied`. `first`: what the hide's own shader does to its shape first.
+ */
+export function combedMat(name: AnimalModel, w: FurLook, look: { gleam: number; sky?: readonly [number, number]; deep?: number; dark?: number }, first?: { key: string; uniforms: Record<string, { value: unknown }>; vpars: string; vmain: string }): THREE.Material {
+  return patch(new THREE.MeshLambertMaterial({ map: picture(name), ...relief(`${name}_n`), alphaTest: 0.5, alphaToCoverage: true }), {
+    key: `combed${w.white ? '-pale' : ''}${first?.key ?? ''}`, rim: 0.3, uniforms: { ...first?.uniforms, ...(w.white && { uWhite: w.white }), uLayers: w.layers, uShow: w.show, uHair: { value: picture(`${name}_h`) }, uGleam: { value: look.gleam }, uDark: { value: look.dark ?? 0.55 }, uDeep: { value: look.deep ?? 0.17 }, uSky: { value: new THREE.Vector2(...look.sky ?? [0, 0]) } },
+    vpars: `${first?.vpars ?? ''} ${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}attribute vec3 aLie; uniform float uLayers, uDeep; varying float vLayer; varying vec3 vAlong;`,
+    vmain: `vLayer = (float(gl_InstanceID) + 0.6) / uLayers;
+      ${w.white ? WINTER : ''} ${first?.vmain ?? ''}
+      { float long_ = length(aLie); transformed += normal * long_ * uDeep * vLayer + aLie * 0.10 * vLayer * vLayer; if (long_ < 0.0008) transformed -= normal * 0.004; }
       vAlong = aLie;
       ${JOINTED}
       #ifdef USE_SKINNING
         vAlong = mat3(bindMatrixInverse) * mat3(boneMatX * skinWeight.x + boneMatY * skinWeight.y + boneMatZ * skinWeight.z + boneMatW * skinWeight.w) * mat3(bindMatrix) * vAlong;
       #endif
       vAlong = mat3(modelMatrix) * vAlong;`,
-    pars: `${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}varying float vLayer; varying vec3 vAlong; uniform float uShow, uFine, uGleam, uEven; uniform vec2 uSky; uniform sampler2D uStrands; float gLight = 1.0;`,
+    pars: `${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}varying float vLayer; varying vec3 vAlong; uniform float uShow, uGleam, uDark; uniform vec2 uSky; uniform sampler2D uHair; float gHigh = 1.0;`,
     color: `{ if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard;
-      vec3 s = texture2D(uStrands, vMapUv * uFine).rgb; float high = s.r;
-      diffuseColor.a = 0.5 + (high - vLayer * 0.86) * 3.0; if (diffuseColor.a < 0.2) discard;
+      gHigh = texture2D(uHair, vMapUv).r; diffuseColor.a = 0.5 + (gHigh - vLayer * 0.9) * 4.0; if (diffuseColor.a < 0.2) discard;
       ${w.white ? pale('fur') : ''}
-      // Dark down among the roots, light at the tips.
-      // (From further off no roots show between the strands, only their tips.)
-      float blur = clamp(length(fwidth(vMapUv * uFine)) * 26.0 - 0.6, 0.0, 1.0); gLight = s.g; diffuseColor.rgb *= mix(mix(0.36 + 0.86 * vLayer, 1.04, blur) * (0.74 + 0.5 * s.g) * (0.84 + 0.32 * s.b), 1.02, uEven); }`,
-    light: '0.35 * max(ndl, 0.0) + 0.65 * smoothstep(-0.3, 1.0, ndl)',
-    glow: `${SHADED} ${skied('mix(uSky.x, uSky.y, uSnow)', 'vLayer * vLayer * mix(0.25 + 1.5 * gLight * gLight, 0.8, 0.75 * step(0.5, uSky.x))')} if (uSheen > 0.5) { float run = length(vAlong); if (run > 1e-5) { vec3 to = normalize(uEye - vWP), t = vAlong / run + normalize(vWN) * (0.25 + 0.3 * (gLight - 0.5)); t = normalize(t); vec3 h = normalize(to + uSunD); float s = dot(t, h);
-        float lit = min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunC, vec3(0.33)), 0.004)); s = max(0.0, 1.0 - s * s);
-        outgoingLight += uSunC * lit * uGleam * vLayer * (pow(s, 40.0) * 0.05 + pow(s, 8.0) * diffuseColor.rgb * 0.8); } }`,
+      // What's seen of a tall hair at a low layer is its foot, in the shade of the rest.
+      diffuseColor.rgb *= mix(uDark, 1.06, smoothstep(0.0, 0.9, vLayer / max(gHigh, 0.25))); }`,
+    light: '0.45 * max(ndl, 0.0) + 0.55 * smoothstep(-0.3, 1.0, ndl)',
+    glow: `${SHADED} ${skied('mix(uSky.x, uSky.y, uSnow)', 'gHigh * gHigh * vLayer * smoothstep(0.1, 0.8, gHigh)')} if (uSheen > 0.5) { float run = length(vAlong); if (run > 1e-5) { vec3 to = normalize(uEye - vWP), t = normalize(vAlong / run + normalize(vWN) * (0.12 + 0.3 * (gHigh - 0.5)));
+        float s = dot(t, normalize(to + uSunD)), lit = min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunC, vec3(0.33)), 0.004)); s = max(0.0, 1.0 - s * s);
+        outgoingLight += uSunC * lit * uGleam * gHigh * (pow(s, 60.0) * 0.05 + pow(s, 9.0) * diffuseColor.rgb * 0.7); } }`,
   });
 }
+/** A combed coat's loose locks stand only along its outline: seen from above they'd lie over the hairs in the picture like leaves. Its whiskers, which are the only ones on the middle of a lock in the picture, always show. */
+export const OUTLINE = { vpars: 'varying float vThin;', vmain: 'vThin = step(abs(uv.x - 0.125), 0.012);', pars: 'varying float vThin;', color: 'if (vThin < 0.5) diffuseColor.a *= smoothstep(0.62, 0.3, abs(dot(normalize(vWN), normalize(uEye - vWP))));' };
 /** Draws `m` (its shape from `furShape`) with as many layers as `many` says. */
-export function layered(m: THREE.Mesh, w: FurLook, many: () => number) {
-  m.onBeforeRender = () => { (m.geometry as THREE.InstancedBufferGeometry).instanceCount = w.layers.value = Math.max(1, Math.min(LAYERS, many())); };
+export function layered(m: THREE.Mesh, w: FurLook, many: () => number, over = 0) {
+  const mat = m.material as THREE.Material; mat.polygonOffset = over > 0;
+  m.onBeforeRender = (_r, _s, cam) => {
+    (m.geometry as THREE.InstancedBufferGeometry).instanceCount = w.layers.value = Math.max(1, Math.min(LAYERS, many()));
+    // The coat has fewer corners than the hide under it, which would come through where the two cross: it's drawn as if it lay `over` metres nearer.
+    if (over) { const z = Math.max(0.3, m.getWorldPosition(spot).distanceTo(cam.getWorldPosition(eye))); mat.polygonOffsetUnits = -over * (cam as THREE.PerspectiveCamera).near / (z * z) * 2 ** 24; }
+  };
 }
+const spot = new THREE.Vector3(), eye = new THREE.Vector3();
 /** Frees what the graphics card holds of it when a run ends. */
-export function freeFur() { pic?.dispose(); for (const g of made) g.dispose(); }
+export function freeFur() { for (const g of made) g.dispose(); }

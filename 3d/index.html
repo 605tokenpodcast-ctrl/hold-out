@@ -10,9 +10,21 @@
     <title>Hold Out 3D</title>
     <meta name="claude:search" content="Hold Out 3D is a slow, realistic wilderness survival game seen from behind the survivor's shoulder. You pick a 10-item kit, get dropped alone on a northern lakeshore, and chop wood, build shelters, fish and keep warm as winter closes in. The goal is to last as many days as you can." />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8 1 L13 13 H3 Z' fill='%232d5a3c'/><rect x='7' y='13' width='2' height='3' fill='%234a3322'/></svg>" />
+    <style>
+      /* What's here till the game's own script has come: on a slow connection that's seconds of an empty page. The title screen takes its place. */
+      html, body { margin: 0; height: 100%; background: #10151a; }
+      .boot { position: fixed; inset: 0; display: grid; align-content: center; justify-items: center; gap: 14px; color: #e8e2d4; font: 1rem/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center; }
+      .boot b { font-size: 2rem; letter-spacing: 0.08em; }
+      .boot b span { color: #d9733a; }
+      .boot i { position: relative; width: min(280px, 70vw); height: 6px; border-radius: 3px; overflow: hidden; background: rgba(232, 226, 212, 0.16); }
+      .boot i::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: 3px; background: #d9733a; animation: boot 1.3s ease-in-out infinite alternate; }
+      .boot small { max-width: 30ch; opacity: 0; animation: slow 0.6s 15s forwards; }
+      @keyframes boot { from { transform: translateX(0); } to { transform: translateX(150%); } }
+      @keyframes slow { to { opacity: 0.8; } }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app"><div class="boot" role="status"><b>HOLD OUT <span>3D</span></b><div>Loading…</div><i></i><small>This is taking a while. If nothing changes, check your connection and reload the page.</small></div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

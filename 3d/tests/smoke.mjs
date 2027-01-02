@@ -55,9 +55,10 @@ async function play(v) {
   const asked = new Set(); page.on('request', (r) => { const m = /\/([\w-]+)-[\w-]{8}\.\w+$/.exec(r.url()); if (m) asked.add(m[1]); });
   /** #162: before the first tap wakes the sound, its badge mustn't sit on Act at any size, and must still start it. */
   const badge = async () => {
-    const p = await (await browser.newContext({ ...v, viewport: { width: 390, height: 844 } })).newPage();
+    const p = await (await browser.newContext({ ...v, viewport: { width: 390, height: 844 } })).newPage(); p.setDefaultTimeout(90000);
     await p.goto(URL3 + '?local=1'); await press(p, '#new'); await press(p, '#kpreset'); await press(p, '#go');
-    await until(p, () => document.querySelector('#ok')); while (await p.$('#intro-next')) await press(p, '#intro-next'); await press(p, '#ok');
+    await until(p, () => window.holdout.scene?.frames > 0 && document.querySelector('#ok'), null, 90000); // (the cards come a moment before the first picture, and here the page stands still while that is made)
+    while (await p.$('#intro-next')) await press(p, '#intro-next'); await press(p, '#ok');
     say(await until(p, () => !document.querySelector('#sndbadge').classList.contains('hidden')), 'the sound badge shows while the sound waits');
     const over = [], bar = [];
     for (const [width, height] of [[390, 844], [360, 780], [320, 568], [844, 390]]) {
@@ -90,8 +91,8 @@ async function play(v) {
     await p.addInitScript(() => { const wait = window.setTimeout; window.setTimeout = (f, ms, ...a) => wait(f, ms === 12000 ? 3000 : ms, ...a); });
     await p.route(/\/spruce-[^/]*\.bin$/, async (r) => { await held; await r.continue(); });
     await p.goto(URL3 + '?local=1'); await press(p, '#new'); await press(p, '#kpreset'); await press(p, '#go');
-    await until(p, () => document.querySelector('#ok, #intro-next'), null, 30000); while (await p.$('#intro-next')) await press(p, '#intro-next'); await press(p, '#ok');
-    const look = () => p.evaluate(() => {
+    await until(p, () => document.querySelector('#ok, #intro-next') && window.holdout.scene?.frames > 0, null, 90000); while (await p.$('#intro-next')) await press(p, '#intro-next'); await press(p, '#ok');
+    const look = () => p.evaluate(() => { // (the cards are there before the first picture is, which the page then stands still for: half a minute here)
       const w = window.holdout.scene, P = w?.plants, k = P?.kinds.get('spruce0'); if (!k || !P.baked) return null;
       const g = window.holdout.game; if (!g.s.blazed?.length) { g.s.blazed = [g.world.objects.find((o) => o.type === 'spruce').id]; P.touch(); }
       const near = [...k.meshes, ...k.low ?? []]; window.trees ??= near;
