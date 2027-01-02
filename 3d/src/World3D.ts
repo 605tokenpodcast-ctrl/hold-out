@@ -49,13 +49,14 @@ import {
 import type { Ui } from '../../src/ui/ui';
 import type { World } from './host';
 import { Build, S, U, clamp, cutMid, dispose, ease, mix, treeGone, WHOLE } from './kit';
-import { freeTextures, makeTextures, type Textures } from './paint';
+import { freeTextures, makeTextures, painted, type Textures } from './paint';
 import { CUTS, Land } from './land';
 import { UPRIGHT, fallenAs, fallenReady } from './logs';
 import { Plants, TURN, isTree, leafOn, type Spot } from './plants';
 import { BODY } from './figure';
 import { DETAIL, freeModels, modelReady } from './models';
-import { Sky } from './sky';
+import { SKY_AHEAD, Sky } from './sky';
+import { photosReady } from './photos';
 import { Camp, inHearth, ringOf } from './camp';
 import { beatsIn, begin, lastsFor, packOff, saysOf, type Act, type Doing as Showing } from './acts';
 import { ACTS, actFor, loadActs } from './acts/late';
@@ -157,6 +158,8 @@ const PEER = 3;
 export const whiteBy = (snow: number) => ease(0.03, 0.5, snow);
 /** A layer nothing is on but for what's drawn by itself, once (`drawOnly`). */
 const OWN = 9;
+/** About how many stops raise() makes, for the bar. */
+const STEPS = 190;
 /** A press this short and still is a tap (as in the shared interface). */
 const TAP_MS = 350, SLOP = 10;
 const turnBy = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -232,20 +235,26 @@ export default class World3D implements World {
   init(data: unknown) {
     const d = data as { game: Game; ui: Ui; early?: boolean };
     this.g = d.game; this.ui = d.ui; this.early = !!d.early;
-    (d.ui as unknown as { scene: World3D }).scene = this;
   }
 
-  create(renderer: THREE.WebGLRenderer) {
-    const g = this.g, w = g.world;
-    this.renderer = renderer;
-    this.tex = makeTextures();
+  create(renderer: THREE.WebGLRenderer) { for (const _ of this.raise(renderer)); }
+  /** The run has its world. Till then whoever builds it (host.ts, warm.ts) leaves it alone, or lets it go. */
+  up = false;
+  /**
+   * Sets up the world, stopping for breath: on a PC with a slow processor it's ten seconds all told, and a page that stands still that long looks as if it had hung. What's left for while
+   * the graphics card makes its shaders (waits) is the finely cut ground further off.
+   */
+  *raise(renderer: THREE.WebGLRenderer): Generator<void, void, void> {
+    const g = this.g, w = g.world; let n = 0; const on = () => {  this.waiting(Math.min(1, n++ / STEPS), PARTS.world); };
+    this.renderer = renderer; on(); yield;
+    if (photosReady()) for (const _ of painted()) { on(); yield; } this.tex = makeTextures(); on(); yield;
     this.expo = new Float32Array(w.w * w.h);
     for (let y = 0; y < w.h; y++) for (let x = 0; x < w.w; x++) this.expo[g.idx(x, y)] = exposureOf((a, b) => g.tileAt(a, b), x, y);
-    this.land = new Land(w, this.tex);
-    this.plants = new Plants(g, this.land, this.tex);
-    this.sky = new Sky(g); this.sky.clouds.ask(renderer); this.land.sea.ask(renderer); this.sky.floor = (x, z) => this.floor(x / S, z / S);
+    this.land = new Land(w, this.tex, true); for (const _ of this.land.rise()) { on(); yield; }
+    on(); yield; this.plants = new Plants(g, this.land, this.tex); on(); yield;
+    if (photosReady()) for (const _ of painted(SKY_AHEAD)) { on(); yield; } this.sky = new Sky(g); on(); yield; this.sky.clouds.ask(renderer); this.land.sea.ask(renderer); this.sky.floor = (x, z) => this.floor(x / S, z / S);
     this.mirror = new Mirror(this.land); this.painted = new Shore(); this.land.wu.uShore.value = this.painted.tex; this.land.wu.uAt.value = this.painted.aim;
-    this.scene.fog = this.sky.fog;
+    this.scene.fog = this.sky.fog; on(); yield;
     const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`; // whose trail, worn ground, mess and shelters these are on this device
     if (run) tidyUp(run);
     this.camp = new Camp(g, this.land, this.plants, this.tex, run); this.camp.yaw = () => this.yaw; this.camp.own = () => this.own; this.camp.spat = (k, far) => { if (!this.room) pop(k, fireFall(far)); }; this.drifts = new Drifts(g, this.land, this.camp, run); const finer = (x: number, y: number) => this.land.finer(x, y) || this.drifts.finer(x, y), cut = (x: number, y: number) => ((R, i, j) => (R.cuts.has(i, j) ? R.boggy(i, j) ? CUTS / 2 : CUTS : finer(x, y) ? 4 : 0))(this.land.relief, Math.floor(x * 2), Math.floor(y * 2)), banks = (x: number, y: number) => { const n = cut(x, y); return this.pressed?.banked(x, y) ? Math.max(6, n * 2) : n; };
@@ -286,6 +295,8 @@ export default class World3D implements World {
     this.yaw = -this.cam.yaw;
     look3d.yaw = this.cam.yaw;
 
+    on(); yield; this.land.setSeason(g.season); on(); yield; for (const _ of this.land.cuts(g.s.x, g.s.y, renderer.extensions.has(OWN_TIME) ? 24 : Infinity)) { on(); yield; }
+
     this.introDue = !this.ui.touring && g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
     // A tree felled takes its shade with it straight away (#135: a sharpened axe fells one inside the hour).
     g.onObjects = () => { this.plants.touch(); this.marksKey = ''; this.setMarks(); };
@@ -305,6 +316,8 @@ export default class World3D implements World {
     this.cam.y = this.me.y;
     // The game was closed on an animal: it didn't wait.
     if (g.s.quarry && !this.ui.touring) { g.loose(null); this.ui.save(); }
+    this.up = true; (this.ui as unknown as { scene: World3D }).scene = this; // (the shared interface does without a world till it's there)
+    this.note?.next();
   }
 
   resize(w: number, h: number) {
@@ -400,8 +413,8 @@ export default class World3D implements World {
     if (!r.extensions.has(OWN_TIME)) { if (this.early || this.told > 1) return false; if (!this.told++) { this.waiting(0); this.note?.creep(); } this.came = this.frames; return true; } // (here they're all made at the first picture, and the page stands still for it: so that's said first, and given the time to be seen)
     if (!this.asked && !this.note && !this.early) { this.waiting(0); return true; } // (said before anything's asked for: the page may have no time for it then)
     if (!this.asked) { playedIn(r, false); this.asked = true; this.rest = null; this.rehearse(); return true; }
-    const all = r.info.programs as unknown as Program[], done = all.reduce((n, p) => n + +p.isReady(), 0), on = done < all.length || this.pictures === null || this.hand.wants(this.pictures) || this.readUp(all, this.early ? 8 : 40); // (read only once they're all there: asked anything while it's still making some, Windows answered after eleven seconds)
-    if (on) this.handOver(this.early ? 8 : 24);
+    const all = r.info.programs as unknown as Program[], done = all.reduce((n, p) => n + +p.isReady(), 0), on = done < all.length || !this.land.whole || this.pictures === null || this.hand.wants(this.pictures) || this.readUp(all, this.early ? 8 : 40); // (read only once they're all there: asked anything while it's still making some, Windows answered after eleven seconds)
+    if (on) { const t = performance.now(), ms = this.early ? 8 : 24; for (const _ of this.land.cuts(this.g.s.x, this.g.s.y)) if (performance.now() - t > ms) break; if (performance.now() - t < ms) this.handOver(ms); }
     if (on) { this.waiting(all.reduce((n, p) => n + 0.9 * +p.isReady() + 0.09 * +this.met.has(p), 0) / all.length); this.came = this.frames; } return on;
   }
   private came = 0;
@@ -424,17 +437,17 @@ export default class World3D implements World {
   }
   private note: WaitBar | null = null; private told = 0;
   /** Says over the picture that isn't there yet how far its shaders are (0..1): under the page that tells how it starts, for whoever's done with that sooner. */
-  private waiting(k: number) {
-    if (k >= 1 || this.early) { this.note?.end(true); this.note = null; return; }
+  private waiting(k: number, to = PARTS.shaders) {
+    if (k >= 1 && to === PARTS.shaders || this.early) { this.note?.end(true); this.note = null; return; }
     if (!this.note) this.renderer.domElement.after((this.note = new WaitBar(true)).el);
-    this.note.move(k, PARTS.shaders);
+    this.note.move(k, to);
   }
   /** Asks for the shaders of whatever `each` goes through, as part of `scene`. What has no shape yet is left out: three.js would take it for a thing without normals, and then draw all else of that stuff (the whole ground) so too. */
   private ask(each: (f: (o: THREE.Object3D) => void) => void, scene: THREE.Object3D = this.scene, eye: THREE.Camera = this.camera) { this.renderer.compile({ traverse: (f: (o: THREE.Object3D) => void) => { each((o) => { if ((o as THREE.Mesh).geometry?.attributes.position) f(o); }); }, traverseVisible() { /* its lights are the scene's own */ } } as unknown as THREE.Object3D, eye, scene as THREE.Scene); }
   /** Goes through a whole picture, with whatever would be drawn for it only asked for. What's drawn once and kept has then still to be drawn. */
   private rehearse() {
-    const r = this.renderer, draw = r.render; this.rehearsing = true;
-    try { r.render = (scene: THREE.Object3D, eye: THREE.Camera) => { this.ask((f) => { scene.traverseVisible(f); }, scene, eye); }; this.frame(0); if (this.deep()) { this.kept.ask(r); this.rays?.ask(r); } this.ask((f) => { this.scene.traverse((o) => { if (brief((o as THREE.Mesh).material)) f(o); }); }); } finally { r.render = draw; this.rehearsing = false; r.setRenderTarget(null); }
+    const r = this.renderer, draw = r.render; this.rehearsing = this.sky.clouds.blind = true;
+    try { r.render = (scene: THREE.Object3D, eye: THREE.Camera) => { this.ask((f) => { scene.traverseVisible(f); }, scene, eye); }; this.frame(0); if (this.deep()) { this.kept.ask(r); this.rays?.ask(r); } this.ask((f) => { this.scene.traverse((o) => { if (brief((o as THREE.Mesh).material)) f(o); }); }); } finally { r.render = draw; this.rehearsing = this.sky.clouds.blind = false; r.setRenderTarget(null); }
     this.redraw();
   }
   private rest: Generator<void, void, void> | null = null;
@@ -525,6 +538,7 @@ export default class World3D implements World {
   private fast() { return view.canBeSharp && view.dpr === 1; }
 
   destroy() {
+    if (!this.up) { this.dead = true; this.waiting(1); for (const o of Object.values(this)) if (o !== this.g && o !== this.ui && o !== this.renderer && typeof (o as { dispose?: unknown } | null)?.dispose === 'function') (o as { dispose(): void }).dispose(); if (this.tex) freeTextures(this.tex); freeModels(); freeFur(); freeSkins(); freeRides(); return; } // (only half there)
     // #131: nothing scheduled for this run may land after it's gone (a job finishing, the end card, the medic's words).
     this.dead = true;
     for (const t of this.timers) window.clearTimeout(t);

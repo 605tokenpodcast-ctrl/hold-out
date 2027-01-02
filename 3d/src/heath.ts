@@ -18,11 +18,15 @@ export class Heath {
   /** Two layers, one after the other: crowberry and scrub, lichen and wet. A half is the edge of a patch. */
   readonly data = new Uint8Array(N * N * 4);
   readonly x0 = -OUT; readonly wide: number; readonly high: number;
-  constructor(w: number, h: number, up: (x: number, y: number) => number, seed: number) {
-    this.wide = w + 2 * OUT; this.high = h + 2 * OUT; const n = new Noise(seed ^ 0x4ea7), H = new Float32Array(N * N), B = this.data;
-    for (let j = 0, i = 0; j < N; j++) for (let k = 0; k < N; k++, i++) H[i] = up((k + 0.5) / N * this.wide - OUT, (j + 0.5) / N * this.high - OUT);
+  /** `bit`: it's made a bit at a time, by whoever goes through `grow()`. */
+  constructor(w: number, h: number, private up: (x: number, y: number) => number, private seed: number, bit = false) { this.wide = w + 2 * OUT; this.high = h + 2 * OUT; if (!bit) for (const _ of this.grow()); }
+  *grow(): Generator<void, void, void> {
+    const { up } = this, n = new Noise(this.seed ^ 0x4ea7), H = new Float32Array(N * N), B = this.data;
+    for (let j = 0, i = 0; j < N; j++) { if (j % 8 === 7) yield; for (let k = 0; k < N; k++, i++) H[i] = up((k + 0.5) / N * this.wide - OUT, (j + 0.5) / N * this.high - OUT); }
+    yield;
     const wide = smooth(H, 5), near = smooth(H, 2), put = (i: number, v: number) => { B[i] = clamp(v, 0, 1) * 255; };
     for (let j = 0, i = 0; j < N; j++) for (let k = 0; k < N; k++, i++) {
+      if (!k && j % 32 === 31) yield;
       const x = (k + 0.5) / N * this.wide - OUT, y = (j + 0.5) / N * this.high - OUT, rise = (H[i] - wide[i]) * 0.9 + (H[i] - near[i]) * 1.2; // metres over what's round it
       const dry = ease(-0.1, 0.7, rise), damp = ease(0.05, -0.6, rise), two = (f: number, s: number) => n.at(x * f + s, y * f + s * 0.7) * 0.65 + n.at(x * f * 2.7 + s, y * f * 2.7 - s) * 0.35;
       put(i * 2, 0.5 + (two(0.10, 11) - 0.53) * 1.7 + 0.10 * dry - 0.25 * damp);

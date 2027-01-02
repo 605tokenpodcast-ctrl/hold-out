@@ -426,18 +426,18 @@ const RING = 'float ringAt(vec2 at, vec2 rag) { return uRing.w * smoothstep(0.42
 export class Land {
   readonly group = new THREE.Group();
   readonly relief: Relief;
-  readonly ground: THREE.MeshLambertMaterial;
+  ground!: THREE.MeshLambertMaterial;
   /** What it's made with: snow pushed down by feet is the same ground, and a little more (pressed.ts). */
-  readonly spec: Patch;
+  spec!: Patch;
   private chunks: THREE.Mesh[] = [];
   /** The same chunk with a sixteenth of the triangles, for ground deep in the haze. */
   private coarse: THREE.BufferGeometry[] = []; private fine: THREE.BufferGeometry[] = [];
   private marks: THREE.DataTexture;
   private seasonNow = -1;
   /** What grows where, out to the far hills. */
-  readonly heath: Heath; private lean: THREE.Texture; private late = { value: 0 };
+  heath!: Heath; private lean!: THREE.Texture; private late = { value: 0 };
   private patches: Noise;
-  readonly water: THREE.Mesh;
+  water!: THREE.Mesh;
   creeks: THREE.Group | null = null; private flowing: THREE.Material | null = null;
   /** The stones in them. */
   stones: Stones | null = null; shore: Stones | null = null;
@@ -479,19 +479,26 @@ export class Land {
     ...SEA_U,
   };
   /** The waves on it, where there's time for real ones. */
-  readonly sea: Sea; private flat: THREE.BufferGeometry;
+  sea!: Sea; private flat!: THREE.BufferGeometry;
 
   /** The ring trodden round the shelter near you (`uRing`): World3D says where and how worn. */
   get ring(): THREE.Vector4 { return this.wu.uRing.value; }
 
-  constructor(private world: World, tex: Textures) {
+  /** `bit`: only begun, for whoever goes through `rise()` and then `cuts()`, with a pause where they stop: all at once it's seconds (World3D.ts). */
+  constructor(private world: World, private tex: Textures, bit = false) {
     const { w, h } = world; this.patches = new Noise(world.seed ^ 0x77);
     const R = this.relief = new Relief(world);
     this.shade = new Uint8Array(w * h);
     this.marks = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h);
     this.marks.magFilter = this.marks.minFilter = THREE.LinearFilter;
     this.marks.needsUpdate = true;
-    this.heath = new Heath(w, h, (x, y) => x >= 0 && y >= 0 && x <= w && y <= h ? R.at(x, y) : this.beyond(x, y), world.seed); this.lean = heathed(tex.lean, this.heath, tex.strewn && { carpet: tex.strewn, lie: fallen(256, this.heath.x0, this.heath.wide, this.heath.high, world.objects.filter((o) => o.type === 'birch')) });
+    if (!bit) { for (const _ of this.rise()); for (const _ of this.cuts()); }
+  }
+  /** Puts it together, stopping for breath: all but what's cut finer. */
+  *rise(): Generator<void, void, void> {
+    const { world, tex, relief: R } = this, { w, h } = world;
+    yield; for (let b = 0; b < R.h * 2; b += PATCH) for (let a = 0; a < R.w * 2; a += PATCH) { R.cuts.has(a, b); yield; } // (they'd be worked out as they're asked for, a whole row of them at a time)
+    this.heath = new Heath(w, h, (x, y) => x >= 0 && y >= 0 && x <= w && y <= h ? R.at(x, y) : this.beyond(x, y), world.seed, true); yield* this.heath.grow(); yield; this.lean = heathed(tex.lean, this.heath, tex.strewn && { carpet: tex.strewn, lie: fallen(256, this.heath.x0, this.heath.wide, this.heath.high, world.objects.filter((o) => o.type === 'birch')) });
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), this.spec = {
       key: 'ground',
       uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: this.lean }, uHeath: { value: new THREE.Vector4(this.heath.x0 * S, this.heath.x0 * S, this.heath.wide * S, this.heath.high * S) }, uLate: this.late, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uFresh: this.wu.uFresh, uMarks: { value: this.marks }, uRing: this.wu.uRing, uMelt: FIRES.melt, uAsh: FIRES.ash, uFireNight: FIRES.night, uFleck: FLECKS, uSize: { value: new THREE.Vector2(w * S, h * S) } },
@@ -778,7 +785,7 @@ export class Land {
     this.wu.uMarks.value = this.marks;
     this.wu.uSize.value.set(w * S, h * S);
     // The lake's depth, for its colour and its edge; how far it is to a pressure ridge in the ice; how big the wind's waves come there; and whether it's the lake at all or a pond.
-    const n = R.n, m = h * 2 + 1, n2 = n * 2 - 1, m2 = m * 2 - 1, dep = new Uint8Array(n2 * m2 * 4), ridges = pressureRidges(R), push = ridges.near, grown = reach(R), still = R.ponds;
+    yield; const n = R.n, m = h * 2 + 1, n2 = n * 2 - 1, m2 = m * 2 - 1, dep = new Uint8Array(n2 * m2 * 4), ridges = pressureRidges(R), push = ridges.near, grown = reach(R), still = R.ponds;
     for (let j = 0, i = 0; j < m2; j++) for (let k = 0; k < n2; k++, i++) { // (twice as fine as the land's corners, as its edge is)
       const a = (j >> 1) * n + (k >> 1), x = k & 1, y = (j & 1) * n, two = (f: Float32Array) => (f[a] + f[a + x] + f[a + y] + f[a + x + y]) / 4;
       dep[i * 4] = clamp(-R.at(k / 4, j / 4) / 4 * 255 + 32, 0, 255); dep[i * 4 + 1] = two(push) / RIDGE * 255; dep[i * 4 + 2] = two(grown) * 255; dep[i * 4 + 3] = two(still) * 255;
@@ -792,12 +799,20 @@ export class Land {
     this.water = new THREE.Mesh(this.flat = new THREE.PlaneGeometry(w * S + 400, h * S + 400, 24, 24).rotateX(-Math.PI / 2), mat);
     this.water.position.set(w * S / 2, 0, h * S / 2);
     this.water.receiveShadow = true; this.water.renderOrder = -1; // (before the creeks that run out over it)
-    this.group.add(this.water); this.sea = new Sea(world.seed, grown, R);
-    this.buildCreeks(tex);
-    this.buildRidges(ridges.lines);
-    this.buildGround();
-    this.buildSkirt();
+    yield; this.group.add(this.water); this.sea = new Sea(world.seed, grown, R);
+    yield* this.buildCreeks(tex);
+    yield; this.buildRidges(ridges.lines); this.buildGround();
+    yield; this.buildSkirt();
   }
+  /** The chunks whose finely cut squares have still to be made. Till they are, nothing's there to see of those. */
+  private due: number[] = [];
+  /** Makes them, the nearest to a tile first and only those within `reach` tiles of it, a chunk at a time. */
+  *cuts(x = 0, y = 0, reach = Infinity): Generator<void, void, void> {
+    const off = (c: number) => { const { cx, cy } = this.chunks[c].userData as { cx: number; cy: number }; return Math.hypot(Math.max(cx - x, 0, x - cx - CHUNK), Math.max(cy - y, 0, y - cy - CHUNK)); };
+    this.due.sort((a, b) => off(a) - off(b)); while (this.due.length && off(this.due[0]) <= reach) { this.cutUp(this.due.shift()!); yield; }
+  }
+  /** Whether it's all there. */
+  get whole() { return !this.due.length; }
 
   /** The lake's water, or a creek's: one shader for both (`uCreek` says which), as it's the longest there is but the ground's and a run's start waits for each. The lake has none of a creek's corners, and doesn't ask for them. */
   private waterMaterial(creek: number) {
@@ -1024,9 +1039,9 @@ export class Land {
   }
 
   /** The creeks' running water, a hand below their banks. */
-  private buildCreeks(tex: Textures) {
-    this.shore = new Stones(tex, shoreStones(this.relief), () => 0); this.group.add(this.shore.group);
-    const lain = creekStones(this.relief), g = stream(this.relief, lain); if (!g) return;
+  private *buildCreeks(tex: Textures): Generator<void, void, void> {
+    yield; this.shore = new Stones(tex, shoreStones(this.relief), () => 0); this.group.add(this.shore.group);
+    yield; const lain = creekStones(this.relief); yield; const g = stream(this.relief, lain); if (!g) return; yield;
     this.stones = new Stones(tex, lain, (x, y) => this.relief.creekAt(x, y)); this.group.add(this.stones.group);
     const mat = this.flowing = this.waterMaterial(1); if (this.wu.uIce.value > 1.5) mat.blendAlpha = 1; this.creeks = new THREE.Group(); this.group.add(this.creeks);
     for (const part of g.userData.parts as THREE.BufferGeometry[]) { const m: THREE.Mesh = ranged(new THREE.Mesh(part, mat), () => this.near(m, 10, 30)); m.receiveShadow = true; this.creeks.add(m); }
@@ -1097,7 +1112,7 @@ export class Land {
       for (const [k, a] of Object.entries(g.attributes)) far.setAttribute(k, a);
       for (let j = 0; j < m - 1; j += q) for (let i = 0; i < m - 1; i += q) { const a = j * m + i; fx.push(a, a + m * q, a + q, a + q, a + m * q, a + m * q + q); }
       far.setIndex(fx); this.fine.push(g); this.coarse.push(far); this.cut.push([]);
-      this.chunks.push(mesh); this.group.add(mesh); this.cutUp(this.chunks.length - 1);
+      this.due.push(this.chunks.length); this.chunks.push(mesh); this.group.add(mesh);
     }
   }
 
@@ -1340,13 +1355,13 @@ export class Land {
     for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, r = k & 1 ? 0.2 : 0.1; sum += R.cuts.at(x + Math.cos(a) * r, y + Math.sin(a) * r); } return sum / 17 - here;
   }
 
-  dispose() {
-    this.lean.dispose(); this.stones?.dispose(); this.shore?.dispose();
+  dispose() { // (it may be only half there)
+    this.lean?.dispose(); this.stones?.dispose(); this.shore?.dispose();
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
     for (const g of [...this.fine, ...this.coarse]) g.dispose();
     this.slabs[0]?.material.dispose(); for (const m of this.slabs) m.dispose();
-    this.marks.dispose(); this.wu.uDepth.value?.dispose(); this.ground.dispose();
-    this.sea.dispose(); this.flat.dispose();
-    for (const m of [this.water.material as THREE.Material, this.flowing]) m?.dispose();
+    this.marks.dispose(); this.wu.uDepth.value?.dispose(); this.ground?.dispose();
+    this.sea?.dispose(); this.flat?.dispose();
+    for (const m of [this.water?.material as THREE.Material, this.flowing]) m?.dispose();
   }
 }
