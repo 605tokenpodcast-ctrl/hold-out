@@ -116,26 +116,12 @@ G = {k: welded(m) for k, m in G.items()}; glb(HERE + '/work/a.glb', G)
 subprocess.run(['node', HERE + '/../rides/simpler.mjs', HERE + '/work/a.glb', HERE + '/work/b.glb', 'sack:.12:.002', 'sack2:.12:.002', 'sack3:.12:.002', 'split1:.8:.0003', 'split2:.8:.0003', 'split3:.8:.0003', '*:.75:.0007'], check=True)
 G = {k: welded(m) for k, m in unglb(HERE + '/work/b.glb').items()}
 for k, m in G.items(): shaded({k: m}, rays=48, far=.16, least=.28)
-# ---- Boughs pushed into the ground to either side of a snare, so the only way through is by the wire: on the trees' own picture of boughs, each two sheets crossed and folded along the stem.
-CELL = [(.25, .485), (.75, .485), (.25, .985), (.75, .985)] # where each one's foot is on it
-def brush(seed=6):
-    q = np.random.default_rng(seed); V, N, T, C, F = [], [], [], [], []
-    for i in range(14):
-        s = 1 if i % 2 else -1; x = s * (.21 + .60 * ((i // 2 + q.uniform(.15, .85)) / 7)); z = q.uniform(-.07, .07); c = (2, 3, 2, 0, 3, 1, 2)[i // 2]; l = {0: .50, 1: .52, 2: .58, 3: .62}[c] * q.uniform(.85, 1.15); turn = q.uniform(0, 3.14); lean = np.array([s * q.uniform(.02, .30), 0, q.uniform(-.22, .22)]); k0 = q.uniform(.75, 1.05)
-        for vane in (0, 1):
-            a = turn + vane * 1.25; A_, B_ = np.array([np.cos(a), 0, np.sin(a)]), np.array([-np.sin(a), 0, np.cos(a)]); flip = 1 if q.random() < .5 else -1; at = len(V)
-            for v in range(5):
-                t = v / 4; mid = np.array([x, -.05, z]) + np.array([0, 1, 0]) * l * (t - .10 * t * t) + lean * l * t * (.6 + .6 * t)
-                for u in (-1, 0, 1): V.append(mid + A_ * u * l * .46 + B_ * l * (.13 * abs(u) + .05 * np.sin(t * 5 + i)) * (1 if vane else -1) + np.array([0, -.10 * l * abs(u) * t, 0])); T.append((CELL[c][0] + u * .235 * flip, CELL[c][1] - t * .485)); C.append([.86 * k0 * (.34 + .66 * t ** .7)] * 3); N.append(unit(np.array([u * A_[0] * .7, .75, u * A_[2] * .7]) + B_ * .5 * (1 if vane else -1)))
-            F += [f for v in range(4) for u in range(2) for f in ((at + v * 3 + u, at + v * 3 + u + 1, at + v * 3 + u + 4), (at + v * 3 + u, at + v * 3 + u + 4, at + v * 3 + u + 3))]
-    return M(V, N, F, np.array(C), T)
 TEXEL, PALE = eval(open(HERE + '/texel.txt').read())
 for k, m in G.items():
     if k[:5] != 'split': m.t[:] = TEXEL; m.c = m.c / np.array(PALE)
-G['snarebrush'] = brush(); glb(HERE + '/larder.glb', G); print({k: (len(m.v), len(m.f), round(float(m.c.max()), 2)) for k, m in G.items()})
+glb(HERE + '/larder.glb', G); print({k: (len(m.v), len(m.f), round(float(m.c.max()), 2)) for k, m in G.items()})
 if '--look' in sys.argv:
     S = {}; x = 0
     for k, m in G.items():
-        if k == 'snarebrush': continue
         m = m.copy(); m.c = m.c * (np.array(PALE) if k[:5] != 'split' else np.array([.58, .07, .012])); S[k] = m.move((x, .32 if k[0] in 'js' and k[1] != 'a' else -.06, 0)); x += .25
     look('/tmp/shots/la', S, [((2.15, .22, .55), (2.15, .12, 0), 40), ((.35, .3, .9), (.35, .08, 0), 44), ((1.1, .35, .95), (1.1, .12, 0), 44), ((2.0, .35, .95), (2.0, .12, 0), 44)], samples=14)

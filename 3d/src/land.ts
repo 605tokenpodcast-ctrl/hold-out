@@ -614,12 +614,12 @@ export class Land {
         }
         // #261: what a campfire has melted: bare wet ground by its stones, then grey slush, out to a ragged edge the snow slopes down to.
         if (dist < 45.0) {
-          float chunk = texture2D(uDrift, vWP.xz * 0.9).r - 0.5; vec3 ml = meltAt(vWP.xz, (g1 - 0.5) + chunk * 1.3);
+          float chunk = texture2D(uDrift, vWP.xz * 0.9).r - 0.5; vec3 ml = meltAt(vWP.xz, (g1 - 0.5) + chunk * 0.8);
           if (ml.x > 0.0) {
             // The snow ends in a crumbling lip, not in a blur: a narrow wall, rough in hand-sized bites with crumbs on them, dulled where it's gone to wet ice, and a dark foot under it.
-            float bite = chunk * 0.3 + (texture2D(uDrift, vWP.zx * 2.3).r - 0.5) * 0.3 * (1.0 - smoothstep(10.0, 25.0, dist)) + (g1 - 0.5) * 0.2, e = ml.x + bite, soft = 0.03 + 0.012 * dist;
-            float bare = smoothstep(0.5 - soft, 0.5 + soft, e), slush = smoothstep(0.0, 0.5, ml.x + bite * 0.6), wall = smoothstep(0.14, 0.44, e);
-            snow = mix(snow, mix(vec3(0.60, 0.645, 0.69), vec3(0.36, 0.375, 0.39), wall) * (0.8 + 0.4 * g1), 0.85 * slush); gDrift = gDrift * (1.0 - 0.6 * slush) + ml.yz * (0.1 + 0.4 * wall);
+            float bite = chunk * 0.2 + (texture2D(uDrift, vWP.zx * 2.3).r - 0.5) * 0.17 * (1.0 - smoothstep(10.0, 25.0, dist)) + (g1 - 0.5) * 0.16, e = ml.x + bite, soft = 0.06 + 0.012 * dist;
+            float bare = smoothstep(0.5 - soft, 0.5 + soft, e), slush = smoothstep(0.0, 0.5, ml.x + bite * 0.6), wall = smoothstep(0.10, 0.46, e);
+            snow = mix(snow, mix(vec3(0.50, 0.53, 0.56), vec3(0.20, 0.195, 0.185), wall) * (0.8 + 0.4 * g1), 0.85 * slush) * (1.0 - 0.5 * smoothstep(0.02, 0.5, ml.x) * smoothstep(0.60, 0.74, texture2D(uDrift, vWP.xz * 4.1).r)); gDrift = gDrift * (1.0 - 0.6 * slush) + ml.yz * (0.1 + 0.4 * wall);
             gMelt = slush * cover * (1.0 + 0.3 * bare * smoothstep(0.75, 0.5, e)); cover *= 1.0 - bare;
           }
         }

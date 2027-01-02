@@ -53,15 +53,22 @@ function made(name: Made, stuff?: THREE.Material): THREE.Mesh {
 const painted = () => paint ??= patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { key: 'ride', shine: { gloss: 'gShows', metal: 'gBare', wet: 0.25 }, vpars: 'varying vec2 vSkin;', vmain: 'vSkin = uv;', pars: `varying vec2 vSkin; vec3 gHue = vec3(0.0); float gShows = 0.0, gBare = 0.0, gOpen = 1.0; ${ROUND}`, color: `{
   vec2 q = vSkin; gBare = step(20.0, q.x); q.x -= 40.0 * gBare; gOpen = smoothstep(0.02, 0.10, dot(diffuseColor.rgb, vec3(0.33)));
   float a = vnoise(q * 1.3 + 9.0), c = vnoise(q * vec2(3.0, 19.0) + 3.0), d = vnoise(q * 23.0), dust = clamp(0.5 * a + 0.35 * c + 0.3 * d - 0.2, 0.0, 1.0);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.80, 0.76, 0.69) + vec3(0.006, 0.005, 0.004), 0.55 * smoothstep(0.35, 0.85, dust));
-  gShows = mix(0.8, 0.42, smoothstep(0.3, 0.8, dust)) * (1.0 - 0.5 * gBare); gHue = diffuseColor.rgb; diffuseColor.rgb *= 1.0 - 0.68 * gBare; // (bare metal gives back what's round it, not its own colour)
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.80, 0.76, 0.69) + vec3(0.006, 0.005, 0.004), 0.4 * smoothstep(0.35, 0.85, dust));
+  gShows = mix(0.95, 0.6, smoothstep(0.3, 0.8, dust)) * (1.0 - 0.5 * gBare); gHue = diffuseColor.rgb; diffuseColor.rgb *= 1.0 - 0.68 * gBare; // (bare metal gives back what's round it, not its own colour)
   // Rivets, close to: a row every half metre each way, one every three centimetres.
   float near = smoothstep(7.0, 3.0, distance(vWP, uEye)); if (near > 0.0 && distance(q, vec2(0.5)) > 0.002) {
     vec2 row = abs(fract(q / 0.5 - 0.5) - 0.5) * 0.5, one = (fract(q / 0.03) - 0.5) * 0.03; float r = row.x < row.y ? length(vec2(row.x, one.y)) : length(vec2(row.y, one.x)), px = fwidth(q.x) + fwidth(q.y);
     diffuseColor.rgb *= 1.0 - near * 0.30 * (1.0 - smoothstep(0.0030 - px, 0.0030 + px, abs(r - 0.0032))) * clamp(0.004 / max(px, 1e-4), 0.0, 1.0);
   } }`, glow: `if (uSheen > 0.5) {
-  vec3 to = normalize(uEye - vWP), n = normalize((vec4(normal, 0.0) * viewMatrix).xyz), r = reflect(-to, n); float f = 1.0 - max(0.0, dot(n, to)); f = 0.04 + 0.96 * f * f * f * f * f;
-  outgoingLight += mix(around(r, 0.12) * f * gShows * gOpen * 0.8, around(r, 0.35 + 0.5 * vnoise(vSkin * vec2(3.0, 41.0))) * gHue * 1.25 * gOpen, gBare);
+  vec3 to = normalize(uEye - vWP), n = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+  // Sheet metal is never true: between its frames, a forearm apart, it's dished a little, and what it mirrors bends from one to the next.
+  vec3 ax = dFdx(vWP), ay = dFdy(vWP); vec2 ux = dFdx(vSkin), uy = dFdy(vSkin); float D = ux.x * uy.y - ux.y * uy.x;
+  if (abs(D) > 1e-9 && distance(vSkin, vec2(0.5)) > 0.002) {
+    vec3 a = (ax * uy.y - ay * ux.y) / D, b = (ay * ux.x - ax * uy.x) / D; vec2 in1 = fract(vSkin / vec2(0.5, 0.37)) - 0.5, e = in1 * (1.0 - smoothstep(0.38, 0.5, abs(in1))) * (0.35 + vnoise(floor(vSkin / vec2(0.5, 0.37)) * 3.7)) + (vec2(vnoise(vSkin * 4.3), vnoise(vSkin.yx * 4.3 + 7.0)) - 0.5) * 0.12;
+    n = normalize(n - (a * e.x / max(length(a), 1e-4) + b * e.y / max(length(b), 1e-4)) * 0.16);
+  }
+  vec3 r = reflect(-to, n); float f = 1.0 - max(0.0, dot(n, to)); f = 0.055 + 0.945 * f * f * f * f * f;
+  outgoingLight += mix(around(r, 0.05) * f * gShows * gOpen, around(r, 0.35 + 0.5 * vnoise(vSkin * vec2(3.0, 41.0))) * gHue * 1.25 * gOpen, gBare);
 }` });
 /** For making ahead of time, once their shapes have come. */
 export const rideStuffs = (): THREE.Material[] => (model('rides') ? [painted(), glass, propBlur, rotorBlur, ghost] : []);
