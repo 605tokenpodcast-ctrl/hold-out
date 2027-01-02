@@ -36,6 +36,22 @@ describe('how the animals go', () => {
       expect(r.slid, `${kind} ${what}: ${r.who}`).toBeLessThan(hare ? 0.18 : 0.09); expect(r.jump, `${kind} ${what}: ${r.joint} jumps`).toBeLessThan(hare ? 1.2 : 0.85);
     }
   });
+  it('no leg goes through another: turning on the spot it steps round without crossing them, and a trotting hoof clears the one ahead', () => {
+    const toes = (me: Inside) => LEGS.map((n, k) => { const L = me.legs[k]; return me.bones[`${n}3`].localToWorld(new THREE.Vector3(0, (L.p[4][0] - L.p[3][0]) / 2, (L.p[4][1] - L.p[3][1]) / 2)); });
+    for (const kind of KINDS) for (const rate of [0.4, -0.7, 1.4]) {
+      const m = new Creature(kind), me = m as unknown as Inside; let gap = 9, when = 0;
+      for (let i = 0; i < 360; i++) {
+        m.root.rotation.y += rate / 60; m.update(1 / 60, 0); if (i % 2) continue; m.root.updateMatrixWorld(true); const t = toes(me).map((p) => m.root.worldToLocal(p));
+        for (const k of [0, 2]) { const g = (t[k + 1].x - t[k].x) / (2 * Math.abs(me.legs[k].out0)); if (g < gap) { gap = g; when = i / 60; } }
+      }
+      expect(gap, `${kind} turning at ${rate}: its feet close on each other at ${when.toFixed(2)} s`).toBeGreaterThan(0.3); m.dispose();
+    }
+    for (const [kind, v, hoof] of [['moose', 4.2, 0.09], ['moose', 3, 0.09], ['moose', 1, 0.09], ['deer', 4.5, 0.045], ['deer', 3, 0.045], ['deer', 1.2, 0.045]] as const) {
+      const m = new Creature(kind), me = m as unknown as Inside; let near = 9;
+      for (let i = 0; i < 480; i++) { m.root.position.z -= v / 120; m.update(1 / 120, v / 120); if (i < 180) continue; m.root.updateMatrixWorld(true); const t = toes(me); for (const k of [0, 1]) near = Math.min(near, t[k].distanceTo(t[k + 2])); }
+      expect(near, `${kind} at ${v} m/s: hind foot to fore foot`).toBeGreaterThan(hoof); m.dispose();
+    }
+  });
   it('a hare flat out: its hind legs stream out behind it between leaps, and no foot goes into the ground', () => {
     const m = new Creature('hare'), me = m as unknown as Inside, hip = new THREE.Vector3(), toe = new THREE.Vector3(); let far = 0, low = 1;
     for (let i = 0; i < 480; i++) {
