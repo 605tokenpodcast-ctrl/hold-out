@@ -90,7 +90,8 @@ from scratch. An act says where its work lies from between your feet (`spot`), a
 gloves open and close, and a tool is fetched from behind the hip and put back there (`Person.drawn`).
 The jobs come as a file of their own once a run opens (`acts/late.ts`, so a test that needs props waits for `loadActs()`). `approach.ts` also takes you round whatever stands in the way (`round`); where there's
 no way at all, the job is done where you stand. Indoors `indoors.ts` says where in the room each job is done and which way it faces. The bow, axe and saw hang on the pack while they aren't in use (`slung.ts`),
-and a coat hangs open while you see to it (`undone.ts`). A door swings with the hand on it (`Camp.swing`), and what you put down stays as you set it.
+outside its lid and the bedroll, under one strap of webbing, with a cover tied over the saw's teeth; `tests/slung.check.ts` measures that they keep out of the pack however full it is, so run it after any change to the pack or the tools.
+On bent knees the pack slips a little to the lower side on its straps (`slid` in `people.ts`). A coat hangs open while you see to it (`undone.ts`). A door swings with the hand on it (`Camp.swing`), and what you put down stays as you set it.
 
 Animals are sculpted the same way by `art/beasts.py` into `src/art/beasts.bin`. `beasts.ts` gives them fur (a few thin
 layers, fewer at each pace step) and gaits that follow the distance covered; `animals.ts` decides what each one does.

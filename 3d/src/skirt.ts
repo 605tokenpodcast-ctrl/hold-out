@@ -18,7 +18,7 @@ const COAT: Weave = { heavy: 1.15, air: 0.15, long: 1e-6, slant: 3e-5, bend: 6e-
 /** How stiffly it keeps the way it was cut, done up and undone: it swings about once a second, if you flick it. */
 const SPRING = (Math.PI * 2 * 1.05) ** 2, LOOSE = (Math.PI * 2 * 0.85) ** 2;
 /** How thick the legs are in their trousers, at the hip, the knee and the ankle; and what fills the space between them. Nothing of it goes nearer, unless it was cut so. */
-const LEG = [[0.103, 0.09], [0.09, 0.068]] as const, SEAT = 0.075, OFF = 0.006;
+const LEG = [[0.103, 0.09], [0.09, 0.068]] as const, SEAT = 0.075, OFF = 0.016;
 /** In the lee of your own body there's less wind, and it's all swirls. */
 const LEE = 0.7;
 

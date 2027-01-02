@@ -464,6 +464,7 @@ export class Land {
         }
         float mossy = w.x > 0.01 ? smoothstep(0.44, 0.60, g2 * 0.8 + (0.5 - abs(mk.a - 0.45)) * 0.34 + (g1 - 0.5) * 0.25 - mk.b * 0.5 - 0.045) * (1.0 - steep) : 0.0, thick = mossy;
         bool plain = dist > (uSheen > 0.5 ? 70.0 : 22.0) && gBluff < 0.5; // from there on a picture is all one colour, and the growth on it (heath.ts) is what you see
+        vec3 sx3 = dFdx(vWP), sy3 = dFdy(vWP);
         vec2 onMoss = turned * 1.45, onTurf = turned * 1.55; vec4 a = mossy > 0.99 ? vec4(0.0) : plain ? vec4(0.419, 0.405, 0.376, 0.339) : cov(uLitter, p, w.x, 0.52);
         if (mossy > 0.01) { // it stands a few centimetres up from the litter, which lies in its shade along the edge
           vec4 mo = plain ? vec4(0.439, 0.448, 0.345, 0.433) : texture2D(uMoss, onMoss); float over = clamp((mossy * 2.0 - 1.0 + (mo.a - a.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0); a.rgb *= 1.0 - 0.22 * mossy;
@@ -476,7 +477,15 @@ export class Land {
           bone = here * min(1.0, mossy * 1.3) * smoothstep(0.60, 0.78, vnoise(vWP.xz * 2.3 + 5.0) * 0.75 + vnoise(vWP.xz * 7.1) * 0.25 + (g1 - 0.5) * 0.5);
           diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.20, 0.185, 0.095), 0.7 * bone), vec3(0.17, 0.052, 0.026), 0.6 * red);
         }
-        vec4 b = plain && w.y > 0.01 ? vec4(0.470, 0.460, 0.369, 0.395) : cov(uTurf, onTurf, w.y, 0.806), c = vec4(0.4, 0.4, 0.4, 0.0), d = cov(uGravel, p * 1.5, w.w, 0.78);
+        vec4 b = plain && w.y > 0.01 ? vec4(0.470, 0.460, 0.369, 0.395) : cov(uTurf, onTurf, w.y, 0.806), c = vec4(0.4, 0.4, 0.4, 0.0), d; vec2 shore = p * 1.5;
+        // Close by, the shore's stones have height: the eye's line is followed down to the first of them it meets, so they hide one another and stand clear of the fine gravel.
+        if (uSheen > 0.5 && w.w > 0.15 && dist < 11.0 && gBluff < 0.5) {
+          vec3 look = normalize(uEye - vWP); vec2 run = -look.xz / max(look.y, 0.28) * 0.030 * smoothstep(11.0, 7.0, dist), gx = sx3.xz * 0.78, gy = sy3.xz * 0.78; float deep = 0.0, was = 0.0, over = 0.0;
+          for (int i = 0; i < 7; i++) { float h = 1.0 - textureGrad(uGravel, shore + run * deep, gx, gy).a; if (h <= deep) { float q = (deep - h) / max(deep - h + over, 1e-4); deep = mix(deep, was, q); break; } over = h - deep; was = deep; deep += 0.15; }
+          shore += run * deep; d = textureGrad(uGravel, shore, gx, gy);
+          float sunk = textureGrad(uGravel, shore + uSunD.xz / max(uSunD.y, 0.35) * 0.010, gx, gy).a - d.a; // and a stone beside you, toward the sun, keeps it off
+          d.rgb *= 1.0 - 0.45 * smoothstep(0.06, 0.35, sunk) * smoothstep(11.0, 7.0, dist);
+        } else d = cov(uGravel, shore, w.w, 0.78);
         // Open rock. Its slabs, joints and ledges, and the growth between them, are from an air photo of glacier-worn granite (what's in it: art/bake.py), its crust of lichen from close to.
         if (w.z > 0.01) {
           // Ground too steep to hold its soil is the same rock, with the same slabs and joints: left one flat grey, it lay over a hilltop as a smooth pale band.
@@ -516,7 +525,7 @@ export class Land {
           if (w.y > 0.01) { lie += back * (texture(uLean, vec3(onTurf, 2.0)).rg - 0.502) * w.y; wide += (texture2D(uTurf, p.yx * 0.37 + 0.2).rgb * vec3(2.13, 2.17, 2.7) - 1.0) * w.y; }
           gLie = lie * (1.2 - 0.35 * w.y) * (1.0 - smoothstep(14.0, 40.0, dist)); t *= mix(vec3(1.0), wide, 0.35);
         }
-        if (uSheen > 0.5 && dist < 40.0 && w.w > 0.01) gLie += way * ((gBluff > 0.0 ? textureGrad(uLean, vec3(p * 0.9, 3.0), gDx * 0.468, gDy * 0.468).rg : texture(uLean, vec3(p * 0.9, 3.0)).rg) - 0.502) * w.w * 1.7 * (1.0 - smoothstep(14.0, 40.0, dist)), lumps -= d.a * w.w * (1.0 - smoothstep(14.0, 40.0, dist)); // and by each stone of the shore
+        if (uSheen > 0.5 && dist < 40.0 && w.w > 0.01) gLie += way * ((gBluff > 0.0 ? textureGrad(uLean, vec3(shore, 3.0), gDx * 0.78, gDy * 0.78).rg : textureGrad(uLean, vec3(shore, 3.0), sx3.xz * 0.78, sy3.xz * 0.78).rg) - 0.502) * w.w * 1.7 * (1.0 - smoothstep(14.0, 40.0, dist)), lumps -= d.a * w.w * (1.0 - smoothstep(14.0, 40.0, dist)); // and by each stone of the shore
         // What the open land is covered with (heath.ts): under your feet it only tints the ground's own pictures, and from a few strides off it's what you see.
         float open = (w.y + w.x * smoothstep(0.85, 0.5, mk.a)) * (1.0 - mk.b); vec2 tuft = vec2(0.5, 0.0); float off = smoothstep(7.0, 20.0, dist) * open;
         if (open > 0.02 && uSnow < 0.75) {
