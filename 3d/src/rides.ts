@@ -5,60 +5,97 @@ import type { Patch } from './contact';
 import { blowsAt } from './drape';
 import { Build, S, U, clamp, dispose, ease, mix, patch } from './kit';
 import { facing } from './animals';
-import { groupShape, model, picture } from './models';
+import { groupShape, model } from './models';
 import { Person, strideRate } from './people';
 import type { Press } from './wake';
 
 const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
 /**
- * Windows, as they look from outside by day (NPS photos of the floatplanes on Lake Clark): near black where you look straight in, with the paler shapes of seats and lining
- * a little way behind, and the sky and the dark line of the trees lying over them, more the more aslant you look.
+ * What lies round a craft as its skin mirrors it: the sky, paler toward the tops of the trees, their dark line, and the ground. `soft`: 0 for glass, 1 for
+ * brushed metal, where it all runs together.
  */
-const glass = patch(new THREE.MeshLambertMaterial({ color: 0x14191c }), { key: 'ride-glass', shine: { gloss: '0.9' }, glow: `{
-  vec3 to = normalize(uEye - vWP), n = normalize((vec4(normal, 0.0) * viewMatrix).xyz), r = reflect(-to, n); float f = 1.0 - max(0.0, dot(n, to)); f = 0.07 + 0.93 * f * f * f * f;
-  float trees = 0.1 + 0.12 * vnoise(vec2(atan(r.x, r.z) * 14.0, 1.0)) + 0.07 * vnoise(vec2(atan(r.x, r.z) * 47.0, 5.0));
-  outgoingLight += mix(uSkyC * vec3(0.10, 0.13, 0.10), uSkyC * (1.05 - 0.35 * r.y), smoothstep(trees - 0.03, trees + 0.03, r.y)) * min(1.0, f * 1.5) + uSkyC * 0.035 * smoothstep(0.35, 0.7, vnoise(vWP.xz * 2.3 + vWP.y * 3.1));
+const ROUND = `vec3 around(vec3 r, float soft) {
+  float way = atan(r.x, r.z), trees = 0.13 + 0.10 * vnoise(vec2(way * 14.0, 1.0)) + 0.06 * vnoise(vec2(way * 47.0, 5.0)), edge = mix(0.025, 0.45, soft);
+  vec3 low = mix(uBounce * 0.55 + uSkyC * 0.05, uSkyC * vec3(0.10, 0.13, 0.10), smoothstep(-0.25 - soft * 0.3, 0.02, r.y));
+  return mix(low, uSkyC * (1.08 - 0.35 * max(r.y, 0.0)), smoothstep(trees - edge, trees + edge, r.y));
+}`;
+/** Windows: clear, a little green, with the sky and the dark line of the trees lying over what's inside, more the more aslant you look. */
+const glass = patch(new THREE.MeshLambertMaterial({ color: 0x0c1110, transparent: true, depthWrite: false }), { key: 'ride-glass', shine: { gloss: '0.9' }, pars: ROUND, glow: `{
+  vec3 to = normalize(uEye - vWP), n = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float f = 1.0 - max(0.0, dot(n, to)); f = 0.05 + 0.95 * f * f * f * f * f;
+  vec3 back = around(reflect(-to, n), 0.0) * f; float a = clamp(0.30 + 0.9 * f, 0.0, 1.0);
+  outgoingLight = (outgoingLight + back) / a; diffuseColor.a = a;
 }` });
-const blur = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+/** What goes round too fast to see: a faint ring, thin at its middle, with the paint of the tips at its edge. `size`: how far out it goes (metres). */
+const spun = (size: number, most: number, key: string) => patch(new THREE.MeshBasicMaterial({ color: 0x1b1c1d, transparent: true, side: THREE.DoubleSide, depthWrite: false }), { key, vpars: 'varying float vOut;', vmain: 'vOut = length(position);', pars: 'varying float vOut;', color: `{
+  float o = vOut / ${size.toFixed(2)}; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.36, 0.08), 0.45 * smoothstep(0.90, 0.95, o)) * min(uSkyC * 1.6, vec3(1.0)); diffuseColor.a = ${most.toFixed(2)} * smoothstep(0.08, 0.4, o) * (1.0 - 0.35 * o) * smoothstep(1.0, 0.985, o);
+}` });
+const PROP = 1.03, BLADES = 5.05, propBlur = spun(PROP, 0.34, 'ride-prop'), rotorBlur = spun(BLADES, 0.16, 'ride-rotor');
+/** The blades themselves as they flicker by. */
+const ghost = new THREE.MeshBasicMaterial({ color: 0x1c1d1e, transparent: true, opacity: 0.17, side: THREE.DoubleSide, depthWrite: false });
 
-/** The ones built in Blender, once they've come: their paint, and their shapes, which every craft of a kind shares. */
-type Made = 'plane' | 'plane_glass' | 'floats' | 'skis' | 'heli' | 'heli_glass' | 'rotor' | 'tailrotor' | 'boat';
+/** The ones built in Blender (../art/blender/rides), once they've come: their shapes, which every craft of a kind shares. */
+type Made = 'plane' | 'plane_glass' | 'prop' | 'floats' | 'skis' | 'ski' | 'tailski' | 'heli' | 'heli_glass' | 'rotor' | 'tailrotor' | 'boat';
 let paint: THREE.MeshLambertMaterial | null = null;
 const shapes = new Map<Made, THREE.BufferGeometry>();
 /** Lets go of what every craft is painted with when a run ends, as `freeModels` does of their shapes. */
-export function freeRides() { for (const m of [mat, glass, blur, paint]) m?.dispose(); }
-function made(name: Made): THREE.Mesh {
+export function freeRides() { for (const m of [mat, glass, propBlur, rotorBlur, ghost, paint]) m?.dispose(); }
+function made(name: Made, stuff?: THREE.Material): THREE.Mesh {
   if (!shapes.has(name)) shapes.set(name, groupShape(model('rides')!.groups.get(name)!));
-  const m = new THREE.Mesh(shapes.get(name)!, name.endsWith('_glass') ? glass : painted());
-  m.castShadow = m.receiveShadow = true;
+  const clear = name.endsWith('_glass'), m = new THREE.Mesh(shapes.get(name)!, stuff ?? (clear ? glass : painted()));
+  m.castShadow = m.receiveShadow = !stuff && !clear; if (clear) m.renderOrder = 1;
   return m;
 }
 
-/** Enamel on aluminium: it takes a shine from the sky, chalky where the sun has had it for years, and it's streaked back along the rivets with exhaust and lake water. */
-const painted = () => paint ??= patch(new THREE.MeshLambertMaterial({ map: picture('rides') }), { key: 'ride', shine: { gloss: '0.36 - 0.24 * gGrime', wet: 0.3 }, pars: 'float gGrime = 0.0;', color: `{
-  vec2 q = vMapUv * 2048.0; float a = vnoise(q * 0.012), c = vnoise(q * vec2(0.05, 0.05) + 7.0), d = vnoise(q * 0.21); gGrime = clamp(0.55 * a + 0.3 * c + 0.25 * d - 0.15, 0.0, 1.0);
-  float l = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(1.03, 1.0, 0.95), 0.05 + 0.1 * a) * (0.96 - 0.24 * smoothstep(0.45, 0.8, gGrime)); }` });
+/**
+ * Enamel and bare aluminium. Each corner has its own colour, with the shade of what's near it in it. The picture's places are metres along and round the
+ * skin, and from 20 on it's bare metal: the rows of rivets, the dust and the streaks are worked out from those.
+ */
+const painted = () => paint ??= patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { key: 'ride', shine: { gloss: 'gShows', metal: 'gBare', wet: 0.25 }, vpars: 'varying vec2 vSkin;', vmain: 'vSkin = uv;', pars: `varying vec2 vSkin; vec3 gHue = vec3(0.0); float gShows = 0.0, gBare = 0.0, gOpen = 1.0; ${ROUND}`, color: `{
+  vec2 q = vSkin; gBare = step(20.0, q.x); q.x -= 40.0 * gBare; gOpen = smoothstep(0.02, 0.10, dot(diffuseColor.rgb, vec3(0.33)));
+  float a = vnoise(q * 1.3 + 9.0), c = vnoise(q * vec2(3.0, 19.0) + 3.0), d = vnoise(q * 23.0), dust = clamp(0.5 * a + 0.35 * c + 0.3 * d - 0.2, 0.0, 1.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.80, 0.76, 0.69) + vec3(0.006, 0.005, 0.004), 0.55 * smoothstep(0.35, 0.85, dust));
+  gShows = mix(0.8, 0.42, smoothstep(0.3, 0.8, dust)) * (1.0 - 0.5 * gBare); gHue = diffuseColor.rgb; diffuseColor.rgb *= 1.0 - 0.68 * gBare; // (bare metal gives back what's round it, not its own colour)
+  // Rivets, close to: a row every half metre each way, one every three centimetres.
+  float near = smoothstep(7.0, 3.0, distance(vWP, uEye)); if (near > 0.0 && distance(q, vec2(0.5)) > 0.002) {
+    vec2 row = abs(fract(q / 0.5 - 0.5) - 0.5) * 0.5, one = (fract(q / 0.03) - 0.5) * 0.03; float r = row.x < row.y ? length(vec2(row.x, one.y)) : length(vec2(row.y, one.x)), px = fwidth(q.x) + fwidth(q.y);
+    diffuseColor.rgb *= 1.0 - near * 0.30 * (1.0 - smoothstep(0.0030 - px, 0.0030 + px, abs(r - 0.0032))) * clamp(0.004 / max(px, 1e-4), 0.0, 1.0);
+  } }`, glow: `if (uSheen > 0.5) {
+  vec3 to = normalize(uEye - vWP), n = normalize((vec4(normal, 0.0) * viewMatrix).xyz), r = reflect(-to, n); float f = 1.0 - max(0.0, dot(n, to)); f = 0.04 + 0.96 * f * f * f * f * f;
+  outgoingLight += mix(around(r, 0.12) * f * gShows * gOpen * 0.8, around(r, 0.35 + 0.5 * vnoise(vSkin * vec2(3.0, 41.0))) * gHue * 1.25 * gOpen, gBare);
+}` });
 /** For making ahead of time, once their shapes have come. */
-export const rideStuffs = (): THREE.Material[] => (model('rides') ? [painted(), glass] : []);
+export const rideStuffs = (): THREE.Material[] => (model('rides') ? [painted(), glass, propBlur, rotorBlur, ghost] : []);
 
-export interface Craft { root: THREE.Group; spin: THREE.Object3D[]; kind: Ride; /** Takes it off the stage. */ free: () => void }
+export interface Craft { root: THREE.Group; spin: THREE.Object3D[]; kind: Ride; /** A plane on skis: what leans back on them as it stands, and the skis, which stay flat. */ lean?: THREE.Group; flat?: THREE.Object3D[]; /** Takes it off the stage. */ free: () => void }
 /** The blur of a plane's propeller. */
-function whirl() { const prop = new THREE.Mesh(new THREE.CircleGeometry(1.2, 24), blur); prop.position.set(0, 1.9, -2.72); return prop; }
+function whirl() { const prop = new THREE.Mesh(new THREE.CircleGeometry(PROP, 32), propBlur); prop.position.set(0, 1.9, -2.72); return prop; }
 /** The blur of a helicopter's blades. */
-const disc = () => new THREE.Mesh(new THREE.CircleGeometry(4.8, 40).rotateX(-Math.PI / 2), blur);
-const ROTOR = [0, 3.18, -0.2] as const, TAIL = [0.16, 2.7, 5.55] as const;
+const disc = () => new THREE.Mesh(new THREE.CircleGeometry(BLADES, 48).rotateX(-Math.PI / 2), rotorBlur);
+const ROTOR = [0, 3.18, -0.2] as const, TAIL = [-0.24, 1.99, 5.62] as const;
+/** Skis: where the axle of a main one is, and of the one under the tail, in the plane's own shape; how much lower it stands than on floats; and how far its nose is up as it stands (radians). */
+const AXLE = [1.18, 0.57, -0.95] as const, BEHIND = [0, 1.6, 4.75] as const, LOWER = 0.375, BACK = 0.2;
 /** A craft looking toward -z. `floats`: a floatplane (else skis). One that hasn't come from Blender yet is put together here, and stays so till it's gone. */
 export function craft(kind: Ride, floats = false): Craft {
   if (!model('rides')) return plainCraft(kind, floats);
   const root = new THREE.Group(), spin: THREE.Object3D[] = [], own: THREE.Mesh[] = [];
   if (kind === 'boat') root.add(made('boat'));
-  else if (kind === 'plane') { const p = whirl(); own.push(p); root.add(made('plane'), made('plane_glass'), made(floats ? 'floats' : 'skis'), p); }
+  else if (kind === 'plane') {
+    const p = whirl(), blades = new THREE.Group(), b = made('prop', ghost); own.push(p); b.position.y = -1.9; blades.position.y = 1.9; blades.add(b); spin.push(blades);
+    if (floats) root.add(made('plane'), made('plane_glass'), made('floats'), p, blades);
+    else {
+      const lean = new THREE.Group(), body = new THREE.Group(), flat = [-1, 1].map((s) => { const k = made('ski'); k.position.set(s * AXLE[0], AXLE[1], AXLE[2]); return k; }), t = made('tailski'); t.position.set(...BEHIND); flat.push(t);
+      lean.position.set(0, AXLE[1] - LOWER, AXLE[2]); body.position.set(0, -AXLE[1], -AXLE[2]); body.add(made('plane'), made('plane_glass'), made('skis'), ...flat, p, blades); lean.add(body); root.add(lean);
+      const c: Craft = { root, spin, kind, lean, flat, free: () => { p.geometry.dispose(); root.removeFromParent(); } }; leanBack(c, 1); return c;
+    }
+  }
   else {
     const rotor = new THREE.Group(), tail = made('tailrotor'), d = disc(); own.push(d); rotor.position.set(...ROTOR); tail.position.set(...TAIL);
     rotor.add(made('rotor'), d); root.add(made('heli'), made('heli_glass'), rotor, tail); spin.push(rotor, tail);
   }
   return { root, spin, kind, free: () => { for (const m of own) m.geometry.dispose(); root.removeFromParent(); } }; // the rest are shared: freeModels lets go of them
 }
+/** On skis it stands tail down, `k` of the way, its skis flat on the snow. */
+function leanBack(c: Craft, k: number) { if (c.lean) { c.lean.rotation.x = BACK * k; for (const f of c.flat!) f.rotation.x = -BACK * k; } }
 function plainCraft(kind: Ride, floats: boolean): Craft {
   const root = new THREE.Group(), spin: THREE.Object3D[] = [], b = new Build();
   if (kind === 'boat') {
@@ -113,6 +150,11 @@ const CLOSE = 0.38;
 export function medic(): Person { const p = new Person('medic'); p.update(0, 0, { stride: null, speed: 0 }); return p; }
 
 const VIEW = new THREE.Frustum(), SEE = new THREE.Matrix4(), BALL = new THREE.Sphere();
+/** What a craft's shade lies under: across, behind its middle, half as wide and as long, how dark (contact.ts). */
+const UNDER: Record<'plane' | 'heli', [number, number, number, number, number][]> = {
+  plane: [[AXLE[0], AXLE[2] - 0.05, 0.3, 1.15, 0.6], [-AXLE[0], AXLE[2] - 0.05, 0.3, 1.15, 0.6], [0, BEHIND[2], 0.2, 0.4, 0.5], [0, 0.6, 1.1, 3.6, 0.3]],
+  heli: [[0.97, -0.65, 0.22, 1.9, 0.6], [-0.97, -0.65, 0.22, 1.9, 0.6], [0, -0.5, 1.3, 2.4, 0.35]],
+};
 /** One craft and its two medics on stage at a time. */
 export class RideShow {
   readonly group = new THREE.Group();
@@ -135,6 +177,7 @@ export class RideShow {
     this.at.set(p.x * S, base + p.alt * (high ?? HIGH[c.kind]) - (c.kind === 'boat' ? 0.1 : this.afloat ? SITS * (1 - clamp(p.alt / 0.02)) : 0), p.y * S);
     c.root.position.copy(this.at);
     c.root.rotation.set(c.kind === 'heli' ? -0.08 * p.alt : p.alt > 0.02 && p.alt < 0.9 ? 0.12 : 0, facing(Math.cos(p.heading), Math.sin(p.heading)), bank, 'YXZ');
+    leanBack(c, 1 - clamp(p.alt / 0.03)); if (c.kind === 'plane' && c.spin[0]) c.spin[0].rotation.z += dt * 31;
     if (c.kind === 'heli') { c.spin[0].rotation.y += dt * 24; c.spin[1].rotation.x += dt * 40; }
     if (c.kind === 'boat') c.root.position.y += Math.sin(performance.now() / 600) * 0.03;
     if ((c.kind === 'boat' || this.afloat) && p.alt < 0.02) {
@@ -162,6 +205,13 @@ export class RideShow {
   }
   /** Whether any of the craft is on the screen. */
   seen(C: THREE.Camera): boolean { return !!this.c?.root.visible && VIEW.setFromProjectionMatrix(SEE.multiplyMatrices(C.projectionMatrix, C.matrixWorldInverse)).intersectsSphere(BALL.set(this.c.root.position, 9)); }
-  *footing(): Iterable<Patch> { for (const m of this.medics) if (m.p.root.visible) yield* m.p.footing(); }
+  *footing(): Iterable<Patch> {
+    const c = this.c, o = c?.root; // the shade under its skis or skids, and the wide faint one under its belly: none on water
+    if (c && o && c.kind !== 'boat' && !this.afloat) {
+      const t = o.rotation.y, s = Math.sin(t), k = Math.cos(t), up = this.at.y - this.floor(this.at.x / S, this.at.z / S);
+      for (const [x, z, wide, long, dark] of UNDER[c.kind]) yield { x: this.at.x + x * k + z * s, z: this.at.z - x * s + z * k, wide, long, turn: t, dark, up };
+    }
+    for (const m of this.medics) if (m.p.root.visible) yield* m.p.footing();
+  }
   stop() { this.float = null; this.lift = 0; if (this.c) { this.c.free(); this.c = null; } for (const m of this.medics) m.p.dispose(); this.medics = []; }
 }

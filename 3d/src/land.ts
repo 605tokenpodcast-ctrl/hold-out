@@ -85,6 +85,8 @@ export class Cuts {
   }
 }
 const PATCH = 32, P2 = (CUTS + 1) ** 2;
+/** How much each of four points in a row counts on the smooth line through them, at each of a square's points from the second to the third (Catmull and Rom's curve). */
+const THROUGH = Array.from({ length: CUTS + 1 }, (_, k) => { const t = k / CUTS; return [0.5 * t * (2 * t - 1 - t * t), 1 + 0.5 * t * t * (3 * t - 5), 0.5 * t * (1 + 4 * t - 3 * t * t), 0.5 * t * t * (t - 1)]; });
 
 /** Height of the land in metres, worked out once per map. Kept free of the renderer so tests can check it. */
 export class Relief {
@@ -220,14 +222,15 @@ export class Relief {
     }
     return most > 0.002;
   }
+  private round = new Float64Array(16);
   /** A lake's edge: its squares are a metre across, so its line would run straight and turn at corners. Here the same land goes smoothly from corner to corner, with small bays in it. */
   private lap(i: number, j: number, out: Float32Array): boolean {
     const { w, h, grid: g, n, toLake: D } = this, m = h * 2 + 1, k = j * n + i, tx = i >> 1, ty = j >> 1, lo = Math.min(g[k], g[k + 1], g[k + n], g[k + n + 1]), hi = Math.max(g[k], g[k + 1], g[k + n], g[k + n + 1]); if (lo > 0.3 || hi < -0.9) return false;
     let near = false; for (let b = -2; b < 3; b++) for (let a = -2; a < 3; a++) near ||= tx + a >= 0 && ty + b >= 0 && tx + a < w && ty + b < h && D[(ty + b) * w + tx + a] === 0; if (!near) return false;
-    const N = this.bump, G = (a: number, b: number) => g[clamp(j + b, 0, m - 1) * n + clamp(i + a, 0, n - 1)], through = (a: number, b: number, c: number, d: number, t: number) => b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))); let most = 0; // (Catmull and Rom's curve)
+    const N = this.bump, P = this.round; let most = 0; for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) P[b * 4 + a] = g[clamp(j + b - 1, 0, m - 1) * n + clamp(i + a - 1, 0, n - 1)];
     for (let q = 0, o = 0; q <= CUTS; q++) { const v = q / CUTS, y = (j + v) / 2; for (let p = 0; p <= CUTS; p++, o++) {
       const u = p / CUTS, x = (i + u) / 2, flat = this.on(g, x, y), by = ease(0.30, 0.02, flat) * ease(-0.9, -0.45, flat) * ease(1.9, 1.2, this.sample(D, x, y)); if (by <= 0) { out[o] = 0; continue; }
-      const round = through(through(G(-1, -1), G(0, -1), G(1, -1), G(2, -1), u), through(G(-1, 0), G(0, 0), G(1, 0), G(2, 0), u), through(G(-1, 1), G(0, 1), G(1, 1), G(2, 1), u), through(G(-1, 2), G(0, 2), G(1, 2), G(2, 2), u), v);
+      let round = 0; for (let b = 0; b < 4; b++) round += THROUGH[q][b] * (THROUGH[p][0] * P[b * 4] + THROUGH[p][1] * P[b * 4 + 1] + THROUGH[p][2] * P[b * 4 + 2] + THROUGH[p][3] * P[b * 4 + 3]);
       out[o] = by * (round - flat + (N.at(x * 1.7 + 9, y * 1.7 + 77) - 0.5) * 0.16 + (N.at(x * 5.1 + 23, y * 5.1) - 0.5) * 0.06); most = Math.max(most, Math.abs(out[o]));
     } }
     return most > 0.002;
@@ -488,7 +491,7 @@ export class Land {
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.16, 0.145), steep * 0.8);
         // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
-        diffuseColor.rgb *= mix(vec3(dot(t, vec3(0.33))), t, 0.85) * t * 5.2 * (0.55 + g2 * 0.95);
+        vec3 even = vec3(dot(t, vec3(0.33))); diffuseColor.rgb *= mix(even, t, 0.85) * mix(even, t, 0.2) * mix(vec3(5.2), vec3(5.35, 5.0, 5.9), w.x + w.y) * (0.55 + g2 * 0.95);
         diffuseColor.rgb *= max(0.12, 1.0 + 2.6 * (tuft.r - 0.5) * off); if (off > 0.01) gLie += (texture(uLean, vec3(vWP.xz * 0.13, 1.0)).rg - 0.502) * off * 1.2;
         // Wet at the water's edge, and dark under it.
         float wet = max(1.0 - smoothstep(0.0, 0.3, vWP.y), brook); // (brook: in and along a creek's water, banks.ts)

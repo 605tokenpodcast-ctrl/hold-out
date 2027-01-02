@@ -1127,7 +1127,7 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
           #ifdef USE_INSTANCING
             if (distance(instanceMatrix[3].xz, uYard.xy) < uYard.z) under = 0.72; // and where moose have trodden it away, what's left is heaped close round the trunk
           #endif
-          transformed.xz *= 1.0 - uRoots * under * smoothstep(0.4, 0.8, uSnow) * smoothstep(0.55, 0.0, transformed.y);
+          transformed.xz *= 1.0 - uRoots * under * smoothstep(0.55, 0.0, transformed.y) * smoothstep(0.4, 0.8, uSnow);
           #ifdef USE_INSTANCING
             vLow *= length(instanceMatrix[1].xyz); vStem = (instanceMatrix * vec4(vStem, 1.0)).xyz;
           #endif
@@ -1150,7 +1150,7 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
     { vec3 a = vec3(0.5), b = a; if (way < 1.0) a = moss2(vWP.xy); if (way > 0.0) b = moss2(vWP.zy + 7.0); vec3 m = mix(a, b, way); m.x = 0.5 + (m.x - 0.5) / sqrt(1.0 - 2.0 * way * (1.0 - way)); n = m.x * 0.6 + m.y * 0.4; fuzz = m.z; }
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.078, 0.02) * (0.35 + 0.9 * n + 0.5 * fuzz), smoothstep(0.45, 0.0, vLow - n * 0.5) * smoothstep(0.47, 0.62, n + fuzz * 0.1) * 0.85 * (1.0 - lie));
     diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(-0.05, 0.4, vLow);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.73, 0.82) * (0.78 + 0.34 * n), smoothstep(0.10, 0.05, vLow - n * 0.16 - fuzz * 0.05) * lie);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.73, 0.82) * (0.40 + 0.30 * n + 2.0 * max(vLow, 0.0)), smoothstep(0.07, 0.0, vLow - n * 0.16 - (fuzz - 0.5) * 0.08 + gHigh * 0.05) * lie);
   }`,
 };
 /** A birch's trunk and limbs, which carry its leaves with them. */
