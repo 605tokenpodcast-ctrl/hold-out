@@ -17,7 +17,7 @@ import { troddenShape, type Trodden } from './yard3d';
 import { FIRES, FIRE_GROUND } from './firemarks';
 import { FLECKS, FLECK_GROUND } from './flecks';
 import { HEATH_GROUND, Heath, heathed } from './heath';
-import { SEA, SEA_U, SEA_V, Sea, reach } from './sea';
+import { SEA, SEA_U, SEA_V, Sea, ponds, reach } from './sea';
 
 const CHUNK = 16;
 /** The ground is drawn after what stands on it, so what's hidden costs nothing. */
@@ -617,11 +617,11 @@ export class Land {
     this.wu.uRipple.value = tex.ripple; this.wu.uFrost.value = tex.ice; this.wu.uDrift.value = tex.snow;
     this.wu.uMarks.value = this.marks;
     this.wu.uSize.value.set(w * S, h * S);
-    // The lake's depth, for its colour and its edge; how far it is to a pressure ridge in the ice; and how big the wind's waves come there.
-    const n = R.n, m = h * 2 + 1, n2 = n * 2 - 1, m2 = m * 2 - 1, dep = new Uint8Array(n2 * m2 * 4), ridges = pressureRidges(R), push = ridges.near, grown = reach(R);
+    // The lake's depth, for its colour and its edge; how far it is to a pressure ridge in the ice; how big the wind's waves come there; and whether it's the lake at all or a pond.
+    const n = R.n, m = h * 2 + 1, n2 = n * 2 - 1, m2 = m * 2 - 1, dep = new Uint8Array(n2 * m2 * 4), ridges = pressureRidges(R), push = ridges.near, grown = reach(R), still = ponds(R);
     for (let j = 0, i = 0; j < m2; j++) for (let k = 0; k < n2; k++, i++) { // (twice as fine as the land's corners, as its edge is)
       const a = (j >> 1) * n + (k >> 1), x = k & 1, y = (j & 1) * n, two = (f: Float32Array) => (f[a] + f[a + x] + f[a + y] + f[a + x + y]) / 4;
-      dep[i * 4] = clamp(-R.at(k / 4, j / 4) / 4 * 255 + 32, 0, 255); dep[i * 4 + 1] = two(push) / RIDGE * 255; dep[i * 4 + 2] = two(grown) * 255;
+      dep[i * 4] = clamp(-R.at(k / 4, j / 4) / 4 * 255 + 32, 0, 255); dep[i * 4 + 1] = two(push) / RIDGE * 255; dep[i * 4 + 2] = two(grown) * 255; dep[i * 4 + 3] = two(still) * 255;
     }
     const dt = new THREE.DataTexture(dep, n2, m2, THREE.RGBAFormat);
     dt.magFilter = dt.minFilter = THREE.LinearFilter; dt.unpackAlignment = 1; dt.needsUpdate = true;
@@ -653,7 +653,7 @@ export class Land {
           return d / max(r, 0.02) * sin(w) * exp(-w * w * 0.12) * (1.0 - k); }`,
       color: `{
         vec2 uv = vWP.xz / uSize;
-        float depth = uCreek > 0.5 ? vRun.x : (texture2D(uDepth, uv).r * 255.0 - 32.0) / 255.0 * 4.0, away = distance(vWP, uEye);
+        vec4 lies = texture2D(uDepth, uv); float depth = uCreek > 0.5 ? vRun.x : (lies.r * 255.0 - 32.0) / 255.0 * 4.0, pond = uCreek > 0.5 ? 0.0 : lies.a, away = distance(vWP, uEye);
         if (uCreek > 0.5 && depth < -0.02) discard;
         if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) depth = 3.0;
         float ice = step(0.5, uIce);
@@ -695,7 +695,7 @@ export class Land {
               r = r * 0.45 + (t3.rg - 0.5) * B * 1.35; froth = froth * 0.45 + t3.b * 0.55; cap = t2.b * 0.5 + t1.b * 0.3 + (t1.r - 0.5) * 0.35 + (t3.b - 0.5) * 0.5 + 0.1;
               gust = clamp(gust * 0.6 + 0.9 * smoothstep(0.3, 0.8, texture2D(uDrift, vWP.xz * vec2(0.017, 0.041) + vec2(uTime * 0.006, 0.2)).r) - 0.1, 0.0, 1.0);
             }
-            rough = (0.006 + 0.2 * uSkyWind * sqrt(uSkyWind)) * mix(0.12 + 1.75 * gust, 0.65 + 0.7 * gust, uSkyWind); r *= (2.6 - 0.2 * uSkyWind) * rough; wBlur = rough * (0.3 + 0.35 * uSkyWind + 0.6 * smoothstep(8.0, 110.0, away));
+            rough = (0.006 + 0.2 * uSkyWind * sqrt(uSkyWind)) * mix(0.12 + 1.75 * gust, 0.65 + 0.7 * gust, uSkyWind); rough *= 1.0 - 0.55 * pond; r *= (2.6 - 0.2 * uSkyWind) * rough; wBlur = rough * (0.3 + 0.35 * uSkyWind + 0.6 * smoothstep(8.0, 110.0, away));
           }
           // Where it ends, stones and grit stand up out of it: without them its edge is ruled along the beach with a straight line.
           if (uCreek < 0.5 && depth < 0.25 && away < 45.0) { depth -= (0.06 * vnoise(vWP.xz * 6.0) + 0.045 * vnoise(vWP.zx * 15.0)) * smoothstep(0.25, 0.02, depth) * smoothstep(45.0, 25.0, away); rim = smoothstep(0.0, 0.015, depth); }
@@ -715,13 +715,14 @@ export class Land {
           // The lakes there are fed by glaciers, whose rock, ground as fine as flour, hangs in the water: clear over the stones by the shore, then turquoise, then deep teal.
           vec3 water = mix(vec3(0.090, 0.110, 0.080), vec3(0.040, 0.135, 0.130), smoothstep(0.05, 0.9, depth));
           water = mix(water, vec3(0.017, 0.105, 0.118), smoothstep(0.7, 2.6, depth));
+          if (pond > 0.0) water = mix(water, mix(vec3(0.080, 0.066, 0.030), vec3(0.014, 0.017, 0.011), smoothstep(0.05, 1.1, depth)), pond); // no glacier feeds a pond: the woods and bogs round it steep it dark as tea, and it lies still enough to hold the trees
           if (uCreek > 0.5) water = mix(vec3(0.052, 0.054, 0.032), vec3(0.022, 0.034, 0.024), smoothstep(0.1, 0.9, depth)); // a creek out of the woods carries none of that: it's clear, and brown as weak tea where it's deep
           water *= 0.62 + 0.38 * smoothstep(0.02, 0.45, uSunCol.g); // it's the sun going down into it that makes it glow: under cloud it's duller
           #ifdef TONE_MAPPING
             water *= mix(vec3(1.0), vec3(0.97, 0.39, 0.32), min(floor(mod(toneMappingExposure, 1024.0) / 16.0) / 32.0, 1.0)); // by night, and by a fire's light, next to none of that shows
           #endif
           // How much of the bed it hides goes by how far you look through it: at a slant half as far again as straight down.
-          float a = 1.0 - exp(-1.25 * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y));
+          float a = 1.0 - exp(-(1.25 + 0.9 * pond) * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y));
           if (uCreek > 0.5) a = 1.0 - (1.0 - a) * mix(1.0, mix(0.42, 0.86, view.y), smoothstep(0.02, 0.12, depth)); // (and a bed seen through water is darker than the same stones dry, the more so at a slant: the light spreads as it comes out)
           if (uCreek < 0.5) {
             // Small waves run up the shore: a broken line of foam, and another on its way in behind it.
@@ -731,7 +732,7 @@ export class Land {
             // Whitecaps, out where a hard wind has room to raise them: a few, along the crests of the big waves, trailing froth.
             if (waves) foam = max(foam, white);
             else if (uSkyWind > 0.35) foam += smoothstep(0.74, 0.85, cap + (gust - 0.5) * 0.12) * smoothstep(0.35, 0.8, uSkyWind) * smoothstep(0.9, 2.2, depth) * 0.75;
-            foam = clamp(foam, 0.0, 1.0);
+            foam = clamp(foam * (1.0 - 0.85 * pond), 0.0, 1.0);
             water = mix(water, vec3(0.62, 0.66, 0.67), max(foam * 0.6, white * 0.9)); a = max(a, max(foam * 0.75, white * 0.92)); wFres *= 1.0 - foam * 0.7;
             // Skim ice, thin as a pane, creeping out from the shore in the cold days before the freeze.
             if (uSkim > 0.0) {

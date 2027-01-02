@@ -90,8 +90,8 @@ async function play(v) {
     await p.addInitScript(() => { const wait = window.setTimeout; window.setTimeout = (f, ms, ...a) => wait(f, ms === 12000 ? 3000 : ms, ...a); });
     await p.route(/\/spruce-[^/]*\.bin$/, async (r) => { await held; await r.continue(); });
     await p.goto(URL3 + '?local=1'); await press(p, '#new'); await press(p, '#kpreset'); await press(p, '#go');
-    await until(p, () => document.querySelector('#ok, #intro-next'), null, 30000); while (await p.$('#intro-next')) await press(p, '#intro-next'); await press(p, '#ok');
-    const look = () => p.evaluate(() => {
+    await until(p, () => document.querySelector('#ok, #intro-next') && window.holdout.scene?.frames > 0, null, 90000); while (await p.$('#intro-next')) await press(p, '#intro-next'); await press(p, '#ok');
+    const look = () => p.evaluate(() => { // (the cards are there before the first picture is, which the page then stands still for: half a minute here)
       const w = window.holdout.scene, P = w?.plants, k = P?.kinds.get('spruce0'); if (!k || !P.baked) return null;
       const g = window.holdout.game; if (!g.s.blazed?.length) { g.s.blazed = [g.world.objects.find((o) => o.type === 'spruce').id]; P.touch(); }
       const near = [...k.meshes, ...k.low ?? []]; window.trees ??= near;

@@ -53,6 +53,19 @@ export function reach(R: Pick<Relief, 'grid' | 'n'>): Float32Array {
   return f;
 }
 
+/** Which water is a pond: 1 there and on the land nearest it, 0 at the lake (the one that goes on over the edge of the map, or is as big), at the corners of the land's squares. */
+export function ponds({ grid, n }: Pick<Relief, 'grid' | 'n'>): Float32Array {
+  const m = grid.length / n, out = new Float32Array(grid.length).fill(-1), all: number[] = [], wet = (k: number) => grid[k] <= -0.05;
+  const round = (k: number, f: (q: number) => void) => { const i = k % n, j = (k - i) / n; if (i) f(k - 1); if (i < n - 1) f(k + 1); if (j) f(k - n); if (j < m - 1) f(k + n); };
+  for (let s = 0; s < grid.length; s++) {
+    if (out[s] >= 0 || !wet(s)) continue; const body = [s]; let edge = false; out[s] = 0;
+    for (let a = 0; a < body.length; a++) { const k = body[a], i = k % n; edge ||= i === 0 || i === n - 1 || k < n || k >= n * (m - 1); round(k, (q) => { if (out[q] < 0 && wet(q)) { out[q] = 0; body.push(q); } }); }
+    const is = edge ? 0 : ease(6000, 3600, body.length); for (const k of body) { out[k] = is; all.push(k); } // (four corners to a tile)
+  }
+  for (let a = 0; a < all.length; a++) round(all[a], (q) => { if (out[q] < 0) { out[q] = out[all[a]]; all.push(q); } }); // the land goes by the water it's nearest to, so nothing blends over the water itself
+  return out.map((v) => Math.max(0, v));
+}
+
 /** For the shaders of the lake: the pictures, whether they're on (x), how many steps their sides have (y), and what the smallest of ripples add to the roughness (z); and where the wakes lie (x, z), how far across that is, and how much of them shows. */
 export const SEA_U = { uSea: { value: null as THREE.Texture | null }, uSeaIs: { value: new THREE.Vector4() }, uWake: WAKE };
 const f = (x: number) => x.toFixed(4);

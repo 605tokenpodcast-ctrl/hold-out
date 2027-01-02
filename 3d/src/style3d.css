@@ -88,14 +88,16 @@ body.touch .log, body.touch .compass { bottom: calc(146px + env(safe-area-inset-
 .ab[data-k="more"] i { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M4 12h16M4 17h16'/%3E%3C/svg%3E"); }
 .ab[data-k="g"] i { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 20 12 4l9 16zM12 11l-4.5 9M12 11l4.5 9'/%3E%3C/svg%3E"); }
 .ab[data-k="n"] i { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9.500v5h3.500L12 18.500v-13L7.5 9.500zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11'/%3E%3C/svg%3E"); }
-/* While the forest's pictures come in on a slow connection. */
-.fetching { position: fixed; inset: 0; z-index: 99; display: grid; place-items: center; background: rgba(9, 13, 15, 0.82); color: #e8e2d4; font-size: 1.1rem; }
-.fetching.under { position: absolute; z-index: auto; place-items: start center; padding-top: 11vh; background: #0b1013; text-align: center; }
-@media (max-width: 700px) and (orientation: portrait) { .fetching.under { padding-top: 24vh; } } /* (below the day's words, which a saved run has there) */
-.fetching.under div { animation: late 0.4s both; }
-.fetching i { display: block; height: 3px; margin-top: 12px; border-radius: 2px; overflow: hidden; background: rgba(232, 226, 212, 0.18); }
-.fetching b { display: block; height: 100%; width: 0; background: #e8e2d4; transition: width 400ms; }
-@keyframes late { 0%, 60% { opacity: 0; } 100% { opacity: 1; } }
+/* While a run gets ready (waitbar.ts): one bar, in the same place whether it lies over the page or under what tells how a run starts. */
+.fetching { position: fixed; inset: 0; z-index: 99; display: grid; place-items: start center; padding-top: 11vh; box-sizing: border-box; background: #0b1013; color: #e8e2d4; font-size: 1.1rem; text-align: center; }
+.fetching.under { position: absolute; z-index: auto; }
+@media (max-width: 700px) and (orientation: portrait) { .fetching { padding-top: 24vh; } } /* (below the day's words, which a saved run has there) */
+.fetching span { display: inline-block; min-width: 3.2ch; text-align: left; font-variant-numeric: tabular-nums; }
+.fetching i { position: relative; display: block; width: min(320px, 74vw); height: 8px; margin: 14px auto 0; border-radius: 4px; overflow: hidden; background: rgba(232, 226, 212, 0.16); }
+.fetching b { position: absolute; inset: 0; background: var(--accent); transform-origin: 0 50%; transition: transform 400ms linear; }
+.fetching i::after { content: ""; position: absolute; inset: 0; width: 45%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent); animation: along 1.5s linear infinite; will-change: transform; }
+.fetching small { display: block; max-width: 34ch; margin: 14px auto 0; color: #b9b2a2; font-size: 0.85rem; }
+@keyframes along { from { transform: translateX(-100%); } to { transform: translateX(223%); } }
 /* ---------- An animal in front of you (stalk.ts): nothing on screen but the forest, a dot to aim by and two buttons ---------- */
 /* The room fills the screen here, however wide. */
 .walls.in { --wide: 34%; }
@@ -175,8 +177,9 @@ body.touch button.link { min-height: 40px; }
 @media (max-height: 520px) and (orientation: landscape) {
   /* (at the top, as lower down you'd be behind it; between the day's words, which are up to 47vw wide, and the sound's button) */
   .progress, body.touch .progress { top: calc(8px + env(safe-area-inset-top)); bottom: auto; left: auto; right: calc(60px + var(--sr)); transform: none; width: min(360px, 53vw - 42px - var(--sl) - var(--sr)); }
-  /* (and the wait for a run comes under the day's words) */
-  div.fetching.under { padding-top: 30vh; }
+  /* (the wait for a run goes there too: lower down it's behind what tells how a run starts) */
+  div.fetching { place-items: start end; padding: calc(10px + env(safe-area-inset-top)) calc(66px + var(--sr)) 0 0; font-size: 1rem; }
+  .fetching i { width: min(320px, 53vw - 82px - var(--sr)); margin-top: 8px; } .fetching small { margin-top: 8px; font-size: 0.78rem; }
   /* (and clear of you to the left) */
   .log, .compass:not(.hidden) ~ .log { right: auto; width: calc(38vw - var(--sl)); }
   .title-card:has(#new) { gap: 8px; }
