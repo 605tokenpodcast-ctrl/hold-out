@@ -394,7 +394,7 @@ export class Sky {
 
     du.hor.value.set(...hor); du.glow.value.set(...warm);
     U.glow.value.copy(du.glow.value); U.glowK.value = 0.7 * (1 - w.grey) * ease(-7, -2, deg) * (1 - ease(4, 10, deg)); // none by day, when it would cost every pixel a sum
-    du.veil.value = 560 / (w.see * w.see) * (1 + 0.5 * wave) - 0.0155; if (storm) du.veil.value = mix(du.veil.value, 1.0 + 0.9 * gust, storm); du.hills.value = hills; du.white.value = U.snow.value; du.crisp.value = crispAt(w.grey, dark);
+    const air = Math.max(0, (190 / w.see) ** 2 * (1 + 0.5 * wave) - 1); du.veil.value = 0.0155 * air * (1 + 0.7 * air); /* (what hides a wood hides the sky over it too, sooner than it hides what's overhead: or trees just lost in the snow stand white against a darker sky) */ if (storm) du.veil.value = mix(du.veil.value, 1.0 + 0.9 * gust, storm); du.hills.value = hills; du.white.value = U.snow.value; du.crisp.value = crispAt(w.grey, dark);
     du.thick.value = 0.03 * (190 / w.see) ** 3.2; du.base.value = mix(4000, 900, ease(0.7, 0.95, w.grey)); du.patchy.value = 0.8 * (1 - ease(0.4, 0.9, w.grey));
     this.dirOf(at.az, deg * Math.PI / 180, du.sunDir.value); du.sunAt.value = Math.atan2(Math.cos(at.az), -Math.sin(at.az)); du.sunK.value = sun ? (1 - w.grey * 0.93) * ease(0, 0.05, sun.elev) : 0;
     du.going.value.set(0.5 + at.az / (78 - 30 * turn) * 90 / Math.PI, sun && dark < 0.95 ? 1 : 0);
