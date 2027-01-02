@@ -14,7 +14,7 @@ import { DETAIL, JOINTED, groupShape, model as built, modelReady, picture, relie
 import { packed } from './packed';
 import { fabric } from './paint';
 import { HUNG, SKIRT, Skirted, cut, loosen, skirtShade, type Legs, type Skirt } from './skirt';
-import { GAPE, GAPE_VMAIN, RUFF_COLOR, RUFF_VMAIN, gapeColor, sweater } from './undone';
+import { GAPE, GAPE_AFTER, GAPE_VMAIN, RUFF_COLOR, RUFF_VMAIN, gapeColor, sweater } from './undone';
 import { KNEES, WORN_COLOR, WORN_PARS, WORN_VMAIN, WORN_VPARS, garbU, type GarbU } from './worn';
 
 type V = [number, number, number];
@@ -230,7 +230,7 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THR
   return patch(new THREE.MeshLambertMaterial({ map: picture('survivor'), ...relief('survivor_n'), side: THREE.DoubleSide }), {
     plain,
     key: medic ? 'made-medic' : 'made', shine: { gloss: 'vDye.a * (1.0 - 0.8 * gDirt) * (1.0 + 0.35 * weaveH) + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uMitt: w.mitt, uWeave: { value: fabric() }, uDrape: drape, ...(medic ? {} : w.garb) },
-    after: SKIRT.after, vpars: (medic ? '' : WORN_VPARS + GAPE) + SKIRT.vpars + 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
+    after: SKIRT.after + (medic ? '' : GAPE_AFTER), vpars: (medic ? '' : WORN_VPARS + GAPE) + SKIRT.vpars + 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
     vmain: `vOP = position; vON = normal; vStuff = aStuff; vDye = aDye; vWeave = aWeave; ${medic ? '' : WORN_VMAIN + GAPE_VMAIN}
       ${JOINTED} ${SKIRT.vmain}`,
     pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0, gRib = 0.0, gFine = 0.0; vec2 gFlat = vec2(0.0);' + (medic ? '' : HATTED + WORN_PARS + GAPE),
@@ -264,7 +264,9 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THR
       float deep = (gRib > 0.0 ? 0.0032 : 0.0009) * (1.0 - smoothstep(3.0, 8.0, length(vViewPosition)));
       if (deep > 0.0) { vec2 h = vec2(0.0);
         ${medic ? '' : 'if (gRib > 0.0) h = vec2(hatted(vOP + dFdx(vOP), gRib, gFine), hatted(vOP + dFdy(vOP), gRib, gFine)) - hatted(vOP, gRib, gFine); else'}
-        { vec2 gx = dFdx(gFlat), gy = dFdy(gFlat); if (max(dot(gx, gx), dot(gy, gy)) < 4e-4) h = vec2(dot(vWeave, texture2D(uWeave, 6.0 * (gFlat + gx))), dot(vWeave, texture2D(uWeave, 6.0 * (gFlat + gy)))) - dot(vWeave, texture2D(uWeave, 6.0 * gFlat)); }
+        { vec2 gx = dFdx(gFlat), gy = dFdy(gFlat); if (max(dot(gx, gx), dot(gy, gy)) < 4e-4) h = vec2(dot(vWeave, texture2D(uWeave, 6.0 * (gFlat + gx))), dot(vWeave, texture2D(uWeave, 6.0 * (gFlat + gy)))) - dot(vWeave, texture2D(uWeave, 6.0 * gFlat));
+          // (Where the cloth is pushed together, its threads are closer but stand no steeper.)
+          h *= min(vec2(1.0), vec2(length(px), length(py)) / max(vec2(length(gx), length(gy)), 1e-7)); }
         normal = normalize(abs(det) * normal - deep * sign(det) * (h.x * r1 + h.y * r2)); } }`,
     // Cloth is rough, so it stays bright toward its edges, and its nap catches light there.
     light: 'mix(max(ndl, 0.0), smoothstep(-0.12, 1.0, ndl) * 0.96, min(1.0, dot(vWeave.xyz, vec3(1.0))))',
