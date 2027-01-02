@@ -784,7 +784,7 @@ export class Camp {
       const c = Math.cos(turn), q = Math.sin(turn), lean = (x: number, z: number) => dx * (x * c + z * q) + dz * (z * c - x * q);
       const fell = lies(cover);
       put('wood', `w${wood},${sticks},${fresh}${birch},${dx.toFixed(2)},${dz.toFixed(2)}${fell}`, (b) => {
-        const pile = stacked(all, green, Math.round(green * birch / 4)).map((g) => onSlope(g, lean)); if (fell) { onTop(b, M, openTops(pile), fell, 3); const box = new THREE.Box3(); for (const g of pile) box.union(g.boundingBox!); const { min: p, max: q } = box; for (const [x, z, u, v] of [[p.x, p.z, q.x, p.z], [q.x, p.z, q.x, q.z], [q.x, q.z, p.x, q.z], [p.x, q.z, p.x, p.z]]) b.walls.push([u, v, x, z, 0.11]); } for (const g of pile) b.add(M.bark.mat, g);
+        const pile = stacked(all, green, Math.round(green * birch / 4)).map((g) => onSlope(g, lean)); if (fell) { onTop(b, M, openTops(pile), fell, 3); const box = new THREE.Box3(); for (const g of pile) box.union(g.boundingBox!); const { min: p, max: q } = box; for (const [x, z, u, v] of [[q.x, q.z, p.x, q.z], [p.x, q.z, p.x, p.z], [p.x, p.z, q.x, p.z], ...(sticks ? [] : [[q.x, p.z, q.x, q.z]])]) b.walls.push([u, v, x, z, 0.11]); } for (const g of pile) b.add(M.bark.mat, g);
         for (let k = 0; k < sticks; k++) b.add(M.bark.mat, onSlope(cut('kindling').applyMatrix4(trs([1 + 0.05 * k, 0.055 * k, -0.05], [0, 2.9 * k, 0])), lean));
       }, X, Y, Z, turn);
       if (wood) clear.push({ x: X, z: Z, r: 0.75 });
@@ -813,7 +813,7 @@ export class Camp {
       if (snowy) snowOn(b, M, [-0.78 + rows * 0.1, 0.06 + rows * 0.21, -0.68], [1.5 - rows * 0.12, 0, 0], [0, 0, 1.36], [0, 1, 0], 0.15, 3);
     }, ...stack(spots.wood), 0.3);
     // The hides and furs you have by you, over a pole till they're worked, or sewn into something (#296).
-    const skins = hangs(kept); if (spots.hide && hangKey(skins)) { const [X, Y, Z] = at(spots.hide); const fell = lies(cover); put('hide', `${hangKey(skins)}${fell}`, (b) => snowed(b, M, fell, 7, () => hung(b, this.skinKit((lx, lz) => this.under(X, Y, Z, 0.8, lx, lz)), skins)), X, Y, Z, 0.8); }
+    const skins = hangs(kept); if (spots.hide && hangKey(skins)) { const [X, Y, Z] = at(spots.hide); const fell = lies(cover); put('hide', `${hangKey(skins)}|${fell}`, (b) => snowed(b, M, fell, 7, () => hung(b, this.skinKit((lx, lz) => this.under(X, Y, Z, 0.8, lx, lz)), skins)), X, Y, Z, 0.8); }
     const bones = boneStep(kept.bone ?? 0), fire = this.fires.find((f) => Math.hypot(f.st.x - spots.home!.x, f.st.y - spots.home!.y) <= 4);
     if (fire && bones) put('bones', bones, (b) => { for (let i = 0; i < bones * 3; i++) { const a = 0.6 + i * 0.5; b.log(M.plain, [Math.cos(a) * 0.95, 0.03, Math.sin(a) * 0.95], [Math.cos(a) * 0.95 + 0.17, 0.035, Math.sin(a) * 0.95 + 0.06], 0.011, '#e7e0cf', 0.005, 5); } }, fire.at.x, fire.at.y, fire.at.z);
     const steel = M.tool, kettle = steel ?? M.scan;
