@@ -9,6 +9,7 @@ import { lifting } from '../src/carry';
 import type { Patch } from '../src/contact';
 import { REST } from '../src/hold';
 import { jobSpot } from '../src/hunt3d';
+import { BONE, BONES } from '../src/figure';
 import { U } from '../src/kit';
 import { loadModel, model } from '../src/models';
 import { Person, type PersonState } from '../src/people';
@@ -114,5 +115,21 @@ describe('down on the ground', () => {
     const knees = (snow: number, ground: boolean) => { U.snow.value = snow; const p = new Person('you'); doing(p, 'camp-wash', { ground: ground ? () => 0 : undefined }, () => {}); const k = (p as unknown as { body: { wear: { garb: GarbU } } }).body.wear.garb.uKnee.value.clone(); p.dispose(); U.snow.value = 0; return Math.max(k.x, k.y); };
     expect(knees(1, true)).toBeGreaterThan(0.8); expect(knees(0, true)).toBe(0); expect(knees(1, false)).toBe(0);
     let k = 1; for (let t = 0; t < 46; t++) k = caked(k, 1, false, true, false); expect(k).toBe(0); expect(caked(1, 30, false, false, false)).toBeGreaterThan(0.6);
+  });
+});
+
+describe('what hangs on the pack as it is made', () => {
+  const hung = (p: Person, k: string) => (p as unknown as { slung: Map<string, { o: THREE.Object3D }> }).slung.get(k)!.o, meshes = (o: THREE.Object3D) => { const l: THREE.Mesh[] = []; o.traverse((m) => { if ((m as THREE.Mesh).isMesh) l.push(m as THREE.Mesh); }); return l; };
+  it('lies over it all, and through none of it: the pocket, the lid, the bedroll; the pack full or all but empty', async () => {
+    await loadModel('survivor'); await loadModel('tools');
+    const cloth = model('survivor')!.groups.get('cloth')!, pos = cloth.attributes.position, at = BONES[BONE.pack].at, tris: number[][] = [];
+    for (const q of cloth.parts) if (['pack', 'lid', 'bedroll'].includes(q.name)) for (let i = 0; i < q.index[0].length; i += 3) tris.push([0, 1, 2].flatMap((k) => { const c = q.index[0][i + k]; return [pos.getX(c) - at.x, pos.getY(c) - at.y, pos.getZ(c) - at.z]; }));
+    /** How far out the pack reaches at a place on its back: nothing that hangs there may be further in. */
+    const back = (x: number, y: number) => { let z = -9; for (const t of tris) { const d = (t[4] - t[7]) * (t[0] - t[6]) + (t[6] - t[3]) * (t[1] - t[7]), a = ((t[4] - t[7]) * (x - t[6]) + (t[6] - t[3]) * (y - t[7])) / d, b = ((t[7] - t[1]) * (x - t[6]) + (t[0] - t[6]) * (y - t[7])) / d; if (a >= 0 && b >= 0 && a + b <= 1) z = Math.max(z, a * t[2] + b * t[5] + (1 - a - b) * t[8]); } return z; };
+    for (const pack of [0, 0.45, 1]) for (const kit of [['axe', 'saw'], ['hatchet', 'saw']]) {
+      const g = game(kit), p = new Person('you'), s = new Slung(), v = new THREE.Vector3(); for (let i = 0; i < 120; i++) { p.update(DT, i * 33, { ...still, bears: { load: 0.2, pack, logs: [] } }); s.wear(g, p, DT, false); } p.root.updateMatrixWorld(true); let most = 0, seen = 0;
+      for (const k of kit) for (const m of meshes(hung(p, k))) { const P = m.geometry.attributes.position; for (let i = 0; i < P.count; i += 3) { v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); hung(p, k).parent!.worldToLocal(v); const z = back(v.x, v.y); if (z > -9) { seen++; most = Math.max(most, z - v.z); } } }
+      expect(seen, kit.join()).toBeGreaterThan(50); expect(most, `${kit.join()}, pack ${pack}`).toBeLessThan(0.004); p.dispose();
+    }
   });
 });

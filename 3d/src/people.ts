@@ -523,6 +523,8 @@ export class Person {
       yield [on(k.x - x * 0.07, k.y, k.z - z * 0.07, 0.045), on(k.x, k.y, k.z, 0.072), on(k.x + dx * 0.5, y(mix(k.y, a.y, 0.5) - 0.066), k.z + dz * 0.5, 0), on(t.x - x * 0.03, t.y, t.z - z * 0.03, toe), on(t.x + x * 0.05, t.y, t.z + z * 0.05, toe - 0.02), on(t.x + x * 0.12, t.y, t.z + z * 0.12, toe - 0.09)];
     }
   }
+  /** How far the pack has slipped on its straps, as your back has it (metres). */
+  private slid = new V3();
   /** How high the knees and the hips are over the ground just there. */
   private near = [9, 9, 9];
 
@@ -608,6 +610,8 @@ export class Person {
     if (Math.abs(drive - W.y) > 0.3) { W.y = drive; W.v = 0; }
     Q[B.pack].copy(chest).multiply(_q.setFromEuler(_e.set(clamp((drive - W.y) * 1.6, -0.09, 0.09), 0, clamp((W.x - tw) * 0.5, -0.07, 0.07)))); this.joint('pack', P[B.chest], chest);
     P[B.pack].y += clamp((W.y - drive) * 0.35, -0.018, 0.018);
+    // It hangs on its straps, so it slips toward whichever side is lower, its foot first, and up toward your neck as you bend right over.
+    const g_ = _b.set(0, -1, 0).applyQuaternion(_q.copy(chest).invert()); this.slid.set(g_.x * 0.05, (1 + g_.y) * 0.02, 0); P[B.pack].add(_a.copy(this.slid).applyQuaternion(chest)); Q[B.pack].multiply(_q.setFromAxisAngle(_a.set(0, 0, 1), g_.x * 0.3));
     const off = clamp(J.off); if (off > 0.001) {
       // Off by the right shoulder strap, round by your side, and stood on the ground there; the right hand has it by the top all the way.
       const k = smooth(off), swing = Math.sin(Math.PI * k), [x, z] = SETDOWN; _b.set(x, 0.41 + land(x, z), z); const by = _a.copy(P[B.pack]).lerp(_b, k); by.x += swing * 0.2; by.y += swing * 0.12; P[B.pack].copy(by);
@@ -668,7 +672,7 @@ export class Person {
     BONES.forEach((b, i) => {
       if (b.parent < 0) { bones[i].position.copy(P[i]); bones[i].quaternion.copy(Q[i]); } else bones[i].quaternion.copy(_q.copy(Q[b.parent]).invert()).multiply(Q[i]);
       if (i === B.upperL || i === B.upperR) bones[i].position.y = b.at.y - BONES[b.parent].at.y + this.chest * 0.011; // shoulders up and down with the breath
-      if (i === B.pack && J.off > 0.001) bones[i].position.copy(P[i]).sub(P[b.parent]).applyQuaternion(_q.copy(Q[b.parent]).invert()); else if (i === B.pack) bones[i].position.copy(b.at).sub(BONES[b.parent].at).setY( b.at.y - BONES[b.parent].at.y + clamp((W.y - drive) * 0.35, -0.018, 0.018));
+      if (i === B.pack && J.off > 0.001) bones[i].position.copy(P[i]).sub(P[b.parent]).applyQuaternion(_q.copy(Q[b.parent]).invert()); else if (i === B.pack) bones[i].position.copy(b.at).sub(BONES[b.parent].at).setY( b.at.y - BONES[b.parent].at.y + clamp((W.y - drive) * 0.35, -0.018, 0.018)).add(this.slid);
     });
     wearBody(this.body, this.kind); this.body.skirt?.update(dt, P, Q, this.root, { air: st.air, open: st.open, wet: this.body.wear.wet.value, ground: st.ground, abed });
   }
