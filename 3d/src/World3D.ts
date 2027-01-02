@@ -9,7 +9,7 @@ import type { LogEntry, Structure } from '../../src/sim/state';
 import { ASIDE as OWN_TIME, Ahead, cardOf, playedIn, type Coming } from './ahead';
 import { Shafts, shaftsShow } from './shafts';
 import { Casts, castNow, finenessOf } from './casts';
-import { HOW } from './shade';
+import { HOW, LAMP_SOFT, LAMP_WIDE } from './shade';
 import { Beam } from './beam';
 import { BeastAir, POOL, airMuch, looseAt } from './beastair';
 import { exposed, FIRE_DECAY, indoors, LAMP_DECAY } from './tone';
@@ -180,7 +180,7 @@ export default class World3D implements World {
   private rides!: RideShow; private high!: RideShow;
   private room: Room | null = null; private walls: RoomMats | null = null;
   private fires: THREE.PointLight[] = [];
-  private lamp = new THREE.SpotLight(0xdfe8ff, 0, 30, 0.62, 0.7, LAMP_DECAY);
+  private lamp = new THREE.SpotLight(0xdfe8ff, 0, 30, LAMP_WIDE, LAMP_SOFT, LAMP_DECAY);
   /** The shadows they throw, one light's at a time (#315). */
   private casts = new Casts();
   private expo!: Float32Array;
@@ -215,6 +215,8 @@ export default class World3D implements World {
   /** Nobody plays in it: it's here for its shaders, behind the title screen (warm.ts). */
   private early = false;
   get resting() { return !!this.rest; }
+  /** Whether what you may come to later (a campfire, a hut, its room) is still being made ready. */
+  get readying() { return this.soon.busy; }
 
   init(data: unknown) {
     const d = data as { game: Game; ui: Ui; early?: boolean };
@@ -258,7 +260,7 @@ export default class World3D implements World {
     this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y)); this.rides.water = this.animals.water = this.camp.water = (x, z) => this.land.sea.heightAt(x, z);
     for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xff9f56, 0, 16, FIRE_DECAY); this.fires.push(l); this.scene.add(l); }
     this.lamp.castShadow = true; this.lamp.shadow = this.casts.shade as unknown as THREE.SpotLightShadow; this.sky.sun.shadow.autoUpdate = false;
-    this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming());
+    this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming(), this.early ? Math.max(2, (navigator.hardwareConcurrency || 4) - 2) : 1);
     this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false, toneMapped: false }));
     this.mark.visible = false; this.mark.renderOrder = 30;
     this.hunt = new HuntLook(g, this.camp.mats, (x, y) => this.floor(x, y)); this.scene.add(this.hunt.group);
@@ -485,9 +487,9 @@ export default class World3D implements World {
   restored() { this.ready = this.asked = false; this.told = 0; this.pictures = null; this.met = new WeakSet(); this.rest = null; this.soon.again(); this.redraw(); }
   /** Has what's drawn once and kept drawn anew. */
   private redraw() { this.pressed.again(); this.plants['baked'] = ''; this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); this.kept.again(); this.rays?.again(); this.sky.clouds.again(); this.land.sea.again(); }
-  /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
+  /** What isn't there when a run starts, for `soon`, the likeliest first: a fire, camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
-    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, pack, floor, bough, view, glint, rain, wick, haze, yard], camp = [...this.you.stuffs.all, ...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
+    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, pack, floor, bough, view, glint, rain, wick, haze, yard], camp = [...Object.values(c.fire ?? {}), ...this.you.stuffs.all, ...Object.values(c.laid ?? {}), ...Object.values(c.gear ?? {}), ...Object.values(c.ice ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
     return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.hunt.coming(), ...this.far.coming(), ...rideStuffs(), ...(modelReady('medic') ? [medic] : [])];
   }
   private pxH = 900; private pxFov = 56;

@@ -65,7 +65,8 @@ export const LAMP_FROM = LAMP_DECAY - 0.05;
  */
 export const FIRE_BACK = 2.1, FIRE_DECAY = 1.7;
 const lampWas = chunk.lights_pars_begin;
-chunk.lights_pars_begin = lampWas.replace('getDistanceAttenuation( lightDistance, spotLight.distance, spotLight.decay )', `getDistanceAttenuation( spotLight.decay > ${LAMP_FROM.toFixed(2)} ? length( vec2( lightDistance, ${LAMP_BACK.toFixed(1)} ) ) : lightDistance, spotLight.distance, spotLight.decay )`)
+chunk.lights_pars_begin = lampWas.replace('if ( spotAttenuation > 0.0 ) {', `if ( spotLight.decay > ${LAMP_FROM.toFixed(2)} ) spotAttenuation = spotAttenuation * spotAttenuation + 0.05 * smoothstep( 0.2, 0.9, angleCos );\n\t\tif ( spotAttenuation > 0.0 ) {`)
+  .replace('getDistanceAttenuation( lightDistance, spotLight.distance, spotLight.decay )', `getDistanceAttenuation( spotLight.decay > ${LAMP_FROM.toFixed(2)} ? length( vec2( lightDistance, ${LAMP_BACK.toFixed(1)} ) ) : lightDistance, spotLight.distance, spotLight.decay )`)
   .replace('getDistanceAttenuation( lightDistance, pointLight.distance, pointLight.decay )', `getDistanceAttenuation( pointLight.decay > ${(FIRE_DECAY - 0.05).toFixed(2)} ? length( vec2( lightDistance, ${FIRE_BACK.toFixed(1)} ) ) : lightDistance, pointLight.distance, pointLight.decay )`);
 /** Whether the engine's spotlight was found and changed. */
 export const lampSpread = chunk.lights_pars_begin !== lampWas;

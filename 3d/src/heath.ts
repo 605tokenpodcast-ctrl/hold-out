@@ -61,11 +61,12 @@ function tufts(): Uint8Array {
   return out;
 }
 
-/** The ground's picture of which way it leans (paint.ts), with these three laid on top of its four: no more pictures may be read there, but one may have more layers. */
-export function heathed(lean: THREE.DataArrayTexture | undefined, heath: Heath): THREE.DataArrayTexture {
-  const was = lean?.image as { data: Uint8Array; width: number } | undefined, out = new Uint8Array(N * N * 2 * 7).fill(128);
+/** The ground's picture of which way it leans (paint.ts), with these laid on top of its four: no more pictures may be read there, but one may have more layers. `leaves`: a square of fallen leaves and how thick they lie (leaves.ts). */
+export function heathed(lean: THREE.DataArrayTexture | undefined, heath: Heath, leaves?: { carpet: Uint8Array; lie: Uint8Array }): THREE.DataArrayTexture {
+  const was = lean?.image as { data: Uint8Array; width: number } | undefined, out = new Uint8Array(N * N * 2 * 9).fill(128);
   if (was?.width === N) out.set(was.data); out.set(heath.data, N * N * 8); out.set(tufts(), N * N * 12);
-  const t = new THREE.DataArrayTexture(out, N, N, 7); t.format = THREE.RGFormat; t.unpackAlignment = 1; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+  const from = N * N * 14; if (leaves?.carpet.length === N * N * 2) { out.set(leaves.carpet, from); for (let i = 0; i < N * N; i++) out[from + N * N * 2 + i * 2] = leaves.lie[i]; } else out.fill(0, from + N * N * 2);
+  const t = new THREE.DataArrayTexture(out, N, N, 9); t.format = THREE.RGFormat; t.unpackAlignment = 1; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
 
 /** Goes with `uniform vec4 uHeath`: where the map of it begins (metres) and how big it is; and `uniform float uLate`: 0 early autumn, 1 when the leaves are down. */

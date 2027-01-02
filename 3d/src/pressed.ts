@@ -11,7 +11,7 @@ import { SWEPT, deepAt, packed } from '../../src/sim/winter';
 import { Tile } from '../../src/sim/world';
 import { FIRES } from './firemarks';
 import { S, clamp, patch, type Patch } from './kit';
-import { isLake, type Land } from './land';
+import { CUTS, isLake, type Land } from './land';
 import { DOWN, EDGE, FAR, NEAR, P, asks, type Bearing } from './snowmap';
 
 const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
@@ -19,13 +19,15 @@ const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
 const REACH = EDGE[1] + 0.75;
 /** Half a tile: a square of the ground's own (metres). The most of them drawn finely at once. */
 const CELL = S / 2, MOST = 512, KEPT = 480;
+/** Ground that's cut finer than that (creeks' banks, shores, broken rock) goes in pieces as small as it is cut, so many to a square; and so many of such squares at once. */
+const BITS = CUTS * CUTS, CUT = 112;
 /** What's known of a square, in numbers, for each of its four corners: how high it is, which way it faces (x, z) and its colour, three roots in one number (a corner may have no more than 16 sorts of number to it); and its covers. */
 const KNOWN = 32, ABOUT = [['sqLie', 16], ['sqCover', 16]] as const;
 export const inOne = (r: number, g: number, b: number) => { const q = (v: number) => Math.round(Math.sqrt(clamp(v)) * 255); return q(r) * 65536 + q(g) * 256 + q(b); };
 /** How many dots across the pictures are, at the pace's first steps and at its third. */
 const DOTS = [2048, 1280];
 /** How many steps a side the pieces have by how near they are to the eye (metres), at the pace's first steps and at its third. */
-const FINE = [[64, 32, 12], [40, 20, 8]], AWAY = [6.5, 9.5];
+const FINE = [[64, 32, 12], [40, 20, 8]], FINE_CUT = [[6, 4, 2], [5, 3, 1]], AWAY = [6.5, 9.5];
 
 /** A piece of ground stands where one of its squares did: its corners as the square has them, carried across the same two triangles, and then pushed down. */
 const PIECE = {
@@ -33,7 +35,7 @@ const PIECE = {
   vmain: `{
     float a = position.x, b = position.z; vec4 w = a + b <= 1.0 ? vec4(1.0 - a - b, a, b, 0.0) : vec4(0.0, 1.0 - b, 1.0 - a, a + b - 1.0), lie = vec4(0.0), k; vec3 c, tone = vec3(0.0);
     for (int i = 0; i < 4; i++) { k = sqLie[i]; c = floor(vec3(k.w / 65536.0, mod(k.w / 256.0, 256.0), mod(k.w, 256.0))) / 255.0; tone += c * c * w[i]; lie += vec4(k.x, k.y, sqrt(max(0.0, 1.0 - k.y * k.y - k.z * k.z)), k.z) * w[i]; }
-    vec2 at = sq.xy + (sq.z > 0.0 ? vec2(a, b) * ${CELL.toFixed(1)} : vec2(0.0)); vCover = sqCover * w; vColor = vec4(tone, 1.0);
+    vec2 at = sq.xy + (sq.z > 0.0 ? vec2(a, b) * normal.y * ${CELL.toFixed(1)} : vec2(0.0)); vCover = sqCover * w; vColor = vec4(tone, 1.0);
     wpp = vec4(at.x, lie.x + (sq.z > 0.0 ? pressed(at, sq.z) : 0.0), at.y, 1.0); wnn = lie.yzw; transformed = wpp.xyz - vec3(0.0, position.y * 0.07, 0.0);
     transformedNormal = normalMatrix * wnn; vNormal = normalize(transformedNormal);
   }`,
@@ -115,7 +117,7 @@ export class Layer implements Bearing {
   take(x: number, z: number, r: number): number {
     if (!this.of.on) return 0;
     const W = this.of.wide, a = Math.floor((x - r) / CELL), b = Math.floor((x + r) / CELL), c = Math.floor((z - r) / CELL), d = Math.floor((z + r) / CELL); let room = 9;
-    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) room = Math.min(room, this.of.room(i, j)); if (room < 0.004) return 0;
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) room = Math.min(room, this.of.roomAt(i, j, x - r, z - r, x + r, z + r)); if (room < 0.004) return 0;
     for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) this.at.add(j * W + i); return room;
   }
 }
@@ -128,7 +130,7 @@ export class Pressed {
   private layers: Layer[] = []; private marks = new THREE.Scene(); private inked: THREE.ShaderMaterial[] = [];
   /** The two pictures, near and far. */
   private down: THREE.WebGLArrayRenderTarget | null = null; private fresh = false; private able: boolean | null = null; private step = -1;
-  private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>[] = []; private first: THREE.Mesh; readonly material: THREE.MeshLambertMaterial;
+  private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>[] = []; private bits: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>[] = []; private first: THREE.Mesh; readonly material: THREE.MeshLambertMaterial;
   /** Each square drawn finely, and what's known of it; and how much room each square has under it, once asked. */
   private fine = new Map<number, Float32Array>(); private rooms = new Map<number, number>();
   private dirty = true; private laid = true; private at = new THREE.Vector2(1e9, 0); private eye = new THREE.Vector2(1e9, 0); private till = 0; private worn = -1; private lay = '';
@@ -150,11 +152,12 @@ export class Pressed {
     if (this.on) this.build(step); else { for (const s of [...this.fine.keys()]) this.give(s); P.here.value.z = 0; this.lay = ''; }
     this.stale(); return was !== this.on;
   }
-  private drop() { for (const m of this.mesh) { m.geometry.dispose(); m.removeFromParent(); } this.mesh = []; this.down?.dispose(); this.down = null; }
+  private drop() { for (const m of [...this.mesh, ...this.bits]) { m.geometry.dispose(); m.removeFromParent(); } this.mesh = []; this.bits = []; this.down?.dispose(); this.down = null; }
   private build(step: number) {
     const px = DOTS[step]; this.fresh = true; this.down = new THREE.WebGLArrayRenderTarget(px, px, 2, { format: THREE.RGFormat, type: THREE.HalfFloatType, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, depthBuffer: false });
     P.down.value = this.down.texture;
-    this.mesh = FINE[step].map((n) => { const m = new THREE.Mesh(piece(n), this.material); m.frustumCulled = false; m.receiveShadow = true; m.renderOrder = 5; this.group.add(m); return m; });
+    const put = (g: THREE.InstancedBufferGeometry) => { const m = new THREE.Mesh(g, this.material); m.frustumCulled = false; m.receiveShadow = true; m.renderOrder = 5; this.group.add(m); return m; };
+    this.mesh = FINE[step].map((n) => put(piece(n))); this.bits = FINE_CUT[step].map((n) => put(piece(n, 1 / CUTS, CUT * BITS))); for (const m of this.bits) m.visible = false;
   }
   stale() { this.dirty = this.laid = true; }
   /** The graphics card has forgotten the pictures. */
@@ -165,13 +168,21 @@ export class Pressed {
     const k = j * this.wide + i, had = this.rooms.get(k); if (had !== undefined) return had;
     const { w, h, tiles } = this.g.world, x = i >> 1, y = j >> 1, R = this.land.relief; let v = 9;
     if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1 || this.other((i + 0.5) / 2, (j + 0.5) / 2)) v = 0;
-    else if (R.cuts.has(i, j)) v = 0; // (a creek's banks are shaped finer than its squares already: banks.ts)
+    else if (R.cuts.has(i, j)) v = 9; // (it goes by the very spot there: `roomAt`)
     else {
       const t = tiles[y * w + x]; if (isLake(t) || t === Tile.Creek) v = 0;
       let creek = false, lake = false; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const q = tiles[(y + b) * w + x + a]; creek ||= q === Tile.Creek; lake ||= isLake(q); }
       if (creek || lake) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const c = (j + b) * R.n + i + a; v = Math.min(v, R.grid[c] - Math.max(lake ? 0.02 : -9, creek ? R.creek[c] : -9) - 0.05); }
     }
     this.rooms.set(k, v = Math.max(0, v)); return v;
+  }
+
+  /** The same for a mark that reaches from one place to another (metres) in a square that's cut finely: above the water no further than that, and not at all down a broken rock's face. */
+  roomAt(i: number, j: number, x0: number, z0: number, x1: number, z1: number): number {
+    const all = this.room(i, j), R = this.land.relief; if (!all || !R.cuts.has(i, j)) return all;
+    const at = (v: number, o: number) => clamp(v / CELL - o, 0, 1) * CUTS, a = Math.floor(at(x0, i)), b = Math.ceil(at(x1, i)), c = Math.floor(at(z0, j)), d = Math.ceil(at(z1, j)); let low = 9, high = -9, v = all;
+    for (let q = c; q <= d; q++) for (let p = a; p <= b; p++) { const x = (i + p / CUTS) / 2, y = (j + q / CUTS) / 2, h = R.at(x, y); low = Math.min(low, h); high = Math.max(high, h); v = Math.min(v, h - Math.max(0.02, R.inBrook(x, y) > 0 ? R.creekAt(x, y) : -9) - 0.05); }
+    return R.stony(i, j) && high - low > 0.16 ? 0 : Math.max(0, v);
   }
 
   /** Every frame, before the picture's drawn. `me`, `eye`: over the map; `now`: seconds of play; `till`: when the last of it will have sunk in; `lay`: goes over when drifts and the like have changed. */
@@ -207,24 +218,36 @@ export class Pressed {
       const d = Math.hypot((s % W + 0.5) * CELL - me.x, (Math.floor(s / W) + 0.5) * CELL - me.z); if (d < REACH) want.push({ s, d });
     }
     if (want.length > KEPT) { want.sort((a, b) => a.d - b.d); want.length = KEPT; }
+    const cut = want.filter((q) => this.cut(q.s)); if (cut.length > CUT) { cut.sort((a, b) => a.d - b.d); const over = new Set(cut.slice(CUT)); want.splice(0, want.length, ...want.filter((q) => !over.has(q))); }
     const now = new Set(want.map((q) => q.s)); for (const s of [...this.fine.keys()]) if (!now.has(s)) this.give(s);
-    for (const { s } of want) if (!this.fine.has(s)) { const d = new Float32Array(KNOWN); this.fine.set(s, d); this.ask(s, d); this.land.hole(s, true); }
+    for (const { s } of want) if (!this.fine.has(s)) { const d = new Float32Array(KNOWN * (this.cut(s) ? BITS : 1)); this.fine.set(s, d); this.ask(s, d); this.land.hole(s, true); }
     const many = this.mesh.map(() => 0);
     // (One with no size to it is always drawn, or the shader would be made at the first print.)
-    for (const m of this.mesh) { this.about(m, 'sq').setXYZ(0, 0, 0, -1); }
+    const small = this.bits.map(() => 0); for (const m of this.mesh) { this.about(m, 'sq').setXYZ(0, 0, 0, -1); }
     many[many.length - 1] = 1;
     for (const { s } of want) {
       const x = s % W * CELL, z = Math.floor(s / W) * CELL, d = Math.hypot(x + CELL / 2 - eye.x, z + CELL / 2 - eye.z), l = d < AWAY[0] ? 0 : d < AWAY[1] ? 1 : 2;
-      const n = many[l]++, known = this.fine.get(s)!; this.about(this.mesh[l], 'sq').setXYZ(n, x, z, CELL / FINE[this.step][l] * 0.7);
+      const known = this.fine.get(s)!; if (known.length > KNOWN) {
+        const m = this.bits[l], sq = this.about(m, 'sq'), to = ABOUT.map(([k]) => this.about(m, k).array as Float32Array), blur = CELL / CUTS / FINE_CUT[this.step][l] * 0.7;
+        for (let b = 0; b < BITS; b++) { const n = small[l]++; sq.setXYZ(n, x + b % CUTS * CELL / CUTS, z + Math.floor(b / CUTS) * CELL / CUTS, blur); for (let k = 0; k < 16; k++) { to[0][n * 16 + k] = known[b * KNOWN + k]; to[1][n * 16 + k] = known[b * KNOWN + 16 + k]; } }
+        continue;
+      }
+      const n = many[l]++; this.about(this.mesh[l], 'sq').setXYZ(n, x, z, CELL / FINE[this.step][l] * 0.7);
       let o = 0; for (const [k, size] of ABOUT) { (this.about(this.mesh[l], k).array as Float32Array).set(known.subarray(o, o + size), n * size); o += size; }
     }
-    this.mesh.forEach((m, l) => { m.geometry.instanceCount = many[l]; m.visible = many[l] > 0; for (const k of ['sq', ...ABOUT.map((q) => q[0])]) { const a = this.about(m, k); a.clearUpdateRanges(); a.addUpdateRange(0, many[l] * a.itemSize); a.needsUpdate = true; } });
+    [...this.mesh, ...this.bits].forEach((m, k) => { const l = k % this.mesh.length, n = (k < this.mesh.length ? many : small)[l]; m.geometry.instanceCount = n; m.visible = n > 0; for (const k of ['sq', ...ABOUT.map((q) => q[0])]) { const a = this.about(m, k); a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } });
   }
   private about(m: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>, k: string) { return m.geometry.attributes[k] as THREE.InstancedBufferAttribute; }
   private give(s: number) { this.fine.delete(s); this.land.hole(s, false); }
-  private corner = new Float32Array(12);
+  private corner = new Float32Array(12); private points = new Float32Array(12 * (CUTS + 1) ** 2);
+  private cut(s: number) { return this.land.relief.cuts.has(s % this.wide, Math.floor(s / this.wide)); }
   private ask(s: number, to: Float32Array) {
     const i = s % this.wide, j = Math.floor(s / this.wide), D = this.corner;
+    if (to.length > KNOWN) { // each bit of it, by the very points it's cut to
+      const D = this.points; if (!this.land.points(s, D)) return;
+      for (let b = 0; b < BITS; b++) for (let k = 0; k < 4; k++) { const o = ((Math.floor(b / CUTS) + (k >> 1)) * (CUTS + 1) + b % CUTS + (k & 1)) * 12, t = b * KNOWN + k * 4; to[t] = D[o]; to[t + 1] = D[o + 1]; to[t + 2] = D[o + 3]; to[t + 3] = inOne(D[o + 8], D[o + 9], D[o + 10]); for (let q = 0; q < 4; q++) to[t + 16 + q] = D[o + 4 + q]; }
+      return;
+    }
     for (let k = 0; k < 4; k++) { this.land.corner(i + (k & 1), j + (k >> 1), D, 0); to.set([D[0], D[1], D[3], inOne(D[8], D[9], D[10])], k * 4); to.set(D.subarray(4, 8), 16 + k * 4); }
   }
   /** How many squares are drawn finely now. */
@@ -232,14 +255,14 @@ export class Pressed {
   dispose() { this.drop(); this.first.geometry.dispose(); this.material.dispose(); for (const m of this.inked) m.dispose(); P.here.value.z = 0; P.down.value = null; }
 }
 
-/** A square of so many steps a side, 1 across, with a hem hanging from its edges (`y` 1 there) that hides the hairline between it and a neighbour cut coarser. */
-function piece(n: number): THREE.InstancedBufferGeometry {
+/** A square of so many steps a side, 1 across, with a hem hanging from its edges (`y` 1 there) that hides the hairline between it and a neighbour cut coarser. `size`: how much of a square it is across. */
+function piece(n: number, size = 1, most = MOST): THREE.InstancedBufferGeometry {
   const pos: number[] = [], ix: number[] = [], m = n + 1;
   for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) pos.push(i / n, 0, j / n);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * m + i; ix.push(a, a + m, a + 1, a + 1, a + m, a + m + 1); }
   const hem = (at: (k: number) => number) => { for (let k = 0; k < m; k++) { const a = at(k), o = pos.length / 3; pos.push(pos[a * 3], 1, pos[a * 3 + 2]); if (k) { const b = at(k - 1); ix.push(b, o - 1, a, a, o - 1, o); } } };
   hem((k) => k * m); hem((k) => n * m + k); hem((k) => (n - k) * m + n); hem((k) => n - k);
-  const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setIndex(ix); // (with no directions of its own three.js would light it flat)
-  for (const [k, size] of [['sq', 3], ...ABOUT] as const) g.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(MOST * size), size).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0;
+  const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? size : 0)), 3)); g.setIndex(ix); // (with no directions of its own three.js would light it flat; they aren't needed, so how big it is goes in them)
+  for (const [k, much] of [['sq', 3], ...ABOUT] as const) g.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(most * much), much).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0;
   return g;
 }

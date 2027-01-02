@@ -17,7 +17,7 @@ describe('the 3D ground', () => {
     let shore = 0, beach = 0;
     for (let y = 1; y < w.h - 1; y++) for (let x = 1; x < w.w - 1; x++) {
       const i = y * w.w + x, t = w.tiles[i], b = R.beach(x + 0.5, y + 0.5); expect(b).toBeGreaterThanOrEqual(0); expect(b).toBeLessThanOrEqual(1);
-      if (R.toLake[i] > 2 || t === Tile.Bog || t === Tile.Rock) expect(b).toBe(0); else if (R.toLake[i] === 1) { shore++; if (b > 0.5) beach++; }
+      if (R.toLake[i] > 2 || t === Tile.Bog || t === Tile.Rock) expect(b).toBe(0); else if (R.toLake[i] === 1) { const pond = R.soft(x + 0.5, y + 0.5); if (pond > 0.99) expect(b, 'a soft pond edge has peat and moss there').toBeLessThan(0.02); else if (pond < 0.01) { shore++; if (b > 0.5) beach++; } }
     }
     expect(shore).toBeGreaterThan(50); expect(beach / shore).toBeGreaterThan(0.5);
   });

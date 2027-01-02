@@ -548,10 +548,11 @@ async function play(v) {
             await page.waitForTimeout(600);
           }
           if (!lake) { tries.push('no water in sight'); break; }
-          // (On a slow machine the eye can still be moving after all of those, and then it's you that comes under the tap, which opens your own menu: so once more, as it is now.)
-          const still = await page.evaluate(({ x, y }) => { const h = window.holdout.scene.thingAt(x, y); return h?.kind === 'spot' ? [0, 1].includes(window.holdout.game.tileAt(Math.floor(h.at.x), Math.floor(h.at.y))) || 'ground' : h?.kind ?? 'nothing'; }, lake);
-          if (still !== true) { tries.push(`came under the tap: ${still}`); await page.waitForTimeout(1500); continue; }
-          await tapAt(lake); await page.waitForTimeout(400);
+          // (On a slow machine the eye can still be moving after all of those, and then a birch or you yourself come under the tap, which opens their menu: so what was there at the very
+          // moment it landed is asked before the game hears of it, and a tap that didn't land on the water is taken back and made again.)
+          await page.evaluate(() => { window.__under = null; window.addEventListener('pointerup', (e) => { const g = window.holdout.game, h = window.holdout.scene.thingAt(e.clientX, e.clientY); window.__under = h?.kind !== 'spot' ? h?.kind ?? 'nothing' : [0, 1].includes(g.tileAt(Math.floor(h.at.x), Math.floor(h.at.y))) ? 'water' : 'ground'; }, { capture: true, once: true }); });
+          await tapAt(lake); const under = await until(page, () => window.__under, null, 30000); await page.waitForTimeout(400);
+          if (under !== 'water') { tries.push(`came under the tap: ${under}`); await page.evaluate(() => { window.holdout.scene.cancelGoal(); window.holdout.closePanel(); }); await page.waitForTimeout(1500); continue; }
           menu = await menuOrStop(); tries.push(menu?.title ?? menu);
         }
         if (menu?.title) break;

@@ -1,7 +1,7 @@
 /**
  * Shaders made before they're needed. What isn't there yet when a run starts (a campfire, a roof, the inside of a cabin) used to stop the
  * picture when it first showed, while the graphics card made its shaders and took in its pictures: for a second and more at a cabin's door.
- * So a speck of everything camp is made of is asked for early on, one thing at a time, and the card gets it ready while the game goes on.
+ * So a speck of everything camp is made of is asked for early on, one thing at a time, and the card gets it ready while the game goes on, or behind the title screen (warm.ts).
  * Once it's ready the speck is drawn, deep under the ground, because a driver finishes a shader only at its first use.
  * Only where the browser says it makes shaders on the side: nearly all on Windows, Macs and iPhones. Most on Android don't, nor Firefox, nor
  * a computer without a graphics card; there, asking early would stop the picture just the same, for things that may never come.
@@ -50,6 +50,8 @@ export function inTurn(gl: WebGL2RenderingContext) {
 }
 /** Something to draw once. */
 interface Speck { root: THREE.Object3D; dispose(): void }
+/** One thing in a speck, and whether the speck can go once it's drawn. */
+interface Part { part: THREE.Object3D; of: Speck; last: boolean }
 /** A material to make a speck of, or how to make something whose shape matters to its shaders. */
 export type Coming = THREE.Material | (() => Speck);
 const speckOf = (m: THREE.Material): Speck => { const root = new Build().box(m, [0, 0, 0], [0.02, 0.02, 0.02]).group(); return { root, dispose() { for (const o of root.children) (o as THREE.Mesh).geometry.dispose(); } }; };
@@ -57,40 +59,50 @@ const speckOf = (m: THREE.Material): Speck => { const root = new Build().box(m, 
 const partsOf = (root: THREE.Object3D) => { const all: THREE.Object3D[] = []; root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { all.unshift(o); o.frustumCulled = false; o.layers.disableAll(); } }); return all; };
 
 export class Ahead {
-  private done = new Set<Coming>(); private speck: Speck | null = null; private work = this.go();
+  private done = new Set<Coming>(); private made: Part[] = []; private asked: Part[] = []; private shown: Speck | null = null; private work = this.go();
   private eye!: THREE.Camera; private under!: THREE.Vector3; private still = false;
 
-  /** `all`: what there is by now, soonest needed first. `lamps`: the lights left out of the sums while none is lit; a shader is made for the number of lights, so there are two of everything. */
-  constructor(private r: THREE.WebGLRenderer, private scene: THREE.Scene, private lamps: THREE.Light[], private all: () => Iterable<Coming>) { }
+  /**
+   * `all`: what there is by now, soonest needed first. `lamps`: the lights left out of the sums while none is lit; a shader is made for the number of lights, so there are two of everything.
+   * `atOnce`: how many things may be in the making together. More than one only where nobody plays (warm.ts), and then without a rest between them.
+   */
+  constructor(private r: THREE.WebGLRenderer, private scene: THREE.Scene, private lamps: THREE.Light[], private all: () => Iterable<Coming>, private atOnce = 1) { }
+  /** Whether there's anything still to ask for, or to draw. */
+  get busy() { return this.asked.length + this.made.length > 0 || [...this.all()].some((m) => !this.done.has(m)); }
 
   /** Just before a picture of the world is drawn, `dt` seconds after the last. `under`: a place that the ground hides. `still`: nothing moves that would show a late picture. */
   step(dt: number, eye: THREE.Camera, under: THREE.Vector3, still: boolean) { this.eye = eye; this.under = under; this.still = still; if (this.r.extensions.has(ASIDE)) this.work.next(dt); }
   /** Just after it: the speck was there for that picture alone, not for the lake's (mirror.ts). */
-  out() { this.speck?.root.removeFromParent(); }
+  out() { this.shown?.root.removeFromParent(); }
 
-  /** A picture is drawn at each `yield`. */
+  /**
+   * A picture is drawn at each `yield`. Asking stops nothing, so it goes on while you walk: who's on the way all the time would meet his first campfire with nothing made, and stand
+   * before a still picture for seconds. Drawing with what has come waits till you stand.
+   */
   private *go(): Generator<void, never, number> {
-    for (;;) {
-      yield* this.rest();
-      for (let m = this.next(); m; m = this.next()) {
-        const { root } = this.speck = typeof m === 'function' ? m() : speckOf(m);
-        for (const part of partsOf(root)) {
-          this.ask(part); do yield* this.rest(); while (!this.ready());
-          part.layers.enable(0); this.put(root); yield;
-          if (!this.lamps[0].visible) { this.light(true); this.put(root); yield; } // lamps that are out add nothing to the picture
-          part.layers.disableAll();
-        }
-        this.dispose();
-      }
+    for (let t = EVERY; ; t = this.atOnce > 1 ? 0 : EVERY) {
+      do t -= yield; while (t > 0);
+      const coming = this.coming(); // (one at a time each is drawn before the next is asked for, if you stand; many at once, when all have come)
+      if (coming === 0 && this.still && this.asked.length && (this.atOnce === 1 || !this.more())) { yield* this.draw(this.asked.shift()!); if (this.asked.length) { t = EVERY / 4; continue; } }
+      if (coming < this.atOnce && this.more()) { const p = this.made.shift()!; this.ask(p.part); this.asked.push(p); }
     }
   }
-  private *rest(): Generator<void, void, number> { for (let t = EVERY; t > 0 || !this.still; t -= yield); }
+  private *draw({ part, of, last }: Part): Generator<void, void, number> {
+    this.shown = of; part.layers.enable(0); this.put(of.root); yield;
+    if (!this.lamps[0].visible) { this.light(true); this.put(of.root); yield; } // lamps that are out add nothing to the picture
+    part.layers.disableAll(); this.out(); this.shown = null; if (last) of.dispose();
+  }
+  /** Whether a part lies ready to be asked for; the next thing is taken to pieces for it. */
+  private more(): boolean {
+    while (!this.made.length) { const m = this.next(); if (!m) return false; const of = typeof m === 'function' ? m() : speckOf(m), all = partsOf(of.root); if (!all.length) of.dispose(); this.made.push(...all.map((part, i) => ({ part, of, last: i === all.length - 1 }))); }
+    return true;
+  }
   private next(): Coming | null { for (const m of this.all()) if (!this.done.has(m)) { this.done.add(m); return m; } return null; }
   private light(on: boolean) { for (const l of this.lamps) l.visible = on; }
   private ask(part: THREE.Object3D) { const lit = this.lamps[0].visible; for (const on of [!lit, lit]) { this.light(on); this.r.compile(part, this.eye, this.scene); } }
-  private ready() { return (this.r.info.programs as unknown as { isReady(): boolean }[]).every((p) => p.isReady()); }
+  private coming() { return (this.r.info.programs as unknown as { isReady(): boolean }[]).reduce((n, p) => n + +!p.isReady(), 0); }
   private put(root: THREE.Object3D) { root.position.copy(this.under); this.scene.add(root); }
   /** The graphics card was taken away and is back, without the shaders it had. */
   again() { this.done.clear(); }
-  dispose() { this.out(); this.speck?.dispose(); this.speck = null; }
+  dispose() { this.out(); for (const { of } of [...this.asked.splice(0), ...this.made.splice(0)]) of.dispose(); this.shown?.dispose(); this.shown = null; }
 }
