@@ -1117,12 +1117,12 @@ function brush(b: Build, M: CampMats, green: THREE.Material, seed: number) {
   const r = rand(seed), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], ix: number[] = [], q = new THREE.Vector3();
   for (const s of [-1, 1]) {
     for (let i = 0; i < 7; i++) { // dead sticks, leaning in over the gap's edge and out again
-      const x = s * (0.2 + (i + r()) * 0.088), out = (i % 2 ? 1 : -1) * (0.1 + 0.3 * r()), up = 0.42 + 0.34 * r(), z = (r() - 0.5) * 0.1, back = (r() - 0.5) * 0.24, to = s * Math.max(0.15, s * x + out), k = 0.0045 + 0.0055 * r(), bow = (r() - 0.5) * 0.07, tint = ['#8b8175', '#6f6354', '#a0958a', '#5e5147'][Math.floor(r() * 4)];
+      const x = s * (0.2 + (i + r()) * 0.088), out = (i % 2 ? 1 : -1) * (0.1 + 0.3 * r()), up = 0.36 + 0.3 * r(), z = (r() - 0.5) * 0.1, back = (r() - 0.5) * 0.24, to = s * Math.max(0.15, s * x + out), k = 0.0045 + 0.0055 * r(), bow = (r() - 0.5) * 0.07, tint = ['#b3a898', '#94866f', '#c6bbae', '#857663'][Math.floor(r() * 4)];
       bent(b, M.bark, [[x, -0.12, z], [x + (to - x) * 0.45 + bow, up * 0.5, z + back * 0.4], [to, up, z + back]], [k * 1.15, k, k * 0.55], tint, undefined, 5, 5);
       if (r() < 0.6) { const t = 0.5 + 0.3 * r(), fx = x + (to - x) * t, fy = up * t, l = 0.1 + 0.12 * r(), d = r() < 0.5 ? 1 : -1; bent(b, M.bark, [[fx, fy, z + back * t], [fx + d * l * 0.5, fy + l * 0.55, z + back * t + 0.02], [fx + d * l * 0.8, fy + l, z + back * t + 0.05 * (r() - 0.5)]], [k * 0.6, k * 0.45, k * 0.25], tint, undefined, 3, 4); }
     }
-    for (let i = 0; i < 6; i++) { // boughs: each a sheet folded along its stem and drooping to either side of it
-      const [cu, cv, full] = BOUGH[Math.floor(r() * 4)], L = full * (0.8 + 0.35 * r()), x = s * (0.3 + (i + r()) * 0.085), in_ = i < 2 ? 0.25 : i % 2 ? 0.75 : -0.55, a = s * (in_ + 0.35 * (r() - 0.5)), face = (r() - 0.5) * 1.5, z = (r() - 0.5) * 0.12, back = (r() - 0.5) * 0.5, k0 = 0.62 + 0.3 * r(), flip = r() < 0.5 ? 1 : -1, at = pos.length / 3;
+    for (let i = 0; i < 7; i++) { // boughs: each a sheet folded along its stem and drooping to either side of it
+      const [cu, cv, full] = BOUGH[Math.floor(r() * 4)], L = full * (0.8 + 0.35 * r()), x = s * (0.3 + (i + r()) * 0.074), in_ = i < 2 ? 0.25 : i % 2 ? 0.75 : -0.55, a = s * (in_ + 0.35 * (r() - 0.5)), face = (r() - 0.5) * 1.5, z = (r() - 0.5) * 0.12, back = (r() - 0.5) * 0.5, k0 = 0.62 + 0.3 * r(), flip = r() < 0.5 ? 1 : -1, at = pos.length / 3;
       const stem = new THREE.Vector3(Math.sin(a), Math.cos(a), back).normalize(), side = new THREE.Vector3(Math.cos(face), 0, Math.sin(face)).addScaledVector(stem, -stem.x * Math.cos(face) - stem.z * Math.sin(face)).normalize(), off = new THREE.Vector3().crossVectors(side, stem); if (off.y < 0 || (Math.abs(off.y) < 0.1 && off.z < 0)) off.negate();
       for (let j = 0; j < 5; j++) for (let e = -1; e < 2; e++) {
         const t = j / 4, w = e * L * 0.47, fold = -Math.abs(e) * L * (0.1 + 0.05 * t);
@@ -1131,7 +1131,7 @@ function brush(b: Build, M: CampMats, green: THREE.Material, seed: number) {
         q.set(0, 0.8, 0).addScaledVector(off, 0.7).addScaledVector(side, e * 0.5).normalize(); nor.push(q.x, q.y, q.z);
       }
       for (let j = 0; j < 4; j++) for (let e = 0; e < 2; e++) { const o = at + j * 3 + e; ix.push(o, o + 1, o + 4, o, o + 4, o + 3); }
-      bent(b, M.bark, [[x, -0.14, z], [x + stem.x * L * 0.25, -0.1 + stem.y * L * 0.25, z + stem.z * L * 0.25], [x + stem.x * L * 0.6, -0.1 + stem.y * L * 0.57, z + stem.z * L * 0.6]], [0.0075, 0.006, 0.003], '#6a5a4a', undefined, 3, 5);
+      bent(b, M.bark, [[x, -0.14, z], [x + stem.x * L * 0.25, -0.1 + stem.y * L * 0.25, z + stem.z * L * 0.25], [x + stem.x * L * 0.6, -0.1 + stem.y * L * 0.57, z + stem.z * L * 0.6]], [0.0075, 0.006, 0.003], '#8d7a64', undefined, 3, 5);
     }
   }
   const g = new THREE.BufferGeometry(); for (const [k, v, n] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as const) g.setAttribute(k, new THREE.Float32BufferAttribute(v, n)); g.setIndex(ix); b.add(green, g);
