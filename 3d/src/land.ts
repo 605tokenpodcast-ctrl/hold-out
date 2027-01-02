@@ -439,7 +439,7 @@ export class Land {
       vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
           // Snow heaped on a boulder or a log (rocks.ts) goes where the camera looks through that: straight away from the eye, behind all else, so no side of it is left standing.
           if (uCut > 0.5 && abs(dot(cover, vec4(1.0)) - 2.7) < 0.8) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); float k = max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); wpp.xyz += (at - uEye) * k * k * (1.0 + 300.0 * k); transformed = wpp.xyz; }`,
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing, uHeath; uniform float uLate; varying vec4 vCover; float gH; float gShade; float gWet; float gCover; float gIced = 0.0; float gMelt = 0.0; float gBare = 1.0; float gCalm = 1.0; float gOpen = 1.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND} ${FLECK_GROUND} ${HEATH_GROUND}
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing, uHeath; uniform float uLate; varying vec4 vCover; float gH; float gShade; float gWet, gLeafy; float gCover; float gIced = 0.0; float gMelt = 0.0; float gBare = 1.0; float gCalm = 1.0; float gOpen = 1.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND} ${FLECK_GROUND} ${HEATH_GROUND}
         vec2 gDx, gDy; float gBluff = 0.0; // (where which side it's painted from changes, how fast the picture goes by can't be told from the dot next to it)
         vec4 cov(sampler2D t, vec2 p, float w, float size) { return w > 0.01 ? gBluff > 0.0 ? textureGrad(t, p, gDx * size, gDy * size) : texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
@@ -653,7 +653,7 @@ export class Land {
         // #170: rain darkens the open ground and stands in its low spots.
         diffuseColor.rgb *= 1.0 - 0.4 * uRained * (1.0 - cover) * (1.0 - wet);
         gWet = max(gWet, uRained * (0.25 + 0.6 * smoothstep(0.55, 0.3, g2)) * smoothstep(-0.05, 0.05, vWP.y));
-        gCover = cover * (1.0 - 0.6 * ash); gWet = max(gWet, 0.35 * gMelt) * (1.0 - cover) * (0.12 + 0.33 * (w.z + w.w) + 0.45 * w.x * (1.0 - mossy)); // rock, stones and fallen leaves shine, grass and moss hardly
+        gCover = cover * (1.0 - 0.6 * ash); gLeafy = w.x; gWet = max(gWet, 0.35 * gMelt) * (1.0 - cover) * (0.12 + 0.33 * (w.z + w.w) + 0.45 * w.x * (1.0 - mossy)); // rock, stones and fallen leaves shine, grass and moss hardly
         gH = mix(lumps, 0.75, cover); gLie = gLie * (1.0 - cover) + gDrift + gSlab * (1.0 - 0.7 * cover);
       }`,
       // The covers' relief is in their pictures (gLie). (Never from how gH differs from dot to dot: that comes two dots square, as dark specks along every leaf.)
@@ -671,8 +671,9 @@ export class Land {
         outgoingLight *= 1.0 + gCover * min(sunny, smoothstep(0.0, 0.2, dot(reflectedLight.directDiffuse, vec3(0.33)))) * (0.45 + 0.5 * pow(max(0.0, -dot(to.xz, uSunD.xz)), 3.0)); // snow in the sun is the brightest thing there is, most of all looking toward it
         // #171: wet stones and sand shine: the sky at a slant, and the sun.
         if (gWet > 0.01) {
-          vec3 n = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-          outgoingLight += gWet * (mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.5) * (0.006 + (0.2 + 0.35 * uRained) * pow(1.0 - max(0.0, dot(n, to)), 4.0)) * (0.3 + 1.4 * gH) + uSunC * sunny * 0.8 * pow(max(0.0, dot(n, halfway)), 48.0));
+          // (Fallen leaves lie every way, so from no side are they one mirror; and under trees it's the crowns that are mirrored, not the sky: bare wet litter shone at a slant as white as snow.)
+          vec3 n = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float slant = 1.0 - max(0.0, dot(n, to)); slant = mix(slant, min(slant, 0.72), gLeafy);
+          outgoingLight += gWet * (mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.5) * vOverhead * vOverhead * (0.006 + (0.2 + 0.35 * uRained) * pow(slant, 4.0)) * (0.3 + 1.4 * gH) + uSunC * sunny * 0.8 * pow(max(0.0, dot(n, halfway)), 48.0));
         }
         // Ice on the snow: the sky at a slant, and a broad road of light toward the sun or the moon.
         if (gIced > 0.01) {

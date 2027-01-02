@@ -354,7 +354,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
       p.shine ? `if (uSheen > 0.5 && gGloss > 0.02) {
         vec3 to = normalize(uEye - vWP), n = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float f = 1.0 - max(0.0, dot(n, to)); f *= f; f *= f;
         float up = smoothstep(-0.25, 0.5, reflect(-to, n).y), sunny = smoothstep(0.0, 0.06, dot(reflectedLight.directDiffuse, vec3(0.33)));
-        vec3 gleam = uSkyC * up * (mix(0.015, 0.5, gMetal) + 0.3 * f) + uSunC * sunny * gGloss * pow(max(0.0, dot(n, normalize(to + uSunD))), mix(10.0, 90.0, gGloss)) + reflectedLight.directDiffuse * gMetal * 0.6;
+        vec3 gleam = uSkyC * up * vOverhead * (mix(0.015, 0.5, gMetal) + 0.3 * f) + uSunC * sunny * gGloss * pow(max(0.0, dot(n, normalize(to + uSunD))), mix(10.0, 90.0, gGloss)) + reflectedLight.directDiffuse * gMetal * 0.6;
         outgoingLight = mix(outgoingLight, outgoingLight * 0.55, gMetal * gGloss) + gleam * gGloss * mix(vec3(1.0), max(diffuseColor.rgb * 2.2, 0.4), gMetal);
       }` : '',
       // Sun through leaves: only where it reaches them. The lights' own sums end with the sun, so its colour there already has the shade in it.
