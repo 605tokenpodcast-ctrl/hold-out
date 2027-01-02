@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import file from './art/figure.bin?url';
 import rig from './art/figure.json';
 import { CREASED, creases, creasing, type Creases } from './creases';
-import { spread } from './fingers';
+import { Fingers, jointed, type Hand } from './fingers';
 import { finer } from './finer';
 import { patch, strands, type Build } from './kit';
 import { loadLods } from './lods';
@@ -169,7 +169,7 @@ function cloth(w: Wear): THREE.MeshLambertMaterial {
 interface Made { frost?: number; wet?: number; mitt?: boolean; gloss?: number; weave?: [(typeof WEAVES)[number], number]; dirt?: number; own?: number; medic?: [string, number] }
 const MADE: Record<string, Made> = {
   coat: { frost: 0.55, wet: 1, weave: ['coat', 0.8], dirt: 0.8, own: 0.076, medic: ['#c2560f', 0.138] }, hood: { frost: 0.55, wet: 1, weave: ['coat', 0.7], own: 0.032, medic: ['#c2560f', 0.15] }, trousers: { frost: 0.15, wet: 1, weave: ['twill', 1], dirt: 1, own: 0.066, medic: ['#201f1e', 0.13] },
-  boot: { wet: 0.5, gloss: 0.34, weave: ['hide', 0.9], dirt: 1, own: 0.034, medic: ['#2a241f', 0.061] }, sole: { dirt: 1, own: 0.013, medic: ['#15120f', 0.078] }, sock: { frost: 0.4, weave: ['knit', 1], dirt: 0.7, own: 0.087, medic: ['#26241f', 0.336] }, laces: { dirt: 0.8, own: 0.089, medic: ['#a08a5e', 0.389] }, glove: { mitt: true, gloss: 0.24, weave: ['hide', 0.9], dirt: 0.5, own: 0.042, medic: ['#1b1e22', 0.13] },
+  boot: { wet: 0.5, gloss: 0.34, weave: ['hide', 0.9], dirt: 1, own: 0.034, medic: ['#2a241f', 0.061] }, sole: { dirt: 0.5, own: 0.013, medic: ['#15120f', 0.078] }, sock: { frost: 0.4, weave: ['knit', 1], dirt: 0.7, own: 0.087, medic: ['#26241f', 0.336] }, laces: { dirt: 0.8, own: 0.089, medic: ['#a08a5e', 0.389] }, glove: { mitt: true, gloss: 0.24, weave: ['hide', 0.9], dirt: 0.5, own: 0.042, medic: ['#1b1e22', 0.13] },
   hat: { frost: 0.5, weave: ['knit', 0.5], own: 0.04 }, band: { frost: 0.4, weave: ['knit', 0.5], own: 0.029 }, headlamp: { gloss: 0.2 }, lens: { gloss: 0.9 }, harness: { gloss: 0.15, weave: ['twill', 0.7] }, buckles: { gloss: 0.7 }, pack: { frost: 0.35, wet: 0.5, weave: ['twill', 0.7], dirt: 0.6, own: 0.057 }, lid: { frost: 0.6, wet: 0.5, weave: ['twill', 0.7], dirt: 0.3, own: 0.046 }, packstraps: { gloss: 0.3, wet: 0.3, weave: ['hide', 0.7] }, bedroll: { frost: 0.6, wet: 0.5, weave: ['twill', 0.8], dirt: 0.3, own: 0.049 },
   sweater: { frost: 0.15, wet: 0.3, weave: ['knit', 1] },
 };
@@ -180,13 +180,14 @@ const OWN = 0.05;
 /** What's flat or hard-edged, and looks no better for more corners (finer.ts). */
 const FLAT = new Set(['sole', 'laces', 'band', 'headlamp', 'lens', 'harness', 'buckles', 'packstraps']);
 const made = new Map<string, THREE.BufferGeometry>();
+const HANDS: Hand[] = HAND.map((h, i) => ({ ...h, wrist: BONES[BONE[i ? 'handR' : 'handL']].at }));
 const side = (n: string) => [BONE[n + 'L'], BONE[n + 'R']] as const, LEGS: Legs = { pelvis: BONE.pelvis, thigh: side('thigh'), shin: side('shin'), foot: side('foot') }, ARMS = new Set(['upper', 'fore', 'hand'].flatMap(side));
 function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
   // A medic has no beard, hat or pack; the hard hat and the crosses are the sculpted ones.
   const g = built('survivor')!.groups.get(group)!, medic = kind === 'medic', only = !medic ? undefined : group === 'cloth' ? g.parts.map((p) => p.name).filter((n) => MADE[n].medic) : group === 'beard' ? ['locks'] : undefined, key = only ? kind + group : group;
   let geo = made.get(key);
   if (geo) return geo;
-  if (group === 'cloth') { spread(g, HAND.map((h, i) => ({ ...h, wrist: BONES[BONE[i ? 'handR' : 'handL']].at }))); sweater(g); } // hands that open, and what's under the coat
+  if (group === 'cloth') { jointed(g, HANDS, BONES.length); sweater(g); } // hands that close on things, and what's under the coat
   geo = groupShape(g, only);
   if (group === 'cloth') {
     const stuff = new Uint8Array(g.corners * 4), dye = new Float32Array(g.corners * 4), weave = new Uint8Array(g.corners * 4), c = new THREE.Color();
@@ -399,15 +400,16 @@ function kitShape(): THREE.BufferGeometry {
   return g;
 }
 
-export interface Body { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; mat: THREE.Material; wear: Wear; skin: Skin; /** What else is drawn of it, and all its materials. */ more: THREE.SkinnedMesh[]; mats: THREE.Material[]; made: boolean; /** Creases at its elbows and knees (./creases.ts). */ folds: Creases; /** The skirt of its coat, once it's the one built in Blender. */ skirt?: Skirted; /** What a medic's skin is dyed, if not left as the picture has it. */ tan?: number }
+export interface Body { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; mat: THREE.Material; wear: Wear; skin: Skin; /** What else is drawn of it, and all its materials. */ more: THREE.SkinnedMesh[]; mats: THREE.Material[]; made: boolean; /** Its fingers, left and right. */ hands: Fingers[]; /** Creases at its elbows and knees (./creases.ts). */ folds: Creases; /** The skirt of its coat, once it's the one built in Blender. */ skirt?: Skirted; /** What a medic's skin is dyed, if not left as the picture has it. */ tan?: number }
 export function makeBody(kind: 'you' | 'medic'): Body {
   const wear: Wear = { frost: { value: 0 }, wet: { value: 0 }, thin: { value: 0 }, mitt: { value: 0 }, garb: garbU() }, mat = cloth(wear), mesh = new THREE.SkinnedMesh(bodyShape(kind), mat);
   const bones = BONES.map((b) => { const o = new THREE.Bone(); o.name = b.name; return o; });
   BONES.forEach((b, i) => { if (b.parent < 0) { bones[i].position.copy(b.at); mesh.add(bones[i]); } else { bones[i].position.copy(b.at).sub(BONES[b.parent].at); bones[b.parent].add(bones[i]); } });
-  mesh.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));
+  const hands = HANDS.map((h, i) => new Fingers(h, bones[BONE[i ? 'handR' : 'handL']], i ? 'R' : 'L'));
+  mesh.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton([...bones, ...hands.flatMap((h) => h.joints)]));
   mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; // it's always by you, and its box doesn't follow its joints
   const skin: Skin = { a: { value: new THREE.Vector3() }, b: { value: new THREE.Vector3() }, pale: { value: 0 }, green: { value: 0 }, red: { value: 0 }, rag: { value: 0 } };
-  return { mesh, bones, mat, wear, skin, more: [], mats: [mat], made: false, folds: creases() };
+  return { mesh, bones, mat, wear, skin, more: [], mats: [mat], made: false, hands, folds: creases() };
 }
 
 const TOOLS = ['axe', 'hatchet', 'knife'] as const;

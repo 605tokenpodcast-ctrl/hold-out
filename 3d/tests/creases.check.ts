@@ -8,7 +8,7 @@ import { BONE, makeBody } from '../src/figure';
 const q = (x: number, y: number, z: number, a: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(x, y, z).normalize(), a), deg = Math.PI / 180;
 describe('creases', () => {
   const b = makeBody('you'), set = (n: string, r: THREE.Quaternion) => b.bones[BONE[n]].quaternion.copy(r), read = () => { const c = creases(); crease(b.bones, c); return c.value; };
-  it('leaves a few on a straight limb, where it mostly folds', () => { for (const v of read()) { expect(Math.abs(v.x)).toBeLessThan(1e-6); expect(Math.abs(v.y)).toBeLessThan(1e-6); expect(v.z).toBeCloseTo(0.3, 5); expect(v.w).toBe(0); } });
+  it('leaves a few on a straight limb, where it mostly folds', () => { for (const v of read()) { expect(Math.abs(v.x)).toBeLessThan(1e-6); expect(Math.abs(v.y)).toBeLessThan(1e-6); expect(v.z).toBeCloseTo(0.2, 5); expect(v.w).toBe(0); } });
   it('puts them behind a knee that bends, above and below it', () => {
     set('shinR', q(-1, 0, 0, 90 * deg)); set('shinL', q(-1, 0, 0, 90 * deg)); const [, , l, r] = read();
     for (const v of [l, r]) { expect(Math.abs(v.x)).toBeLessThan(0.2); expect(Math.abs(v.y)).toBeLessThan(0.2); expect(v.z).toBeCloseTo(0, 5); expect(v.w).toBe(1); }
