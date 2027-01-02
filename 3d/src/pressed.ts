@@ -112,7 +112,8 @@ export class Layer implements Bearing {
   readonly at = new Set<number>();
   /** Those of them something's heaped up on. */
   readonly heaped = new Set<number>();
-  constructor(private of: Pressed) {}
+  /** `smooth`: all it has is broad and even, so where there's nothing else the ground needn't be drawn any finer than from afar. */
+  constructor(private of: Pressed, readonly smooth = false) {}
   get on() { return this.of.on; }
   /** All of it is about to be laid again. */
   begin() { this.at.clear(); this.heaped.clear(); this.of.stale(); }
@@ -157,7 +158,14 @@ export class Pressed {
     const at = this.rim.geometry.attributes.rim as THREE.InstancedBufferAttribute; let n = 0; for (const s of out) if (n < at.count) at.setXYZ(n++, (s % W + 0.5) * CELL, (Math.floor(s / W) + 0.5) * CELL, CELL / 2);
     if (!n) at.setXYZ(n++, 0, 0, 0); (this.rim.geometry as THREE.InstancedBufferGeometry).instanceCount = n; at.needsUpdate = true; // (one of no size is always drawn, so its shader is made at the start)
   }
-  layer(): Layer { const l = new Layer(this); this.layers.push(l); return l; }
+  /** Asked before it's settled what ground is drawn from here: whoever heaps up what has been walked on does it now (mounds.ts). */
+  humps: ((me: THREE.Vector3) => void) | null = null;
+  /** Whether anyone but `own` has left marks somewhere, so far round it (metres), on ground that can all be drawn from here. */
+  marked(own: Layer, x: number, z: number, r: number): boolean {
+    let some = false; for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) { if (!this.room(i, j)) return false; some ||= this.layers.some((l) => l !== own && l.at.has(j * this.wide + i)); }
+    return some;
+  }
+  layer(smooth = false): Layer { const l = new Layer(this, smooth); this.layers.push(l); return l; }
   /** Something that draws marks into the snow (`intoSnow`). */
   ink(o: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>) { o.frustumCulled = false; this.marks.add(o); this.inked.push(o.material); }
 
@@ -227,10 +235,10 @@ export class Pressed {
 
   /** Which squares are drawn finely, and how finely. */
   private pick(me: THREE.Vector3, eye: THREE.Vector3) {
-    this.laid = false; this.at.set(me.x, me.z); this.eye.set(eye.x, eye.z);
-    const W = this.wide, want: { s: number; d: number }[] = [], seen = new Set<number>();
-    for (const l of this.layers) for (const s of l.at) {
-      if (seen.has(s) || !this.room(s % W, Math.floor(s / W))) continue; seen.add(s);
+    this.humps?.(me); this.laid = false; this.at.set(me.x, me.z); this.eye.set(eye.x, eye.z);
+    const W = this.wide, want: { s: number; d: number }[] = [], seen = new Set<number>(), plain = new Set<number>();
+    for (const l of [...this.layers].sort((a, b) => +a.smooth - +b.smooth)) for (const s of l.at) {
+      if (seen.has(s) || !this.room(s % W, Math.floor(s / W))) continue; seen.add(s); if (l.smooth) plain.add(s);
       const d = Math.hypot((s % W + 0.5) * CELL - me.x, (Math.floor(s / W) + 0.5) * CELL - me.z); if (d < REACH) want.push({ s, d });
     }
     if (want.length > KEPT) { want.sort((a, b) => a.d - b.d); want.length = KEPT; }
@@ -242,7 +250,7 @@ export class Pressed {
     const small = this.bits.map(() => 0); for (const m of this.mesh) { this.about(m, 'sq').setXYZ(0, 0, 0, -1); }
     many[many.length - 1] = 1;
     for (const { s } of want) {
-      const x = s % W * CELL, z = Math.floor(s / W) * CELL, d = Math.hypot(x + CELL / 2 - eye.x, z + CELL / 2 - eye.z), l = d < AWAY[0] ? 0 : d < AWAY[1] ? 1 : 2;
+      const x = s % W * CELL, z = Math.floor(s / W) * CELL, d = Math.hypot(x + CELL / 2 - eye.x, z + CELL / 2 - eye.z), l = plain.has(s) || d >= AWAY[1] ? 2 : d < AWAY[0] ? 0 : 1;
       const known = this.fine.get(s)!; if (known.length > KNOWN) {
         const m = this.bits[l], sq = this.about(m, 'sq'), to = ABOUT.map(([k]) => this.about(m, k).array as Float32Array), blur = CELL / CUTS / FINE_CUT[this.step][l] * 0.7;
         for (let b = 0; b < BITS; b++) { const n = small[l]++; sq.setXYZ(n, x + b % CUTS * CELL / CUTS, z + Math.floor(b / CUTS) * CELL / CUTS, blur); for (let k = 0; k < 16; k++) { to[0][n * 16 + k] = known[b * KNOWN + k]; to[1][n * 16 + k] = known[b * KNOWN + 16 + k]; } }

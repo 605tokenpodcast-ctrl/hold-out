@@ -14,7 +14,7 @@ import { groundLookFor } from '../../src/game/art/ground';
 import { CANOPY } from './canopy';
 import { Build, S, U, clamp, dispose, ease, mix, patch, rand, shadeOf, stillOf, trs, type Patch } from './kit';
 import type { Land } from './land';
-import { Mounds, moundsOn, type Mound } from './mounds';
+import { Heaps, Mounds, type Mound } from './mounds';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
@@ -372,7 +372,7 @@ export class Plants {
   /** Whether one of the small kinds is low brush. */
   private brush(kind: number) { return this.more > 0 && kind >= this.more + 6 && kind <= this.more + 8; }
   /** Snow lying over what's buried in the woods, drawn as the ground itself is, so it runs into it without an edge. */
-  private mounds!: Mounds; private heaps = new Map<number, Float32Array>();
+  mounds!: Mounds; readonly heaps = new Heaps();
   /** The same for a slow connection as `lateSpruce`: they take over once they're in. */
   private lateFlora() {
     if (this.mats.spray || !floraReady()) return;
@@ -840,7 +840,7 @@ export class Plants {
     const near = this.smallNear; if (!DETAIL.least && !near[3] && this.mats.young && this.more) near[3] = this.inst(SHOOTS[YOUNG_ONE]?.geo ?? (SHOOTS[YOUNG_ONE] = { of: 0, geo: twigged(out[3].geometry, 9, 77, true) }).geo, this.mats.young, NEAR_YOUNG, false, 1);
     for (const m of [...out, ...low, ...near]) if (m) m.count = 0; out[3].castShadow = !DETAIL.least; if (near[3]) { const q = near[3].geometry; near[3].castShadow = !DETAIL.least; q.userData.runs[0][1] = U.snow.value < 0.25 ? q.userData.bare : q.index!.count; } // (the young spruces: as high as you, they look adrift without a shadow)
     // Nearest first: where there's more than can be drawn, it's the far edge that goes without. (In wide meadows it was the ground at your feet.)
-    const blocks: [number, Float32Array[], Float32Array?][] = [];
+    const blocks: [number, Float32Array[], { at: Float32Array; list: Mound[] }?][] = [];
     for (let by = Math.floor((py - R) / 4); by <= (py + R) / 4; by++) for (let bx = Math.floor((px - R) / 4); bx <= (px + R) / 4; bx++) {
       const d = Math.hypot(bx * 4 + 2 - px, by * 4 + 2 - py);
       if (bx < 0 || by < 0 || bx * 4 >= g.world.w || by * 4 >= g.world.h || d > R + 2.5 || !this.seen(bx * 4 + 2, by * 4 + 2, 3)) continue;
@@ -848,7 +848,7 @@ export class Plants {
       if (!b) this.blocks.set(k, b = this.block(bx * 4, by * 4));
       blocks.push([d, b, this.heaps.get(k)]);
     }
-    blocks.sort((p, q) => p[0] - q[0]); this.mounds.clear(); for (const [d, , heap] of blocks) if (heap) this.mounds.add(heap, d < 6 && !DETAIL.least); this.mounds.send();
+    blocks.sort((p, q) => p[0] - q[0]); this.mounds.clear(); for (const [d, , heap] of blocks) if (heap) this.mounds.add(heap.at, d < 6 && !DETAIL.least, heap.list); this.mounds.send();
     for (const [d, b] of blocks) b.forEach((a, i) => {
       const to = d > this.fine && low[i] || out[i], all = a.length / 19, leafed = !DETAIL.least && d < 4 ? near[i] : undefined; if (i === leaves && to !== out[i]) return;
       let from = 0; for (const m of leafed ? [leafed, to] : [to]) { // (what there's no more room for leaf by leaf stands there as its cards)
@@ -993,7 +993,7 @@ export class Plants {
       }
       if (this.more) this.undergrowth(x, y, t, lush, snow, add);
     }
-    const k = y0 / 4 * 1000 + x0 / 4; const lie = heaps.filter((m) => !this.land.relief.boggy(Math.floor(m.x * 2), Math.floor(m.y * 2))); if (lie.length) this.heaps.set(k, moundsOn(this.land.relief, lie)); else this.heaps.delete(k); // (a bog's cushions are humps enough, and one laid over them would cut through)
+    this.heaps.put(y0 / 4 * 1000 + x0 / 4, this.land.relief, heaps.filter((m) => !this.land.relief.boggy(Math.floor(m.x * 2), Math.floor(m.y * 2)))); // (a bog's cushions are humps enough, and one laid over them would cut through)
     return mats.map((m, i) => Float32Array.from([...m, ...cols[i]]));
   }
 
