@@ -19,7 +19,7 @@ export interface Going {
 }
 export interface Carry { load: number; pace: number; deep: number; shoes: boolean; limp: number }
 /** A foot as it's drawn: over the map (metres), the way it points, how high over the ground there, heel up; how it's moving; and what's left of how it was when something new took it over. */
-export interface Foot { x: number; z: number; a: number; y: number; heel: number; held: boolean; since: number; go: number[]; left: number[]; slip: number[]; soon: number; tip: [number, number] }
+export interface Foot { x: number; z: number; a: number; y: number; heel: number; held: boolean; since: number; go: number[]; left: number[]; slip: number[]; soon: number; tip: [number, number]; /** How far out it's going, round the other one. */ wide: number }
 /** A foot that has come down: the left is 0. `v`: how fast you were going, metres a second. */
 export interface Landing { foot: number; x: number; z: number; a: number; v: number; /** Only its toes are on the ground: you're getting down on that knee. */ toes?: boolean }
 
@@ -123,20 +123,20 @@ export class Walker {
   private till(foot: number, me: Spot, C: Carry, v: number) { let t = 0.04; while (t < 0.5 && !this.aim(foot, me, C, v, t).down) t += 0.04; return t; }
   /** A foot goes on from how it is, and how it's moving, into what's wanted of it. */
   private lift(f: Foot, k: number, me: Spot, C: Carry, v: number) {
-    const a = this.aim(k, me, C, v), b = this.aim(k, me, C, v, 0.02), g = f.go, K = f.held ? 0.5 : 1; f.held = false; // (off the ground it's away at once)
+    const a = this.aim(k, me, C, v), b = this.aim(k, me, C, v, 0.02), g = f.go, K = f.held ? 0.5 : 1; f.wide = 0; f.held = false; // (off the ground it's away at once)
     f.soon = this.till(k, me, C, v);
     f.left = [f.x - a.x, f.z - a.z, turnBetween(a.a, f.a), f.y - a.y, f.heel - a.heel]; f.slip = [(g[0] - (b.x - a.x) / 0.02) * K, (g[1] - (b.z - a.z) / 0.02) * K, g[2], g[3] - (b.y - a.y) / 0.02, g[4] - (b.heel - a.heel) / 0.02].map((u, n) => clamp(u, n < 2 ? -9 : -5, n < 2 ? 9 : 5));
   }
   /** Each foot: held where it came down while it bears you, and in the air on its way from where it left to where it's wanted. */
   private tread(dt: number, me: Spot, C: Carry, v: number) {
-    const F = this.feet;
+    const F = this.feet, out = (f: Foot, k: number) => (k ? 1 : -1) * ((f.x - me.x) * Math.cos(me.yaw) - (f.z - me.z) * Math.sin(me.yaw)); // (how far out to its own side)
     F.forEach((f, k) => {
       const w = this.aim(k, me, C, v), was = [f.x, f.z, f.a, f.y, f.heel]; if (this.slow > 0.35) { w.down = true; w.y = 0; w.heel = 0; }
       const told = () => { if (dt > 0) f.go = [(f.x - was[0]) / dt, (f.z - was[1]) / dt, turnBetween(was[2], f.a) / dt, (f.y - was[3]) / dt, (f.heel - was[4]) / dt]; }; f.since += dt;
       if (f.held) {
         // Let go when it's lifted; or when you've gone further from it than a leg is long.
         const far = Math.hypot(f.x - w.x, f.z - w.z), other = F[1 - k];
-        if (!w.down || (far > 0.1 && (this.low[0] > 0.09 || this.short(f, k, me, 0) > 0.07)) || (far > 0.34 && other.held && other.since > 0.06)) { this.lift(f, k, me, C, v); f.since = 0; }
+        if (!w.down || (far > 0.1 && (this.low[0] > 0.09 || this.short(f, k, me, 0) > 0.07)) || ((far > 0.34 || !this.clip && out(f, k) > 0.21) && other.held && other.since > 0.06)) { this.lift(f, k, me, C, v); f.since = 0; }
         else { f.left[4] *= Math.exp(-dt * 25); 
           // Left further behind than it was in the recording, its heel comes up the more.
           let tip = 0; const behind = (f.x - me.x) * Math.sin(me.yaw) + (f.z - me.z) * Math.cos(me.yaw), h = w.heel + f.left[4]; if (behind > 0.2) while (h + tip < 0.9 && this.short(f, k, me, 0.03, 0.9, h + tip) > 0) tip += 0.05;
@@ -145,7 +145,7 @@ export class Walker {
       // What's left of how it was is gone by the time it's to come down.
       f.soon = Math.max(0, f.soon - dt); const L = f.left, U = f.slip, r = clamp(w.down ? 24 : 5 / Math.max(0.05, f.soon + dt), 12, clamp(4.5 / Math.hypot(L[0], L[1]), 13, 24)), e = Math.exp(-r * dt); for (let n = 0; n < 5; n++) { const j = U[n] + r * L[n]; L[n] = (L[n] + j * dt) * e; U[n] = (U[n] - j * r * dt) * e; }
       const off = Math.hypot(L[0], L[1]), hop = smooth(f.since / 0.1) * Math.min(0.07, off * 0.35); // (called a long way across, it's lifted, not dragged)
-      f.x = w.x + L[0]; f.z = w.z + L[1]; f.a = w.a + L[2]; f.y = Math.max(hop, w.y + L[3]); f.heel = w.heel + L[4]; told();
+      f.x = w.x + L[0]; f.z = w.z + L[1]; f.a = w.a + L[2]; const at = k ? 1 : -1, by = f.wide += (at * Math.min(Math.abs(keepOff(f.x, f.z, f.a, F[1 - k], me.yaw, at)), Math.max(0, 0.34 - out(f, k))) - f.wide) * (1 - Math.exp(-dt * WIDE)); f.x += by * Math.cos(me.yaw); f.z -= by * Math.sin(me.yaw); f.y = Math.max(hop, w.y + L[3]); f.heel = w.heel + L[4]; told();
       if (w.down && f.y < 0.06 && off < 0.2 && f.since > 0.08) { f.held = true; f.since = 0; f.tip = [0, 0]; f.left[4] = f.heel - w.heel; this.land(k, f.x, f.z, f.a, v); }
     });
   }
@@ -206,7 +206,18 @@ export class Walker {
     const b = this.body(v, C); for (const k of BODY) this.flow[k] = (b[k] - a[k]) / 0.03; this.i = i; this.ph = ph;
   }
 }
-const blank = (): Foot => ({ x: 0, z: 0, a: 0, y: 0, heel: 0, held: true, since: 9, go: [0, 0, 0, 0, 0], left: [0, 0, 0, 0, 0], slip: [0, 0, 0, 0, 0], soon: 0, tip: [0, 0] });
+/**
+ * How far out a foot on its way has to keep (metres, along your right) so that neither it nor its leg goes through the other: a boot's width
+ * beside any part of that one, and less the further ahead of it or behind it goes. `side`: 1 for the right foot.
+ */
+export function keepOff(x: number, z: number, a: number, other: { x: number; z: number; a: number }, yaw: number, side: number): number {
+  const c = Math.cos(yaw), s = Math.sin(yaw), ma = Math.sin(a), mc = Math.cos(a), oa = Math.sin(other.a), oc = Math.cos(other.a); let over = 0;
+  for (const p of BOOT) for (const q of BOOT) { const dx = x - ma * p - other.x + oa * q, dz = z - mc * p - other.z + oc * q; over = Math.max(over, CLEAR - Math.max(0, Math.abs(dx * s + dz * c) - 0.05) * 1.2 - side * (dx * c - dz * s)); }
+  return side * (over > 0.03 ? over - 0.015 : over * over / 0.06);
+}
+/** A boot from the ankle forward: its heel, its middle, its ball and its tip; and how far apart two go (metres). */
+const BOOT = [-0.05, 0.045, 0.135, 0.21], CLEAR = 0.12, WIDE = 70;
+const blank = (): Foot => ({ x: 0, z: 0, a: 0, y: 0, heel: 0, held: true, since: 9, go: [0, 0, 0, 0, 0], left: [0, 0, 0, 0, 0], slip: [0, 0, 0, 0, 0], soon: 0, tip: [0, 0], wide: 0 });
 const smooth = (t: number) => { const k = clamp(t); return k * k * (3 - 2 * k); };
 const spring = (dt: number, [x, v]: [number, number], to: number, r: number): [number, number] => { const o = x - to, j = v + r * o, e = Math.exp(-r * dt); return [to + (o + j * dt) * e, (v - j * r * dt) * e]; };
 /** From the ankle to the ball of the foot, how high the ankle stands, and from where the legs hang up to the hips' middle (figure.json). */
