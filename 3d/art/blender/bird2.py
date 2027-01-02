@@ -67,11 +67,12 @@ def laid(part, how, wide, gap):
         t_ = dr[i] / np.linalg.norm(dr[i], axis=1)[:, None]; n_[i] -= t_ * (n_[i] * t_).sum(1)[:, None]; n_[i] /= np.linalg.norm(n_[i], axis=1)[:, None]; mid = np.median(c, 0); c = np.maximum(c, mid * 0.6); c[i] = mid * R[:, 7:8] * r.uniform(1 - vary, 1 + vary, len(R))[:, None]; tips = np.ones(len(keep)); tips[i] = R[:, 8]; at_ = at_.copy(); at_[i] += n_[i] * (R[:, 6] + np.clip(0.004 * k - over(low[part], at_[i], n_[i], 0.04 * k), 0, 0.03 * k))[:, None]; wl = np.full(len(keep), 0.07); wl[i] = 0.015
     if own:                                        # place (three), length, width, kind, the way it lies (three), brightness, and whether of the colour painted there (1) or white (0)
         R = np.array([q[3:] for q in own], float); i = slice(few, None); l[i] = R[:, 0]; W_ = l * wd; W_[i] = R[:, 1]; ce[i] = R[:, 2].astype(int); dr[i] = R[:, 3:6]; c[i] = np.where(R[:, 7:8] > 0.5, c[i], [0.72, 0.75, 0.74]) * R[:, 6:7]; wl = np.full(len(keep), 0.07); wl[i] = 0.02
-    q = plumes(at_, n_, dr, l, W_, c, ce, 0.045, 0.002 * k, wl, part, tips, few); return (*q[:5], W8[part][0][near][q[5]], W8[part][1][near][q[5]])
-A_ = np.array
+    q = plumes(at_, n_, dr, l, W_, c, ce, 0.045, 0.002 * k, wl, part, tips, few); singles[part] = few; return (*q[:5], W8[part][0][near][q[5]], W8[part][1][near][q[5]])
+A_ = np.array; singles = {}
 if 'skull' in Q:                                   # flying level: all of the skull goes with the head, from this far forward
     v = g(tris_of(low['body'])[0]); h = step(*Q['skull'], v[:, 2]); w, j = W8['body']; w, j = w.copy(), j.copy(); front = v[:, 2] < 0.05; w[front] = 0; j[front] = 0; w[front, 0], w[front, 1] = 1 - h[front], h[front]; j[front, 0], j[front, 1] = names.index('body'), names.index('head'); W8['body'] = (w, j)
 sets = {p: laid(p, *a) for p, a in Q['plumage'].items()}
+pickle.dump((frames, singles), open(f'{WORK}/{name}_laid.pkl', 'wb'))      # (for plume.py)
 # the tail: a closed fan, the middle feathers on top
 at0, n, l, w, d, kind, c, wf = Q['tail']; u = np.linspace(-1, 1, n); o_ = np.argsort(-np.abs(u)); u = u[o_]; d = A_(d, float) / np.linalg.norm(d); up = np.cross(d, [1.0, 0, 0]); up *= -1 if up @ A_([0, 1.0, 0.9]) < 0 else 1; tp, tn, td, tl = [], [], [], []
 for j, s in enumerate(u): tp.append(A_(at0) + A_([s * w * 0.55, 0, 0]) - up * abs(s) * w * 0.12 + up * j * 0.012 * wf); tn.append(up + A_([s * 0.25, 0, 0])); td.append(d + A_([s * w * 0.75 / l, 0, 0])); tl.append(l * (1.08 - Q.get('wedge', 0.12) * s * s))

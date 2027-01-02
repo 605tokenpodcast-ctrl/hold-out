@@ -7,9 +7,9 @@ import * as THREE from 'three';
 import type { CritterKind } from '../../src/game/critter-spots';
 import file from './art/beasts.bin?url';
 import lie from './art/lie.json';
-import { SHADED, WINTER, furMat, furShape, layered, pale, skied } from './fur';
+import { OUTLINE, SHADED, WINTER, combedMat, furShape, layered, pale, skied } from './fur';
 import { apart, clamp, patch } from './kit';
-import { DETAIL, JOINTED, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
+import { DETAIL, JOINTED, groomed, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
 import { skinnedPicture } from './skinned';
 import { packed } from './packed';
 
@@ -129,8 +129,8 @@ const BUILT: Record<Built, Look3> = {
   deer: { eye: 0x0b0705, lit: '0.09, 0.08, 0.055', coat: 40 }, wolf: { wet: 'nose', eye: 0x6e4c22, lit: '0.5, 0.42, 0.15', coat: 40 },
   fox: { wet: 'nose', eye: 0x54300f, lit: '0.45, 0.42, 0.2', coat: 32, near: [6, 16] }, hare: { eye: 0x4a2c14, pupil: '0.90, 0.10, -0.42', lit: '0.3, 0.1, 0.06', coat: 24, near: [5, 13] }, otter: { wet: 'nose', eye: 0x0a0706, lit: '0.1, 0.08, 0.05', coat: 28, near: [6, 15] },
   owl: { wet: 'pupil', eye: 0xc4ab26, lit: '0.3, 0.2, 0.05', coat: 34, near: [7, 18], bird: true }, grouse: { eye: 0x0a0706, lit: '0.05, 0.04, 0.03', coat: 34, near: [6, 18], bird: true },
-  jay: { eye: 0x070505, lit: '0.04, 0.04, 0.04', coat: 18, near: [4, 11], bird: true }, loon: { eye: 0x9c1216, lit: '0.2, 0.03, 0.03', coat: 30, near: [6, 16], bird: true },
-  raven: { eye: 0x0b0807, lit: '0.04, 0.04, 0.04', coat: 30, near: [6, 16], bird: true, lift: [1.8, 3.3] },
+  jay: { eye: 0x070505, lit: '0.04, 0.04, 0.04', coat: 18, near: [4, 11], bird: true }, loon: { eye: 0x9c1216, lit: '0.2, 0.03, 0.03', coat: 30, near: [6, 16], bird: true, snowlit: 0.2 },
+  raven: { eye: 0x0b0807, lit: '0.04, 0.04, 0.04', coat: 30, near: [6, 16], bird: true, lift: [1.8, 3.3], snowlit: 0.25 },
 };
 const builtShapes = new Map<string, THREE.BufferGeometry>();
 function builtParts(kind: Beast, bones: string[] | null, bull: boolean, as?: Left): [string, THREE.BufferGeometry][] | null {
@@ -141,29 +141,32 @@ function builtParts(kind: Beast, bones: string[] | null, bull: boolean, as?: Lef
 }
 /** Wet flesh is a good deal brighter than the hide about it: by day's strong contrast (./tone.ts) it would come out nearly black. */
 const FLESH = 'diffuseColor.rgb *= mix(vec3(1.0), vec3(2.1, 3.6, 3.3), smoothstep(2.4, 5.0, diffuseColor.r / max(diffuseColor.g, 0.002)));';
+/** Wet fur lies in flat points, and each of them gives back a piece of the sky of its own: what makes an otter glisten. */
+const SLICK = '{ vec3 to = normalize(uEye - vWP), n = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float u = smoothstep(0.0, 0.95, reflect(-to, n).y), e = 1.0 - max(0.0, dot(n, to)); outgoingLight += mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.6) * u * u * (0.03 + 0.5 * e * e * e) * clamp(dot(diffuseColor.rgb, vec3(14.0)), 0.3, 3.0); }';
 /** Whether fur is being drawn over what's near: then the hide is only what's seen between its roots, and dark. */
 const FURRED = { get value() { return FUR.layers < 3 ? 0 : 1; } };
 function builtMat(kind: Built, part: string, w: Look, plain?: { value: number }, as?: Left): THREE.Material {
   // The grouse is the ptarmigan too (./fur.ts): its bill and claws are on what's drawn as the hide, its black on the tail, so those have code of their own.
   const B = BUILT[kind], name = as ?? kind, winter = kind === 'grouse', eyes = part === 'eyes' || part === 'eye', own = part === 'tail' || part === 'coat' ? part : part === 'spread' ? 'coat' : part === 'wing' || part === 'wingcoat' ? 'wing' : 'hide', hip = part === 'hide' || part === 'coat' ? LEGS[kind] : undefined, snowlit = eyes || part === B.wet ? 0 : B.snowlit;
-  const show = { uniforms: { ...(snowlit ? { uFurred: FURRED } : null), uShow: w.show, uShine: w.shine, uWhite: w.white, ...(hip && { uLegs: w.legs!, uHip: { value: new THREE.Vector4(...hip) } }) }, vpars: `${winter ? 'uniform float uWhite; varying vec3 vRest;' : ''}${hip ? ' uniform vec2 uLegs; uniform vec4 uHip;' : ''}`, vmain: `${winter ? WINTER : ''}${hip ? STOW : ''}${JOINTED}`, pars: `uniform float uShow, uShine, uWhite${snowlit ? ', uFurred' : ''};${winter ? ' varying vec3 vRest;' : ''}`, color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${winter && !eyes ? pale(own) : ''}` }, sort = `${winter ? `-pale-${own}` : ''}${hip ? '-legs' : ''}${snowlit ? `-snowlit${snowlit}` : ''}`, sheen = SHADED + (snowlit ? skied(`${snowlit.toFixed(3)} * mix(0.3, 1.0, uSnow)`, 'mix(0.4, mix(0.22, 0.4, smoothstep(7.0, 14.0, distance(uEye, vWP))), uFurred)') : ''), color = new THREE.Color().setScalar(B.lift?.[part === 'spread' ? 1 : 0] ?? 1); if (kind === 'raven') color.multiply(RAVEN);
+  const show = { uniforms: { ...(snowlit ? { uFurred: FURRED } : null), uShow: w.show, uShine: w.shine, uWhite: w.white, ...(hip && { uLegs: w.legs!, uHip: { value: new THREE.Vector4(...hip) } }) }, vpars: `${winter ? 'uniform float uWhite; varying vec3 vRest;' : ''}${hip ? ' uniform vec2 uLegs; uniform vec4 uHip;' : ''}`, vmain: `${winter ? WINTER : ''}${hip ? STOW : ''}${JOINTED}`, pars: `uniform float uShow, uShine, uWhite${snowlit ? ', uFurred' : ''};${winter ? ' varying vec3 vRest;' : ''}`, color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${winter && !eyes ? pale(own) : ''}` }, sort = `${winter ? `-pale-${own}` : ''}${hip ? '-legs' : ''}${snowlit ? `-snowlit${snowlit}` : ''}`, sheen = SHADED + (snowlit ? skied(`${snowlit.toFixed(3)} * mix(0.3, 1.0, uSnow)`, 'mix(0.4, mix(0.22, 0.4, smoothstep(7.0, 14.0, distance(uEye, vWP))), uFurred)') : ''), loose = (part === 'coat' || part === 'wingcoat') && groomed(name), color = new THREE.Color().setScalar(B.lift?.[part === 'spread' ? 1 : 0] ?? 1); if (kind === 'raven') color.multiply(RAVEN);
   if (eyes) return patch(new THREE.MeshLambertMaterial({ color: B.eye }), { ...show, ...(B.pupil && { vpars: 'varying float vPupil;', vmain: `vPupil = dot(normalize(normal), normalize(vec3(${B.pupil}) * vec3(sign(position.x), 1.0, 1.0))); ${JOINTED}`, pars: `${show.pars} varying float vPupil;`, color: `${show.color} diffuseColor.rgb *= mix(1.0, 0.04, smoothstep(0.80, 0.88, vPupil));` }), key: `${kind}-eyes`, shine: { gloss: '0.95' }, glow: `outgoingLight += vec3(${B.lit}) * uShine;${B.bird ? ' { vec3 v = normalize(uEye - vWP); outgoingLight += (uSkyC + 0.05) * smoothstep(0.93, 0.97, dot(reflect(-v, normalize(vWN)), vec3(0.3, 0.87, 0.39))) * 0.9; }' : ''}` });
   if (part === B.wet) return patch(new THREE.MeshLambertMaterial({ color: part === 'nose' ? 0x1d1a1b : 0x0c0909 }), { ...show, key: 'beast-nose', shine: { gloss: '0.7' } });
-  if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ color, vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, ...(kind === 'hare' && { color: `${show.color} diffuseColor.rgb *= mix(1.0, 0.6 / max(dot(texture2D(map, vMapUv).rgb, vec3(0.333)), 0.1), 0.55);` }), key: kind === 'hare' ? 'hare-coat' : kind === 'otter' ? 'otter-coat' : `moose-coat${sort}`, ...(kind === 'otter' && { shine: { gloss: '0.4' } }), soft: true, glow: sheen, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
-  return patch(new THREE.MeshLambertMaterial({ color, map: picture(name), ...relief(`${name}_n`) }), { ...show, ...(as && { color: `${show.color} ${FLESH}` }), plain, glow: sheen, key: kind === 'otter' ? 'otter-wet' : `moose${as ? '-left' : ''}${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4, ...(kind === 'otter' && { gloss: '0.45' }) } });
+  if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ color, vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, ...(loose && { vpars: show.vpars + OUTLINE.vpars, vmain: show.vmain + OUTLINE.vmain, pars: show.pars + OUTLINE.pars, color: show.color + (kind === 'otter' ? 'if (vThin < 0.5) discard;' : OUTLINE.color) }), ...(kind === 'hare' && !groomed(name) && { color: `${show.color} diffuseColor.rgb *= mix(1.0, 0.6 / max(dot(texture2D(map, vMapUv).rgb, vec3(0.333)), 0.1), 0.55);` }), key: kind === 'hare' ? 'hare-coat' : kind === 'otter' ? 'otter-coat' : `moose-coat${sort}${loose ? '-outline' : ''}`, ...(kind === 'otter' && { shine: { gloss: '0.4' } }), soft: true, glow: sheen, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
+  return patch(new THREE.MeshLambertMaterial({ color, map: picture(name), ...relief(`${name}_n`) }), { ...show, ...(as && { color: `${show.color} ${FLESH}` }), plain, glow: kind === 'otter' ? sheen + SLICK : sheen, key: kind === 'otter' ? 'otter-wet' : `moose${as ? '-left' : ''}${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4, ...(kind === 'otter' && { gloss: '0.45' }) } });
 }
-/** The hair on the hides built in Blender (./fur.ts): strands to the metre, how long it is where there are no locks (metres), how much it shines, and from how near (metres) it's drawn. The otter has none: it's wet, and down over it would hide its gloss. */
-const HAIR: Partial<Record<Built, { fine: number; nap: number; gleam: number; near: number; /** How alike its strands are, root and tip and one beside another, 0..1: white ones hide no dark. */ even?: number; /** How much of the sky its coat gives back (`skied` in ./fur.ts), on bare ground and with snow all round. */ sky?: [number, number] }>> = {
-  moose: { fine: 260, nap: 0.018, gleam: 0.5, near: 18, sky: [0.25, 0.25] }, deer: { fine: 480, nap: 0.0115, gleam: 0.55, near: 15 }, bear: { fine: 260, nap: 0.018, gleam: 0.6, near: 15, sky: [0.55, 2.1] }, wolf: { fine: 430, nap: 0.012, gleam: 0.45, near: 13 },
-  fox: { fine: 520, nap: 0.007, gleam: 0.5, near: 10 }, hare: { fine: 440, nap: 0.007, gleam: 0.45, near: 8, even: 0.75 },
+/** The coats and plumages that were combed for it (./fur.ts): how long it is where there are no locks (metres), how much it shines, from how near (metres) it's drawn, and the rest as in `combedMat`. The otter has none: its coat is wet and lies flat, and shines (`SLICK`). */
+const HAIR: Partial<Record<Built, { nap: number; gleam: number; near: number; sky?: [number, number]; deep?: number; dark?: number }>> = {
+  moose: { nap: 0.018, gleam: 0.5, near: 18, sky: [0.12, 0.16] }, deer: { nap: 0.0115, gleam: 0.55, near: 15 }, bear: { nap: 0.018, gleam: 0.9, near: 15, sky: [0.14, 0.45] }, wolf: { nap: 0.012, gleam: 0.45, near: 13 },
+  fox: { nap: 0.007, gleam: 0.5, near: 10 }, hare: { nap: 0.007, gleam: 0.45, near: 8, dark: 0.82 },
+  jay: { nap: 0.003, gleam: 0.35, near: 5, dark: 0.75 }, owl: { nap: 0.007, gleam: 0.35, near: 8, dark: 0.7 }, grouse: { nap: 0.004, gleam: 0.35, near: 7, dark: 0.7 }, raven: { nap: 0.004, gleam: 1.4, near: 7, sky: [0.08, 0.2] },
 };
 const furShapes = new Map<string, THREE.InstancedBufferGeometry>();
 /** The fur to draw over a hide: its shape, its material, how many layers of it to draw just now (0 for none: too far off, or the pace is short), and what sets that as it's drawn. */
 function furOver(kind: Built, look: Look, away: () => number) {
-  const h = HAIR[kind], s = model(kind); if (!h || !s) return null;
-  let g = furShapes.get(kind); if (!g) furShapes.set(kind, g = furShape(s, kind, h.fine, h.nap, shapes.get(kind)!.head.bones.findIndex((b) => b[0] === 'head')));
+  const h = HAIR[kind], hip = LEGS[kind], s = model(kind); if (!h || !s || !groomed(kind)) return null;
+  let g = furShapes.get(kind); if (!g) furShapes.set(kind, g = furShape(s, kind, h.nap, shapes.get(kind)!.head.bones.findIndex((b) => b[0] === 'head')));
   const w = { layers: { value: 1 }, show: look.show, white: kind === 'grouse' ? look.white : undefined }, many = () => { const d = away(); return FUR.layers < 3 || d > h.near ? 0 : Math.round(FUR.layers * clamp(1.3 - d / h.near, 0.35, 1)); };
-  return { shape: g, mat: furMat(kind, g, w, h.gleam, h.even, h.sky), many, ready: (m: THREE.Mesh) => layered(m, w, many) };
+  return { shape: g, mat: combedMat(kind, w, h, hip && { key: '-legs', uniforms: { uLegs: look.legs!, uHip: { value: new THREE.Vector4(...hip) } }, vpars: 'uniform vec2 uLegs; uniform vec4 uHip;', vmain: STOW }), many, ready: (m: THREE.Mesh) => layered(m, w, many, h.nap * (BUILT[kind].bird ? 0.15 : 0.5)) };
 }
 /**
  * What's left of one that's down for good (#192), as it lies, with no joints, since nothing moves it: its trunk at the middle, the ground at y = 0.
