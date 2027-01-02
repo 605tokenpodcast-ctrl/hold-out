@@ -54,7 +54,7 @@ export function shoreStones(R: Relief): Lain[] {
     let wet = 0, no = false; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const t = tiles[(y + b) * w + x + a]; if (t === Tile.Water) wet++; no ||= t === Tile.Bog || t === Tile.Creek; } if (!wet || no || wet === 9 && water(x + 2, y) && water(x - 2, y) && water(x, y + 2) && water(x, y - 2)) continue;
     const r = rand(hash2(hash2(seed, 0x5401 + pass), y * w + x));
     for (let i = 0; i < [3, 8, 14][pass]; i++) {
-      const X = x + r(), Y = y + r(), k = r(), z = r(), q = rand(hash2(hash2(seed, 0x91 + pass * 40 + i), y * w + x)), up = R.at(X, Y), many = ease(0.42, 0.78, lot.at(X * 0.16 + 5, Y * 0.16)), few = many * 0.7 + 0.3; if (up < -1.1 || up > 0.6) continue;
+      const X = x + r(), Y = y + r(), k = r(), z = r(), q = rand(hash2(hash2(seed, 0x91 + pass * 40 + i), y * w + x)), up = R.at(X, Y), many = ease(0.42, 0.78, lot.at(X * 0.16 + 5, Y * 0.16)), few = many * 0.7 + 0.3; if (up < -1.1 || up > 0.6 || R.soft(X, Y) > 0.5) continue;
       let name: Stone, wide: number;
       if (!pass) { if (up > -0.16 || k > 0.12 + 0.8 * many) continue; name = `${z > 0.8 ? 'big' : 'mid'}${1 + Math.floor(q() * 3)}` as Stone; wide = mix(0.45, 1.25, z * z); }
       else if (pass < 2) { if (k > few * (up < 0.1 ? 0.85 : 0.3)) continue; name = `${z < 0.3 ? 'small' : 'cobble'}${1 + Math.floor(q() * 3)}` as Stone; wide = mix(0.2, up < -0.05 ? 0.5 : 0.34, z); }

@@ -1,6 +1,7 @@
 /** The textures: photos where there are any (photos.ts), the rest painted in code when the game starts, along with any photo that didn't arrive. */
 import * as THREE from 'three';
 import { clamp, rand } from './kit';
+import { carpet } from './leaves';
 import { photo, type Photo } from './photos';
 
 type C = CanvasRenderingContext2D;
@@ -54,7 +55,7 @@ export function eased(px: Uint8ClampedArray, n: number): Uint16Array<ArrayBuffer
  */
 const kept = new Map<string, unknown>();
 export const once = <T>(name: string, make: () => T): T => { if (!kept.has(name)) kept.set(name, make()); return kept.get(name) as T; };
-export async function paintAhead(more: (() => unknown)[] = []) { for (const f of [snowed, ripples, soil, puffs, pressed, leaning, () => risen('litter', 0), () => risen('moss', 1), () => risen('turf', 2), () => risen('gravel', 3), ...more]) { await new Promise((r) => { setTimeout(r, 50); }); f(); } }
+export async function paintAhead(more: (() => unknown)[] = []) { for (const f of [snowed, ripples, soil, puffs, pressed, leaning, strewn, () => risen('litter', 0), () => risen('moss', 1), () => risen('turf', 2), () => risen('gravel', 3), ...more]) { await new Promise((r) => { setTimeout(r, 50); }); f(); } }
 
 /** The snow's picture; plain till its photo is in. */
 function snowed(): THREE.Texture {
@@ -170,6 +171,12 @@ let weaves: THREE.Texture | null = null;
 /** Four weaves' heights, one a channel, round the middle: coat cloth, trouser and canvas cloth, knit, leather. Plain if the photo didn't come. */
 export function fabric(): THREE.Texture {
   return weaves ??= tile(shot('fabric', () => flat(128, 128, 128, 128), THREE.NoColorSpace));
+}
+
+/** A square of fallen leaves for the ground (leaves.ts). */
+function strewn(): Uint8Array {
+  const im = photo('floor'); if (!im) return carpet(256);
+  return once('strewn', () => { const m = im.naturalWidth, cv = document.createElement('canvas'); cv.width = cv.height = m; const c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(im, 0, 0); return carpet(256, c.getImageData(0, 0, m, m).data, m); });
 }
 
 /** Ground grain: needles, leaf litter and soil in greys round 50%, multiplied over the land's colour. */
@@ -401,8 +408,8 @@ export function makeTextures() {
   // Boughs on a roof, and the strip of tips for its edges; without them the forest floor's picture and a bough's do.
   const thatch = photo('thatch') ? tile(shot('thatch', () => new THREE.Texture())) : null, thatchN = photo('thatch_n') ? tile(shot('thatch_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, eaves = shot('eaves', () => bough.clone());
   eaves.wrapS = THREE.RepeatWrapping;
-  return { scans, flame, smoke, thatch, thatchN, eaves, litter, moss, turf, lean: leaning(), stone, bedrock, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground: soil(), ripple: ripples(), ice, snow: snowed(), puff: puffs(), prints: pressed() };
+  return { scans, flame, smoke, thatch, thatchN, eaves, litter, moss, turf, lean: leaning(), strewn: strewn(), stone, bedrock, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground: soil(), ripple: ripples(), ice, snow: snowed(), puff: puffs(), prints: pressed() };
 }
 export type Textures = ReturnType<typeof makeTextures>;
 /** Frees a run's textures. All are made afresh each run but for `once`'s and `fabric`: those, and the photos behind the rest, are kept, but let go of by the graphics card. */
-export function freeTextures({ prints, ...rest }: Textures) { for (const t of [...Object.values(rest), ...Object.values(prints), weaves]) t?.dispose(); }
+export function freeTextures({ prints, strewn: _, ...rest }: Textures) { for (const t of [...Object.values(rest), ...Object.values(prints), weaves]) t?.dispose(); }

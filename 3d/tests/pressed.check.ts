@@ -41,10 +41,13 @@ describe('where it may be pushed down', () => {
     const g = meadow(45, (q) => { for (let y = 30; y < 50; y++) for (let x = 50; x < 60; x++) q.world.tiles[y * q.world.w + x] = Tile.Water; });
     const { land, P3 } = on(g, (x) => x < 20), R = land.relief;
     expect(P3.room(110, 80)).toBe(0); expect(P3.room(0, 80)).toBe(0); expect(P3.room(30, 80)).toBe(0); expect(P3.room(70, 80)).toBe(9);
-    for (let j = 64; j < 96; j++) for (const i of [98, 99, 120, 121]) { const v = P3.room(i, j); expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThan(9); }
-    // (Most of a shore is shaped finer than its squares, and nothing is pressed there: so all the map's are looked through.)
-    let near = 0; for (let j = 0; j < g.world.h * 2; j++) for (let i = 0; i < g.world.w * 2; i++) { const v = P3.room(i, j); expect(v).toBeGreaterThanOrEqual(0); if (v && v < 9) { near++; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) expect(R.grid[(j + b) * R.n + i + a] - v, 'over the water still').toBeGreaterThan(0.05); } }
-    expect(near).toBeGreaterThan(0);
+    // Most of a shore is cut finer than its squares: there it goes by the very spot, and so do broken rock and a creek's banks.
+    let near = 0, fine = 0; for (let j = 2; j < g.world.h * 2 - 2; j++) for (let i = 42; i < g.world.w * 2 - 2; i++) {
+      const v = P3.room(i, j); expect(v).toBeGreaterThanOrEqual(0); if (!v) continue;
+      if (!R.cuts.has(i, j)) { if (v < 9) { near++; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) expect(R.grid[(j + b) * R.n + i + a] - v, 'over the water still').toBeGreaterThan(0.05); } continue; }
+      for (const [a, b] of [[0.2, 0.3], [0.7, 0.6]]) { const x = i + a, z = j + b, u = P3.roomAt(i, j, x - 0.1, z - 0.1, x + 0.1, z + 0.1); expect(u).toBeGreaterThanOrEqual(0); if (u && u < 9) { fine++; expect(R.at(x / 2, z / 2) - u, 'over the water still').toBeGreaterThan(0.05); } }
+    }
+    expect(near + fine).toBeGreaterThan(50); expect(fine).toBeGreaterThan(0);
   });
   it('a mark goes as deep as the shallowest square it touches, and lies flat if that is none', () => {
     const { P3, l } = on(meadow()); P3.room = (i) => (i === 80 ? 0.1 : i === 82 ? 0 : 9);
@@ -70,6 +73,18 @@ describe('the ground and its pieces', () => {
       for (const at of new Set(seen)) { const [x, y, z] = at.split(',').map(Number); land.corner(Math.round(x), Math.round(z), D, 0); expect(D[0], at).toBeCloseTo(y, 3); expect(Math.hypot(D[1], D[2], D[3])).toBeCloseTo(1, 2); }
       expect(new Set(seen).size).toBeGreaterThanOrEqual(3);
     }
+  });
+  it('ground that is cut finer is left out of its piece at every step of detail, told point for point as it was drawn, and put back just as it was', () => {
+    const g = meadow(45, (q) => { for (let y = 30; y < 50; y++) for (let x = 50; x < 110; x++) q.world.tiles[y * q.world.w + x] = x < 80 ? Tile.Water : Tile.Rock; }), { land } = on(g), W = g.world.w * 2, R = land.relief; land.setSeason(45); const C = (land as unknown as { cut: THREE.Mesh[][] }).cut.flat(), now = () => C.map((m) => Array.from(m.geometry.index!.array)), was = now(), plain = faces(land);
+    const all: number[] = []; for (let j = 4; j < g.world.h * 2 - 4; j++) for (let i = 4; i < W - 4; i++) if (R.cuts.has(i, j)) all.push(j * W + i); const some = [0.1, 0.35, 0.6, 0.9].map((k) => all[Math.floor(all.length * k)]), D = new Float32Array(12 * 81); expect(all.length).toBeGreaterThan(100);
+    for (const s of some) {
+      const i = s % W, j = Math.floor(s / W); land.hole(s, true); land.hole(s, true); expect(land.points(s, D)).toBe(true); let gone = 0;
+      now().forEach((f, c) => { const P = C[c].geometry.attributes.position; f.forEach((v, k) => { const q = was[c][k]; if (v === q) return; gone++; expect(P.getX(q)).toBeGreaterThanOrEqual(i - 1e-3); expect(P.getX(q)).toBeLessThanOrEqual(i + 1.001); expect(P.getZ(q)).toBeGreaterThanOrEqual(j - 1e-3); expect(P.getZ(q)).toBeLessThanOrEqual(j + 1.001); }); });
+      expect(gone, 'all three steps of detail').toBeGreaterThanOrEqual((64 + 16 + 4) * 6 - 6);
+      for (let q = 0; q < 9; q++) for (let p = 0; p < 9; p++) { const o = (q * 9 + p) * 12; expect(D[o], `${p},${q}`).toBeCloseTo(R.at((i + Math.min(p / 8, 0.9999)) / 2, (j + Math.min(q / 8, 0.9999)) / 2), 2); expect(D[o + 4] + D[o + 5] + D[o + 6] + D[o + 7]).toBeGreaterThan(5.9); }
+      land.hole(s, false); expect(now()).toEqual(was);
+    }
+    expect(faces(land), 'and nothing of the coarser ground is drawn there').toEqual(plain);
   });
   it('draws the squares near you that have marks in them, hands back those you leave, and never more than there is room for', () => {
     const g = meadow(), { land, P3, l } = on(g), was = faces(land), at = (x: number, z: number) => new THREE.Vector3(x, 0, z);
