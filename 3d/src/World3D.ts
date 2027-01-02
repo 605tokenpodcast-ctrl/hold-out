@@ -1870,17 +1870,17 @@ export default class World3D implements World {
   private unveil() {
     if (!this.renderer.extensions.has(OWN_TIME)) return;
     if (this.knew !== this.camp.built) {
-      this.knew = this.camp.built; this.veils.clear(); // (each thing's own, looked at afresh)
+      this.knew = this.camp.built; this.veils.clear(this.comers); // (each thing's own, looked at afresh)
       if (this.frames) for (const o of oneOfEach(this.camp.group, true)) { const of = this.programs(o, this.lamps()[0].visible); if (of.some((p) => !p.isReady())) this.camp.group.traverse((q) => { if ((q as THREE.Mesh).material === (o as THREE.Mesh).material) this.veils.put(q.layers, of, this.now + OWED * 1000); }); }
     }
     this.veils.lift(this.now);
   }
-  private seen = new WeakSet<THREE.Object3D>(); private comers = new Veils(); private brought: THREE.Texture[] = [];
-  /** So do the animals, and what's left of one: each is there once its shaders are made, by any light and for its shadow, and its pictures handed over. Of what's new in camp only the shadow's are asked for here. */
+  private seen = new WeakSet<THREE.Object3D>(); private comers = new Set<THREE.Layers>(); private brought: THREE.Texture[] = [];
+  /** So does all that comes along, animals, what's left of one, medics, whoever flies by: each is there once its shaders are made, by any light and for its shadow, and its pictures handed over. Of what's new in camp only the shadow's are asked for here. */
   private greet() {
     const r = this.renderer; if (!r.extensions.has(OWN_TIME)) return; if (!this.rest && this.shades.length) this.letShadesGo(); // (the shaders themselves are kept, host.ts)
     const come: THREE.Mesh[] = [], camp: THREE.Mesh[] = [], into = (all: THREE.Mesh[]) => (o: THREE.Object3D) => { if ((o as THREE.Mesh).isMesh && !this.seen.has(o)) { this.seen.add(o); all.push(o as THREE.Mesh); } };
-    for (const box of [this.animals.group, this.far.group, this.camp.beasts, this.hunt.group]) box.traverse(into(come)); this.camp.group.traverse(into(camp));
+    for (const box of [this.animals.group, this.far.group, this.camp.beasts, this.hunt.group, this.rides.group, this.high.group, this.mess.group]) box.traverse(into(come)); this.camp.group.traverse(into(camp));
     if (this.frames && come.length + camp.length) {
       const { properties } = r as unknown as { properties: { get(m: THREE.Material): { programs?: Map<string, Program> } } }, lit = this.lamps()[0].visible, kinds = oneOfEach(come), made = r.info.programs as unknown as Program[], had = new Set(made);
       if (kinds.length) try { for (const on of [!lit, lit]) { this.light(on); this.ask((f) => { kinds.forEach(f); }); } } finally { this.light(lit); }
@@ -1889,11 +1889,11 @@ export default class World3D implements World {
         for (const p of properties.get(m).programs?.values() ?? []) wants.add(p); for (const t of Object.values(m)) if ((t as THREE.Texture | null)?.isTexture && (t as THREE.Texture).image) this.brought.push(t as THREE.Texture);
       }
       const late = [...wants].filter((p) => !p.isReady()), till = this.now + LATE * 1000; hurry(r, late.map((p) => p.program));
-      if (late.length) for (const o of camp) this.comers.put(o.layers, late, till);
-      if (late.length || this.brought.length) for (const o of come) this.comers.put(o.layers, [...late, { isReady: () => !this.brought.length }], till);
+      if (late.length) for (const o of camp) this.veils.put(o.layers, late, till);
+      if (late.length || this.brought.length) for (const o of come) { this.comers.add(o.layers); this.veils.put(o.layers, [...late, { isReady: () => !this.brought.length }], till); }
     }
     if (this.brought.length) r.initTexture(this.brought.shift()!); // (one to a picture, for each takes its time; one that's there already takes none)
-    this.comers.lift(this.now);
+    this.veils.lift(this.now);
   }
   private lamps(): THREE.Light[] { return [...this.fires, this.lamp]; }
   /** Fires nearest you light the ground; your headlamp shows where you're facing after dark. */

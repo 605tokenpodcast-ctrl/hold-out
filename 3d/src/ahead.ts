@@ -59,7 +59,8 @@ export class Veils {
   put(of: THREE.Layers, wants: { isReady(): boolean }[], till: number) { const had = this.all.find((v) => v.of === of); if (had) had.for.push(...wants); else { this.all.push({ of, was: of.mask, for: [...wants], till }); of.mask = 0; } }
   /** Shows what has all it waited for. */
   lift(now: number) { if (this.all.length) this.all = this.all.filter((v) => { if (v.till > now && v.for.some((p) => !p.isReady())) return true; v.of.mask = v.was; return false; }); }
-  clear() { for (const v of this.all.splice(0)) v.of.mask = v.was; }
+  /** Shows all of it, `but` these. */
+  clear(but?: ReadonlySet<THREE.Layers>) { const all = this.all; this.all = all.filter((v) => but?.has(v.of)); for (const v of all) if (!but?.has(v.of)) v.of.mask = v.was; }
 }
 /** Something to draw once. */
 interface Speck { root: THREE.Object3D; dispose(): void }
