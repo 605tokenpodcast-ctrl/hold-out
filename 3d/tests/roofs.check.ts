@@ -71,6 +71,21 @@ describe('boughs laid on the shelters', () => {
     const q = camp('quinzhee', { day: 50 }), dark = [...q.camp.footing()].filter((f) => f.dark > 0.8); expect(dark.length).toBe(2); q.camp.dispose(); const up = camp('quinzhee', { day: 50, built: false, progress: 60 }); expect([...up.camp.footing()].filter((f) => f.dark > 0.8).length, 'there is none before it is dug').toBe(0); up.camp.dispose();
   });
 
+  it("no stick or bough of a snare's fence stands in its wire, whichever snare it is, and no two fences are alike", () => {
+    const shapes = new Set<string>();
+    for (let id = 1; id <= 60; id++) {
+      const g = new Game(newGame('roof', 0, [])); g.s.minute = 6000; g.s.structures = [{ id, type: 'snare', x: Math.floor(g.s.x), y: Math.floor(g.s.y), progress: 9999, built: true, fuel: 0, lastCheck: 0 } as Structure];
+      const c = new Camp(g, { relief: { at: FLAT }, floor: FLAT } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, PICTURES()); c.refresh(true); let all = 0;
+      (c as unknown as { parts: Map<string, { o: THREE.Object3D }> }).parts.get(`st${id}`)!.o.traverse((q) => {
+        const m = q as THREE.Mesh; if (!m.isMesh || (m.material !== c.mats.bark.mat && m.material !== c.mats.laid!.boughs)) return; const p = m.geometry.attributes.position, ix = m.geometry.index!.array; all += p.count;
+        for (let i = 0; i < ix.length; i++) for (const t of [0, 0.25, 0.5, 0.75]) { const a = ix[i], b = ix[i % 3 === 2 ? i - 2 : i + 1], at = (f: (i: number) => number) => f(a) * (1 - t) + f(b) * t, x = at((i) => p.getX(i)), y = at((i) => p.getY(i)); expect(Math.hypot(x / 0.112, (y - 0.2) / 0.117) < 0.95, `snare ${id} at ${x.toFixed(2)}, ${y.toFixed(2)}`).toBe(false); }
+        if (m.material === c.mats.laid!.boughs) { expect(p.count).toBe(14 * 15); shapes.add([...p.array.slice(0, 9)].map((v) => v.toFixed(3)).join()); }
+      });
+      expect(all).toBeGreaterThan(1500); c.dispose();
+    }
+    expect(shapes.size).toBe(60);
+  });
+
   it("a cabin has a roof of moss over its poles, not boughs, and the moss keeps to that shape too", () => {
     const c = camp('cabin'), hull = hullOf('cabin', 3, 0, 0, 0, 0, -1)!; expect(c.count(c.M.laid!.boughs) + c.count(c.M.laid!.bracken)).toBe(0); for (const m of [c.M.sod, c.M.laid!.grass]) expect(c.M.all, 'made ahead of being seen').toContain(m);
     const moss = c.at(c.M.sod); expect(moss.length).toBeGreaterThan(300); expect(moss.filter((p) => !hull.solid(p.x, -p.z, p.y, 0.25)).length / moss.length).toBeLessThan(0.01); c.camp.dispose();
