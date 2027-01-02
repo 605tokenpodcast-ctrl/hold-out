@@ -47,7 +47,8 @@ export function rubsIn(g: Game, chunk: number): Rub[] {
 type V = [number, number, number];
 /** One sapling, on its foot. `age`: Rub.age. The older, the greyer its wood, the fewer strips still hang, and the further the bark has closed over (#283). */
 export function rubbed(M: Pick<CampMats, 'bark' | 'wood'>, kind: number, age: number): THREE.Group {
-  const b = new Build(), u = rand(77 + kind * 13), old = age > 0, lit = (c: string, k: number) => new THREE.Color(c).multiplyScalar(k), BARK = '#6a5546', ROLL = '#7c675a', TWIG = '#54423a', gone = clamp((age - 1) / (OLD_DAYS / 2 - 1), 0, 1), BARE = old ? lit('#cdbb9c', 1.6).lerp(lit('#989083', 1.05), gone) : lit('#f6d3a0', 1.9), INNER = old ? lit('#8f7e6a', 1.05).lerp(lit('#6f665d', 0.9), gone) : lit('#d39a62', 1.5), HUNG = [7, 5, 4, 2, 0][Math.min(age, 4)], any = (k: number) => (u() - 0.5) * k;
+  // `home`: one that comes between you and the eye stays whole, as your shelters do. Thin as they are they hide nothing, and with their tops cut out the feet stood there alone.
+  const b = new Build(); b.home = true; const u = rand(77 + kind * 13), old = age > 0, lit = (c: string, k: number) => new THREE.Color(c).multiplyScalar(k), BARK = '#6a5546', ROLL = '#7c675a', TWIG = '#54423a', gone = clamp((age - 1) / (OLD_DAYS / 2 - 1), 0, 1), BARE = old ? lit('#cdbb9c', 1.6).lerp(lit('#989083', 1.05), gone) : lit('#f6d3a0', 1.9), INNER = old ? lit('#8f7e6a', 1.05).lerp(lit('#6f665d', 0.9), gone) : lit('#d39a62', 1.5), HUNG = [7, 5, 4, 2, 0][Math.min(age, 4)], any = (k: number) => (u() - 0.5) * k;
   /** How far the bark has grown back over it, from the ends and round from two sides; and the old skin of the bark lies flat where it hung. */
   const shut = [0, 0.3, 0.6, 0.8, 1][Math.min(age, 4)];
   const stem = (x0: number, z0: number, tall: number, lean: V, lo: number, hi: number, snap: number) => {
@@ -55,7 +56,8 @@ export function rubbed(M: Pick<CampMats, 'bark' | 'wood'>, kind: number, age: nu
     const at = (t: number): V => { const k = t / tall; return [x0 + lean[0] * k * k + 0.02 * Math.sin(t * 3.1 + kind), t * (1 - 0.04 * k), z0 + lean[2] * k * k + 0.02 * Math.sin(t * 2.3 + 2)]; }, thick = (t: number) => mix(0.029, 0.007, Math.pow(t / tall, 0.85));
     const on = (t: number, a: number, out = 1): V => { const p = at(t), r = thick(t) * out; return [p[0] + Math.cos(a) * r, p[1], p[2] + Math.sin(a) * r]; };
     const top = Math.min(snap, tall), up = (from: number, n: number) => Array.from({ length: n }, (_, i) => mix(from, top, (i + 1) / n)), cuts = lo < hi ? [0, lo * 0.5, lo, (lo * 2 + hi) / 3, (lo + hi * 2) / 3, hi, ...up(hi, snap < tall ? 1 : 4)] : [0, ...up(0, 6)];
-    cuts.slice(1).forEach((t, i) => { const s = cuts[i], bare = s >= lo - 0.001 && t <= hi + 0.001, k = bare ? 0.88 : 1; b.log(bare ? M.wood : M.bark, at(s), at(t), thick(s) * k, bare ? BARE : BARK, thick(t) * k, 7); });
+    // (It goes on down into the ground: on a slope, or once the snow has settled, its foot showed.)
+    cuts.slice(1).forEach((t, i) => { const s = cuts[i], bare = s >= lo - 0.001 && t <= hi + 0.001, k = bare ? 0.88 : 1; b.log(bare ? M.wood : M.bark, s ? at(s) : [x0, -0.42, z0], at(t), thick(s) * k, bare ? BARE : BARK, thick(t) * k, 7); });
     if (lo < hi) {
       // Bark left in tongues at both ends of the band, and torn strips of it hanging from the upper one.
       for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283 + any(0.4), foot = i % 2 === 0, from = foot ? lo : hi, to = from + (foot ? 1 : -1) * mix(0.06, 0.26, u()); b.log(M.bark, on(from - (foot ? 0.04 : -0.04), a, 0.86), on(to, a, 0.8), 0.011, BARK, 0.002, 4); }

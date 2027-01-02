@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { GROUND } from './scans';
-import { ease, mix, patch, rand, type Patch } from './kit';
+import { clamp, ease, mix, patch, rand, type Patch } from './kit';
 import { BIRCH, SNAG, stirred, type Sway } from './wind';
 import { groupShape, model, picture, relief, tiered, type Model, type Picture } from './models';
 
@@ -97,8 +97,9 @@ export function birchCrown(name: string, squares: readonly number[], share = 1, 
 /**
  * A bush as it is within a few steps of you: every twig-end that is a picture of leaves further off is a twig here, with side twigs, and on them leaves of their own, each folded a little along its rib and turned its own way.
  * `plant`'s cards say where they go and which way, and keep the simpler steps. `each`: leaves to a twig-end; `size`: how long one is (metres).
+ * `bare`: once its leaves are down, a few dead ones aside: every twig forks and forks again into fine ends that bend up to the light, where the cards' thick flat ones looked like seaweed.
  */
-export function leaved(name: string, square: number, each: number, size: number, steps = true): THREE.BufferGeometry {
+export function leaved(name: string, square: number, each: number, size: number, steps = true, bare = false): THREE.BufferGeometry {
   const old = plant(name, [square]), [near, ...rest] = old.userData.runs as [number, number][], ix = old.index!.array, P = old.attributes.position, V = old.attributes.uv, C = old.attributes.color, N = old.attributes.normal, r = rand(83);
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], to: number[] = [], keep = new Map<number, number>();
   const put = (p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, c: readonly number[]) => { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); uv.push(u, v); col.push(c[0], c[1], c[2]); return pos.length / 3 - 1; };
@@ -107,16 +108,41 @@ export function leaved(name: string, square: number, each: number, size: number,
   const up = Array.from({ length: P.count }, (_, i) => i), top = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, cards = new Map<number, Set<number>>(), tris = new Map<number, number[]>();
   for (let i = near[0]; i < near[0] + near[1]; i += 3) { up[top(ix[i + 1])] = top(ix[i]); up[top(ix[i + 2])] = top(ix[i]); }
   for (let i = near[0]; i < near[0] + near[1]; i++) { const t = top(ix[i]); if (!cards.has(t)) { cards.set(t, new Set()); tris.set(t, []); } cards.get(t)!.add(ix[i]); tris.get(t)!.push(ix[i]); }
-  const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), at = (i: number) => V3().fromBufferAttribute(P, i), TWIG = steps ? [(SQUARE.bushBare % 4 + 0.503) / 4, (Math.floor(SQUARE.bushBare / 4) + 0.955) / 4] : [191 / 512, 202 / 512], WOOD = steps ? [1, 1, 1] : [0.73, 1.02, 2.26], GOLD = steps ? [0.456, 0.223, 0.032] : [0.684, 0.399, 0.0345], [lu, lv, lw] = [746 / 2048, 1464 / 2048, 12 / 2048];
+  const big = steps || bare; // (on the plants' own picture; the low ones in leaf wear the `floor` one)
+  const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), at = (i: number) => V3().fromBufferAttribute(P, i), TWIG = big ? [(SQUARE.bushBare % 4 + 0.503) / 4, (Math.floor(SQUARE.bushBare / 4) + 0.955) / 4] : [191 / 512, 202 / 512], WOOD = big ? [1, 1, 1] : [0.73, 1.02, 2.26], GOLD = big ? [0.456, 0.223, 0.032] : [0.684, 0.399, 0.0345], [lu, lv, lw] = [746 / 2048, 1464 / 2048, 12 / 2048];
   // What they've turned, as their picture has it: red, dark red, orange, brown, gold, and some still green; on the picture of one gold leaf they all wear. (Together as light and as orange as the picture is, so a bush doesn't change as you come up to it.)
   const HUES = [[0.30, 0.034, 0.014], [0.30, 0.034, 0.014], [0.20, 0.024, 0.011], [0.20, 0.024, 0.011], [0.36, 0.085, 0.016], [0.36, 0.085, 0.016], [0.235, 0.066, 0.014], [0.21, 0.056, 0.012], [0.32, 0.135, 0.024], [0.16, 0.10, 0.028]].map((c) => c.map((v, i) => v / GOLD[i]));
   const strip = (a: THREE.Vector3, b: THREE.Vector3, w: number, tone: number, n: THREE.Vector3) => { const s = b.clone().sub(a).cross(V3(0.3, 0.2, 1)).normalize().multiplyScalar(w), c = WOOD.map((v) => 0.75 * tone * v), k = put(a.clone().sub(s), n, TWIG[0], TWIG[1], c); put(a.clone().add(s), n, TWIG[0], TWIG[1], c); put(b, n, TWIG[0], TWIG[1], c); to.push(k, k + 1, k + 2); };
+  /** A round twig from `a` to `b`, three sides, half as thick at its end, or as thick as `end` (`point`: drawn to a point). */
+  const rod = (a: THREE.Vector3, b: THREE.Vector3, w: number, tone: number, point = false, end = w * 0.6) => {
+    const d = b.clone().sub(a).normalize(), s = d.clone().cross(V3(0.31, 0.28, 0.91)).normalize(), q = d.clone().cross(s), c = [tone * WOOD[0], tone * 0.93 * WOOD[1], tone * 0.9 * WOOD[2]], k = pos.length / 3;
+    for (const [o, l] of point ? [[a, w]] as const : [[a, w], [b, end]] as const) for (let i = 0; i < 3; i++) { const n = s.clone().multiplyScalar(Math.cos(i * 2.094)).addScaledVector(q, Math.sin(i * 2.094)); put(o.clone().addScaledVector(n, l), n, TWIG[0], TWIG[1], c); }
+    if (point) { put(b, d, TWIG[0], TWIG[1], c); for (let i = 0; i < 3; i++) to.push(k + i, k + (i + 1) % 3, k + 3); } else for (let i = 0; i < 3; i++) { const j = (i + 1) % 3; to.push(k + i, k + j, k + 3 + i, k + j, k + 3 + j, k + 3 + i); }
+  };
+  // The cards' stems end half way up, and their pictures did the rest. Here each goes on, out of the ground and from one twig's foot to the next as they follow it up, to the last.
+  let stem: THREE.Vector3[] = []; const grown = () => {
+    let L = 0; for (let i = 1; i < stem.length; i++) L += stem[i].distanceTo(stem[i - 1]); let l = 0; const w = (at: number) => (0.0014 + 0.0042 * L) * (1 - at / L) + 0.0012;
+    for (let i = 1; i < stem.length; i++) { const g = stem[i].distanceTo(stem[i - 1]); rod(stem[i - 1], stem[i], w(l), 0.66 + 0.2 * l / L, false, w(l + g)); l += g; } stem = [];
+  };
   for (const [t, set] of cards) {
     const rows = [...set].sort((a, b) => V.getY(b) - V.getY(a)), wide = Math.abs(V.getX(rows[0]) - V.getX(rows[1])) * 4; if (rows.length !== 6) { for (const i of tris.get(t)!) to.push(old1(i)); continue; }
     const mid = [0, 2, 4].map((k) => at(rows[k]).add(at(rows[k + 1])).multiplyScalar(0.5)), long = mid[0].distanceTo(mid[2]), side = at(rows[1]).sub(at(rows[0])).normalize(), ax = mid[2].clone().sub(mid[0]).normalize(), out2 = ax.clone().cross(side).normalize(), n0 = V3().fromBufferAttribute(N, rows[2]).normalize();
-    if (wide < 0.5) { strip(mid[0], mid[1], 0.0042, 0.8, n0); strip(mid[1], mid[2], 0.0030, 0.9, n0); continue; } // (a bare stem)
+    if (wide < 0.5) { grown(); stem = [mid[0]]; continue; } // (a bare stem)
+    stem.push(mid[0]);
     const on = (k: number) => (k < 0.5 ? mid[0].clone().lerp(mid[1], k * 2) : mid[1].clone().lerp(mid[2], k * 2 - 1)), tone = [C.getX(rows[4]), C.getY(rows[4]), C.getZ(rows[4])], own = r() * 6.28, main = HUES[Math.floor(r() * HUES.length)];
-    strip(mid[0], mid[1], 0.0017, 0.9, n0); strip(mid[1], mid[2], 0.0013, 0.9, n0);
+    if (bare) {
+      const ends: [THREE.Vector3, THREE.Vector3][] = [], lit = 0.78 + 0.4 * r(), th = clamp(long / 0.3, 0.7, 1.3); rod(mid[0], mid[1], 0.0030 * th, 0.8 * lit); rod(mid[1], mid[2], 0.0019 * th, 0.95 * lit, true); ends.push([on(0.6), mid[2]]);
+      const fork = (o: THREE.Vector3, d: THREE.Vector3, l: number, w: number, deep: number) => {
+        const m = o.clone().addScaledVector(d, l * 0.5), up = d.clone().add(V3((r() - 0.5) * 0.3, 0.32, (r() - 0.5) * 0.3)).normalize(), e = m.clone().addScaledVector(up, l * 0.5); if (!deep) return rod(o, e, w, lit, true); rod(o, m, w, lit); rod(m, e, w * 0.62, lit, true); ends.push([m, e]);
+        for (let i = 0; i < 3; i++) { const k = 0.25 + 0.24 * i, a = own + i * 2.6 + l * 40, s1 = d.clone().cross(V3(0.31, 0.9, 0.27)).normalize(), s2 = d.clone().cross(s1), f = k < 0.5 ? o.clone().lerp(m, k * 2) : m.clone().lerp(e, k * 2 - 1); fork(f, d.clone().multiplyScalar(0.8).addScaledVector(s1, Math.cos(a) * 0.62).addScaledVector(s2, Math.sin(a) * 0.62).normalize(), l * (0.62 - 0.1 * i) * (0.75 + 0.5 * r()), w * 0.62, 0); }
+      };
+      for (let i = 0; i < 5; i++) { const k = 0.10 + 0.165 * i, a = own + i * 2.5; fork(on(k), ax.clone().multiplyScalar(0.8).addScaledVector(side, Math.cos(a) * 0.72).addScaledVector(out2, Math.sin(a) * 0.5).normalize(), long * (0.5 - 0.055 * i) * (0.75 + 0.5 * r()), 0.0019 * th, 1); }
+      for (let i = 0; i < each; i++) { // (dead leaves that held on: dark brown, curled up)
+        const [o, e] = ends[Math.floor(r() * ends.length)], b = o.clone().lerp(e, 0.4 + 0.5 * r()), way = V3(r() - 0.5, -0.5 - 0.5 * r(), r() - 0.5).normalize(), across = way.clone().cross(V3(r() - 0.5, 0.2, r() - 0.5)).normalize(), l = size * (0.7 + 0.6 * r()), face = way.clone().cross(across), v = 0.7 + 0.6 * r(), c = [0.13 * v, 0.16 * v, 0.5 * v], q = (f: number, g: number, h: number) => put(b.clone().addScaledVector(way, l * f).addScaledVector(across, l * 0.36 * g).addScaledVector(face, l * h), face, lu + g * lw, lv + (0.5 - f) * 2 * lw, c), z = q(0, 0, 0), y = q(1, 0, 0.1), a1 = q(0.5, -1, 0.22), a2 = q(0.5, 1, 0.22); to.push(z, a2, y, z, y, a1);
+      }
+      continue;
+    }
+    if (big) { rod(mid[0], mid[1], 0.0021, 0.84); rod(mid[1], mid[2], 0.0013, 0.9, true); } else { strip(mid[0], mid[1], 0.0017, 0.9, n0); strip(mid[1], mid[2], 0.0013, 0.9, n0); }
     const arms = 4, tips: [THREE.Vector3, THREE.Vector3][] = [[on(0.55), mid[2]]];
     for (let i = 1; i < arms; i++) { const a = own + i * 2.4, o = on(0.12 + 0.2 * i), d = ax.clone().multiplyScalar(0.75).addScaledVector(side, Math.cos(a) * 0.8).addScaledVector(out2, Math.sin(a) * 0.8).normalize(), e = o.clone().addScaledVector(d, long * (0.5 - 0.07 * i) * (0.8 + 0.4 * r())); strip(o, e, 0.0012, 0.9, n0); tips.push([o, e]); }
     for (let i = 0; i < each; i++) {
@@ -124,7 +150,7 @@ export function leaved(name: string, square: number, each: number, size: number,
       const face = V3(0.5 * (r() - 0.5), 1, 0.5 * (r() - 0.5)).addScaledVector(n0, 0.5); face.addScaledVector(way, -face.dot(way)); if (face.lengthSq() < 0.02) face.copy(s1).addScaledVector(way, -s1.dot(way)); face.normalize();
       const across = way.clone().cross(face).normalize(), l = size * (0.72 + 0.5 * r()), w = l * 0.43, b = o.clone().lerp(e, k), lift = w * (0.15 + 0.5 * r()), hue = r() < 0.72 ? main : HUES[Math.floor(r() * HUES.length)], c = tone.map((v, q) => v * hue[q] * (0.8 + 0.4 * r())), n = face.clone().multiplyScalar(0.75).addScaledVector(n0, 0.6).normalize(), nl = n.clone().addScaledVector(across, 0.35).normalize(), nr = n.clone().addScaledVector(across, -0.35).normalize();
       const q = (f: number, g: number, h: number, m: THREE.Vector3) => put(b.clone().addScaledVector(way, l * f).addScaledVector(across, w * g).addScaledVector(face, h), m, lu + g * lw, lv + (0.5 - f) * 2 * lw, c);
-      if (!steps) { // (there are many of the low ones: two triangles each, folded along the rib, just wide enough for a whole leaf of the `floor` picture, teeth, veins and stalk)
+      if (!big) { // (there are many of the low ones: two triangles each, folded along the rib, just wide enough for a whole leaf of the `floor` picture, teeth, veins and stalk)
         const on1 = (f: number, g: number, h: number, m: THREE.Vector3, x: number, y: number) => put(b.clone().addScaledVector(way, l * f).addScaledVector(across, l * g).addScaledVector(face, h), m, (128 + x) / 512, y / 512, c);
         const foot = on1(0, 0, 0, n, 67, 127), tip = on1(1.24, 0, -0.12 * l, n, 67, 2), a1 = on1(0.386, -0.515, lift, nl, 15, 88), a2 = on1(0.386, 0.515, lift, nr, 119, 88); to.push(foot, a2, tip, foot, tip, a1); continue;
       }
@@ -133,6 +159,7 @@ export function leaved(name: string, square: number, each: number, size: number,
       to.push(z, r1, r2, z, r2, y, z, y, l2, z, l2, l1);
     }
   }
+  grown();
   const runs: [number, number][] = [[0, to.length]]; if (steps) for (const [a, n] of rest) { runs.push([to.length, n]); for (let i = a; i < a + n; i++) to.push(old1(ix[i])); }
   const g = new THREE.BufferGeometry(); for (const [k, b, m] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as const) g.setAttribute(k, new THREE.Float32BufferAttribute(b, m));
   g.computeBoundingBox(); old.dispose(); return tiered(g, pos.length / 3 > 65535 ? Uint32Array.from(to) : Uint16Array.from(to), runs);
@@ -482,7 +509,7 @@ const BARE = '(vMapUv.y < 0.25 ? (vMapUv.x > 0.75 ? 1.0 : vMapUv.x > 0.5 ? 0.5 :
 /** Birches don't turn together: one stand is still half green while the next has gone to amber, and a crown isn't one colour through. */
 const TURNING: Partial<Patch> = { color: `{
   float turned = vnoise(vWP.xz * 0.16 + 7.0) * 0.75 + (uSheen > 0.5 ? vnoise(vWP.xz * 0.9 + vWP.y * 0.7) : 0.5) * 0.25;
-  diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.62, 0.86, 0.95), vec3(1.05, 0.84, 0.8), smoothstep(0.25, 0.75, turned)), smoothstep(1.6, 2.6, diffuseColor.r / (diffuseColor.b + 0.01)));
+  diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.62, 0.86, 0.95), vec3(1.06, 0.98, 0.72), smoothstep(0.25, 0.75, turned)), smoothstep(1.6, 2.6, diffuseColor.r / (diffuseColor.b + 0.01)) * step(${BARE}, 0.75)); // (leaves, not bare twigs)
 }
 // Leaves flash as they turn over: they're paler underneath.
 diffuseColor.rgb *= 1.0 + 0.3 * gTurn;
@@ -515,20 +542,27 @@ const UNDER = { key: 'under', sway: HERBS, through: 0.8, fade: [20, 29] as [numb
 /**
  * Snow lies in crumbs on them (`CRUMBS`). And a fern doesn't stand through the winter (`uLimp`): the first real snow presses its fronds flat, and lies on them.
  */
-const CRUMBED = (limp: number): Partial<Patch> => ({
-  uniforms: { uLimp: { value: limp } }, vpars: 'uniform float uLimp;', vmain: `if (uLimp > 0.0) {
+const CRUMBED = (limp: number, twigs = 0, dies = 0): Partial<Patch> => ({
+  haze: `uTwigs * step(0.75, ${BARE})`, uniforms: { uLimp: { value: limp }, uTwigs: { value: twigs }, uDies: { value: dies } }, // (`twigs`: bare ones on this picture are thinner than a dot a few steps off, so they're drawn by how much of it they cover)
+  vpars: 'uniform float uLimp;', vmain: `if (uLimp > 0.0) {
       transformed.y *= 1.0 - uLimp * (0.62 * smoothstep(0.15, 0.4, uSnow) + 0.26 * smoothstep(0.4, 0.8, uSnow));
       #ifdef USE_INSTANCING
         wpp = instanceMatrix * vec4(transformed, 1.0);
       #endif
-    }`, pars: 'uniform float uLimp;', color: `${CRUMBS('uLimp')}
+    }`, pars: 'uniform float uLimp, uTwigs, uDies;', color: `if (uDies < 0.0) { // (low brush and lingon: what's wood of it is brown, whatever its leaves have turned; and under snow those dull)
+  if (distance(vMapUv, vec2(${(191 / 512).toFixed(5)}, ${(202 / 512).toFixed(5)})) < 0.001) diffuseColor.rgb = vec3(0.105, 0.062, 0.040);
+  else diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.36)) * vec3(1.45, 0.85, 0.50), -uDies * smoothstep(0.04, 0.4, uSnow));
+}
+if (uDies > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.36)) * vec3(1.35, 1.0, 0.70), uDies * smoothstep(0.25, 0.6, uSnow)); // (the first frosts and snow take what green and red it had: a dead brown stalk stands through the winter)
+${CRUMBS('uLimp')}
 if (uLimp > 0.0) diffuseColor.a *= 1.0 - uLimp * crumbed;   // (what lies over it is the ground's own snow: not a white frond)` });
 /** What lies on the ground, or close to it. */
 const LYING = { key: 'lying', through: 0, fade: [20, 29] as [number, number], snow: 1, more: { color: `${DUSTED(1)} diffuseColor.rgb *= 1.0 - 0.4 * uRained;` } }; // (rain darkens them as it does the ground they lie on)
 /** Dead grass and bracken raked up over a debris hut (./camp.ts): the same picture, lying still; or its loose leaves, on theirs. */
 export const rakedMat = (map: Picture = 'flora') => leaf({ key: 'raked', map, through: 0.35, cut: true, snow: 0, more: { color: `if (uSnow > 0.25 || uRime > 0.0) { // (a little snow holds on what lies nearly level, in crumbs: the rest of it is lumps with a shape of their own, camp.ts; frost whitens the edges and the heads of it, and never a whole armful alike)
-  float clump = vnoise(vWP.xz * 5.0 + vWP.y * 6.0), crumb = 0.5 * vnoise(vec2(vWP.x * 31.0 + vWP.y * 17.0, vWP.z * 29.0 - vWP.y * 23.0)) + 0.5 * vnoise(vec2(vWP.z * 47.0 + vWP.x * 38.0, vWP.y * 61.0 - vWP.x * 19.0)), l = dot(diffuseColor.rgb, vec3(1.3));
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.96, 1.02), max(0.5 * smoothstep(0.3, 0.8, uSnow) * (1.0 - 0.75 * uShed) * smoothstep(0.74, 1.0, 0.6 * normalize(vWN).y + 0.32 * clump + 0.26 * crumb + 0.12 * min(l, 1.0)), uRime * 0.55 * smoothstep(0.35, 0.95, 0.5 * crumb + 0.3 * clump + 0.5 * min(l, 1.0))));
+  vec3 lies = abs(vWN); lies *= lies; lies /= lies.x + lies.y + lies.z; // (crumbs as seen square on, from the side it faces: on two slanting sums of where it is, they drew out into streaks down a wall)
+  float clump = vnoise(vWP.xz * 5.0 + vWP.y * 6.0), crumb = dot(vec3(vnoise(vWP.zy * 39.0), vnoise(vWP.xz * 37.0), vnoise(vWP.xy * 41.0)), lies), l = dot(diffuseColor.rgb, vec3(1.3));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.96, 1.02), max((0.5 + 0.4 * smoothstep(0.75, 1.0, uSnow)) * smoothstep(0.3, 0.8, uSnow) * (1.0 - 0.75 * uShed) * smoothstep(0.74 - 0.18 * smoothstep(0.75, 1.0, uSnow), 1.0, 0.6 * normalize(vWN).y + 0.32 * clump + 0.26 * crumb + 0.12 * min(l, 1.0)), uRime * 0.55 * smoothstep(0.35, 0.95, 0.5 * crumb + 0.3 * clump + 0.5 * min(l, 1.0))));
 }` } });
 /** Grass growing on a cabin's turf roof (./camp.ts): the meadow's own, bending from where it stands up there (its two rows of the picture have their feet at 0.5 and at 1). */
 export const roofGrass = () => leaf({ key: 'roof', through: 0.9, cut: true, sway: { ...GRASS, gives: 0, high: '((uv.y > 0.55 ? 1.0 : 0.5) - uv.y) * 1.5' }, snow: 0.7 });
@@ -536,8 +570,8 @@ export const roofGrass = () => leaf({ key: 'roof', through: 0.9, cut: true, sway
 export function floraMats(moss: THREE.Texture | null = null): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'frond' | 'low' | 'turf' | 'drift' | 'brush' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
-    spray: leaf({ key: 'spray', sway: BIRCH, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { tree: 1.2, full: 0, haze: `step(0.75, ${BARE})`, ...TURNING, ...bitten(0.5), stir: stirred.leaves(0.0023) } }), reed: leaf({ key: 'reed', sway: REEDS, through: 0.6, near: [1.4, 2.8], snow: 0, more: REED_SNOW }),
-    under: leaf({ ...UNDER, more: CRUMBED(0) }), lingon: leaf({ ...UNDER, map: 'floor', more: CRUMBED(0) }), fireweed: leaf({ ...UNDER, map: 'fireweed', more: CRUMBED(0) }), frond: leaf({ ...UNDER, map: 'heath', more: CRUMBED(1) }), low: leaf({ ...UNDER, near: undefined, key: 'low', map: 'heath', more: { ...MOSSY, color: MOSSY.color + COVERED, uniforms: { uMossy: { value: moss } } } }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: RESTS }),
+    spray: leaf({ key: 'spray', sway: BIRCH, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { through: `(1.1 - 1.0 * ${BARE})`, tree: 1.2, full: 0, haze: `step(0.75, ${BARE})`, ...TURNING, ...bitten(0.5), stir: stirred.leaves(0.0023) } }), reed: leaf({ key: 'reed', sway: REEDS, through: 0.6, near: [1.4, 2.8], snow: 0, more: REED_SNOW }),
+    under: leaf({ ...UNDER, more: CRUMBED(0, 1) }), lingon: leaf({ ...UNDER, map: 'floor', more: CRUMBED(0, 0, -0.4) }), fireweed: leaf({ ...UNDER, map: 'fireweed', more: CRUMBED(0, 0, 0.8) }), frond: leaf({ ...UNDER, map: 'heath', more: CRUMBED(1) }), low: leaf({ ...UNDER, near: undefined, key: 'low', map: 'heath', more: { ...MOSSY, color: MOSSY.color + COVERED, uniforms: { uMossy: { value: moss } } } }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: RESTS }),
     drift: drifts(REACH), brush: drifts(AFTER), lying: leaf({ ...LYING, map: 'floor' }),
     wild: solid('wild'), dead: solid('dead', undefined, { ...WEATHERED, sway: SNAG, tree: 0.7 }), loose: solid('loose', [18, 28]),
   };

@@ -155,6 +155,8 @@ export function tiered(geo: THREE.BufferGeometry, ix: Uint16Array | Uint32Array,
   geo.setIndex(new THREE.BufferAttribute(ix, 1)); geo.userData.runs = runs; geo.setDrawRange(...runs[0]);
   return geo;
 }
+/** How big a thing that bends is, told from its shape as it was made. three.js asks that of each to sort them by distance, and works it out through the bones, corner by corner: a tenth of a second as the medics come or wolves show. */
+export function sized<M extends THREE.SkinnedMesh>(m: M): M { const g = m.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); m.boundingSphere = g.boundingSphere!.clone(); m.boundingSphere.radius *= 2; return m; }
 /** Draws a tiered shape at the detail wanted: `view` asks as each frame is drawn, `shade` is what throws its shadow (as few triangles as there are, unless told). `plain`: its material's switch (see `plain` in kit.ts), as the simplest shapes have no place on the picture. */
 export function ranged<M extends THREE.Mesh>(m: M, view: () => number, shade = 9, plain?: { value: number }): M {
   const pick = (k: number) => { const r = m.geometry.userData.runs as [number, number][] | undefined; if (r) m.geometry.setDrawRange(...r[Math.min(k, r.length - 1)]); };

@@ -129,7 +129,7 @@ async function play(v) {
   await press(page, '#ok');
   say((await page.textContent('#day')).trim() === 'Day 1', 'the run starts on Day 1');
   console.log(`        (map ${await page.evaluate(() => { const s = window.holdout.game.s; return `${s.seedText.replace(/^practice~/, '')}:${s.slot}`; })})`);
-  say(await until(page, () => window.holdout.scene.rides.group.children.length > 0), 'the floatplane flies off');
+  say(await until(page, /* (the page can be used before its world is all there) */ () => window.holdout.scene?.rides.group.children.length > 0), 'the floatplane flies off');
   say(await until(page, () => window.holdout.sound.recorded() > 400, null, 20000), 'the recorded sounds load', await page.evaluate(() => window.holdout.sound.recorded()));
   say(await until(page, () => ['windlow', 'windmid', 'windhigh', 'windopen'].some((k) => window.holdout.sound.beds()[k] > 0.05), null, 20000), 'and the wind in these trees is heard', await page.evaluate(() => window.holdout.sound.beds()));
   // It comes about five game minutes in. A frame counts for 0.1 s at most, so where one takes over a second the clock crawls: 4 minutes in 45 s on GitHub.

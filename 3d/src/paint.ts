@@ -56,7 +56,10 @@ export function eased(px: Uint8ClampedArray, n: number): Uint16Array<ArrayBuffer
  */
 const kept = new Map<string, unknown>();
 export const once = <T>(name: string, make: () => T): T => { if (!kept.has(name)) kept.set(name, make()); return kept.get(name) as T; };
-export async function paintAhead(more: (() => unknown)[] = []) { for (const f of [snowed, ripples, soil, puffs, pressed, leaning, strewn, () => risen('litter', 0), () => risen('moss', 1), () => risen('turf', 2), () => risen('gravel', 3), ...more]) { await new Promise((r) => { setTimeout(r, 50); }); f(); } }
+const slow = (): readonly (() => unknown)[] => [snowed, ripples, soil, puffs, pressed, leaning, strewn, () => risen('litter', 0), () => risen('moss', 1), () => risen('turf', 2), () => risen('gravel', 3)];
+/** The same for whoever needs them now, stopping after each. */
+export function* painted(all: readonly (() => unknown)[] = slow()): Generator<void, void, void> { for (const f of all) { f(); yield; } }
+export async function paintAhead(more: (() => unknown)[] = []) { for (const f of [...slow(), ...more]) { await new Promise((r) => { setTimeout(r, 50); }); f(); } }
 
 /** The snow's picture; plain till its photo is in. */
 function snowed(): THREE.Texture {
