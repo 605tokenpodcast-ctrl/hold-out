@@ -98,7 +98,7 @@ export function debrisWithin(b: Build, K: DenKit, { w, d, h }: Plan, id: number)
     const L = M.laid, skin = packed(b, L ? K.heap : K.bough, s < 0 ? [[-w / 2, 0, d / 2], [-w / 2, 0, -d / 2], [0, FOOT, -d / 2], [0, h, d / 2]] : [[w / 2, 0, -d / 2], [w / 2, 0, d / 2], [0, h, d / 2], [0, FOOT, -d / 2]], L ? '#62523b' : col, 0.06, !L && K.boughs);
     const at = (u: number, z: number, q: number): V => [s * (w / 2 * (1 - u) - 0.72 * q), ridge(z) * u - 0.69 * q, z];
     if (L) {
-      b.add(L.leaves, looseLeaves(skin, 1500, id + s, () => false));
+      b.add(L.leaves, looseLeaves(skin, 5200, id + s, () => false, [], 0.64));
       for (let i = 0; i < 9; i++) { const u = (i + 0.5 + 0.5 * (r() - 0.5)) / 9.6, z0 = d / 2 + 0.08, z1 = -d / 2 + 0.1 + 0.9 * r() * (i % 3 ? 1 : 0), bow = () => 0.05 * (r() - 0.5), m: V[] = [0, 0.33, 0.67, 1].map((f) => at(u + bow(), mix(z0, z1, f), 0.012 + 0.014 * r())); for (let k = 0; k < 3; k++) b.log(K.bark, m[k], m[k + 1], 0.012 + 0.008 * r(), tone(), 0.011, 6); }
     }
     for (let i = 0; i < 11; i++) { const z = d / 2 - 0.12 - i * (d - 0.25) / 10 + (r() - 0.5) * 0.06, y = ridge(z); b.log(K.bark, [s * (w / 2 - 0.05), -0.08, z + (r() - 0.5) * 0.14], [-s * 0.03, y + 0.02, z], 0.026 + 0.008 * r(), tone(), 0.018, 7); }

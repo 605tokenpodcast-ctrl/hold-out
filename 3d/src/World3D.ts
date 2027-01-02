@@ -11,6 +11,7 @@ import { Shafts, shaftsShow } from './shafts';
 import { Casts, castNow, finenessOf } from './casts';
 import { HOW, LAMP_SOFT, LAMP_WIDE } from './shade';
 import { Beam } from './beam';
+import { LampGlow } from './lampglow';
 import { BeastAir, POOL, airMuch, looseAt } from './beastair';
 import { CANOPY, GIVEN, GIVEN_SNOW, canopyMap, overheadAt } from './canopy';
 import { exposed, FIRE_DECAY, indoors, LAMP_DECAY } from './tone';
@@ -126,10 +127,10 @@ type Goal = { kind: TapKind | 'spot'; id: number; path: Pt[]; at: Pt; last: Pt; 
 type Hit = { kind: 'me' | TapKind | 'spot'; id: number; at: Pt };
 /** Whether it's one of the small things that come without notice (your breath, sparks, drips, powder): their shaders are short, and asked for with the first picture's. */
 const brief = (m?: THREE.Material | THREE.Material[]) => (m as THREE.ShaderMaterial | undefined)?.isShaderMaterial && (m as THREE.ShaderMaterial).fragmentShader.length < 3000;
-/** One of each of what's in `root`, hidden or not, as far as its shader goes: there are hundreds of them, and a hundred kinds at the most. */
-function oneOfEach(root: THREE.Object3D, shown = false): THREE.Object3D[] {
-  const kinds = new Map<string, THREE.Object3D>();
-  (shown ? root.traverseVisible : root.traverse).call(root, (o) => {
+/** One of each of what's in `root` (or of these), hidden or not, as far as its shader goes: there are hundreds of them, and a hundred kinds at the most. */
+function oneOfEach(root: THREE.Object3D | THREE.Object3D[], shown = false): THREE.Object3D[] {
+  const kinds = new Map<string, THREE.Object3D>(), all = (f: (o: THREE.Object3D) => void) => { if (Array.isArray(root)) root.forEach(f); else (shown ? root.traverseVisible : root.traverse).call(root, f); };
+  all((o) => {
     const m = o as THREE.InstancedMesh & THREE.SkinnedMesh; if (!m.material || !m.geometry?.attributes.position) return;
     const kind = [o.type, m.isInstancedMesh && !m.count, ...[m.material].flat().map((q) => q.id), m.customDepthMaterial?.id, !!m.isInstancedMesh, !!m.instanceColor, m.castShadow, m.receiveShadow, ...Object.keys(m.geometry.attributes), m.geometry.morphAttributes.position?.length].join();
     if (!kinds.has(kind)) kinds.set(kind, o);
@@ -145,6 +146,8 @@ const RISE = 0.36;
 const RADIO_MS = 5200;
 /** How long the lamps, or something new in camp, may be late while their shaders are being made, seconds: if night falls within half a minute of the start it takes a PC forty. What isn't there by then stops the picture. */
 const OWED = 75;
+/** And how long an animal may be (seconds): one that's heard and not there for longer would be stranger than a stop. */
+const LATE = 20;
 /** How much wider your eyes open in the dark while the headlamp isn't ready: without it a night in the woods was all but black, for up to a minute if it fell right after the start. */
 const PEER = 3;
 /** How white the country is to the eye, by the depth of its snow (0..1): a first thin fall that leaves grass and bare patches throws back nearly as much of the moon and a fire as deep snow does. */
@@ -178,7 +181,7 @@ export default class World3D implements World {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 1200);
   private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private far!: FarCountry; private grooves!: Grooves; private pressed!: Pressed; private contact!: Contact; private drifts!: Drifts; private glow = new Glow(); private shimmer = new Shimmer(); private brush = new Brush();
-  private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs; private wild!: Puffs; private airs!: BeastAir; private smoke!: Smoke; private drips!: Drips; private clumps!: Clumps; private rubs!: Rubs; private shafts!: Shafts; private beam = new Beam();
+  private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs; private wild!: Puffs; private airs!: BeastAir; private smoke!: Smoke; private drips!: Drips; private clumps!: Clumps; private rubs!: Rubs; private shafts!: Shafts; private beam = new Beam(); private lampGlow: LampGlow | null = null;
   /** A flame that's never lit. three.js throws the flames' shader out with the last of them, so without this each new fire had it made again. */
   private pilot!: Flame;
   private you!: Person;
@@ -481,9 +484,9 @@ export default class World3D implements World {
   /** Whether the card is making shaders, which takes of its time for the picture. */
   making() { return (this.renderer.info.programs as unknown as Program[]).some((p) => !p.isReady()); }
   /** What throws a shadow has a short shader for that besides its own, which compile() leaves out: they're asked for here, as WebGLShadowMap will want them (no mist, onto a picture). Gives what to let go once they're in use. */
-  private askShades(hidden = false): THREE.Material[] {
+  private askShades(hidden = false, of?: THREE.Mesh[]): THREE.Material[] {
     const r = this.renderer, { scene } = this, mist = scene.fog, onto = r.getRenderTarget(), spare = new THREE.WebGLRenderTarget(1, 1), own: THREE.Material[] = [], cast: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [], all = new THREE.Scene();
-    (hidden ? scene.traverse : scene.traverseVisible).call(scene, (o) => { const m = o as THREE.Mesh; if (m.isMesh && m.castShadow && m.geometry.attributes.position) cast.push([m, m.material]); });
+    const take = (o: THREE.Object3D) => { const m = o as THREE.Mesh; if (m.isMesh && m.castShadow && m.geometry?.attributes.position) cast.push([m, m.material]); }; if (of) of.forEach(take); else (hidden ? scene.traverse : scene.traverseVisible).call(scene, take);
     try {
       for (const [m, mat] of cast) m.material = [mat].flat().map((q) => {
         const d = (m.customDepthMaterial as THREE.MeshDepthMaterial | undefined) ?? new THREE.MeshDepthMaterial(); if (!m.customDepthMaterial) own.push(d);
@@ -502,8 +505,9 @@ export default class World3D implements World {
   /** What isn't there when a run starts, for `soon`, the likeliest first: a fire, camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
     const c = this.camp.mats, { wall, pack, floor, bough, heap, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, ...(this.walls.logs ? [this.walls.logs] : []), pack, floor, bough, heap, view, glint, rain, wick, haze, yard], camp = [...Object.values(c.fire ?? {}), ...this.you.stuffs.all, ...Object.values(c.laid ?? {}), ...Object.values(c.gear ?? {}), ...Object.values(c.ice ?? {}), ...(c.tool ? [c.tool] : []), ...(c.logs ? [c.logs] : []), ...c.all];
-    return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.hunt.coming(), ...this.far.coming(), ...rideStuffs(), ...(modelReady('medic') ? [medic] : [])];
+    return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.animals.coming(), ...this.hunt.coming(), this.dazzle.coming, ...this.far.coming(), ...rideStuffs(), ...(modelReady('medic') ? [medic] : [])];
   }
+  private get dazzle() { return this.lampGlow ??= new LampGlow(this.you.lamp); }
   private pxH = 900; private pxFov = 56;
   private dead = false;
   private timers = new Set<number>();
@@ -525,7 +529,7 @@ export default class World3D implements World {
     this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.canopy?.dispose(); if (CANOPY.map.value === this.canopy) { CANOPY.map.value = null; CANOPY.k.value.z = 0; } this.mess.dispose(); this.room?.dispose(); this.soon.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
-    this.land.dispose(); this.kept.dispose(); this.rays?.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.pressed.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.shimmer.dispose(); this.brush.dispose(); this.puffs.dispose(); this.wild.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.beam.dispose(); this.casts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
+    this.land.dispose(); this.kept.dispose(); this.rays?.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.pressed.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.shimmer.dispose(); this.brush.dispose(); this.puffs.dispose(); this.wild.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.beam.dispose(); this.lampGlow?.dispose(); this.casts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
     for (const o of [this.mark, this.pilot.mesh]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex); freeModels(); freeFur(); freeSkins(); freeRides();
   }
@@ -1637,7 +1641,7 @@ export default class World3D implements World {
       return;
     }
     if (this.stalk) { this.stalk.camera(C, dt); this.you.root.visible = false; U.home.value = 0; } else this.lookFrom(dt); // through your own eyes on a hunt, whatever is at your nose gives way
-    this.outdoors(dt, C, this.cam.yaw, !!this.stalk);
+    this.outdoors(dt, C, this.cam.yaw, !!this.stalk); if (this.ready && !this.rehearsing) this.greet();
     // The far shore in the water, while the lake is near enough to show it.
     const shore = this.land.relief.toLake[g.idx(g.tx, g.ty)], ice = this.land.wu.uIce.value > 1.5;
     const real = pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0, water = () => { if (real < 1 && !ice && shore < 40) this.painted.update(C.position, this.plants, this.sky, g.world, r.toneMappingExposure % 16);
@@ -1868,9 +1872,29 @@ export default class World3D implements World {
   private unveil() {
     if (!this.renderer.extensions.has(OWN_TIME)) return;
     if (this.knew !== this.camp.built) {
-      this.knew = this.camp.built; this.veils.clear(); // (each thing's own, looked at afresh)
+      this.knew = this.camp.built; this.veils.clear(this.comers); // (each thing's own, looked at afresh)
       if (this.frames) for (const o of oneOfEach(this.camp.group, true)) { const of = this.programs(o, this.lamps()[0].visible); if (of.some((p) => !p.isReady())) this.camp.group.traverse((q) => { if ((q as THREE.Mesh).material === (o as THREE.Mesh).material) this.veils.put(q.layers, of, this.now + OWED * 1000); }); }
     }
+    this.veils.lift(this.now);
+  }
+  private seen = new WeakSet<THREE.Object3D>(); private comers = new Set<THREE.Layers>(); private brought: THREE.Texture[] = [];
+  /** So does all that comes along, animals, what's left of one, medics, whoever flies by: each is there once its shaders are made, by any light and for its shadow, and its pictures handed over. Of what's new in camp only the shadow's are asked for here. */
+  private greet() {
+    const r = this.renderer; if (!r.extensions.has(OWN_TIME)) return; if (!this.rest && this.shades.length) this.letShadesGo(); // (the shaders themselves are kept, host.ts)
+    const come: THREE.Mesh[] = [], camp: THREE.Mesh[] = [], into = (all: THREE.Mesh[]) => (o: THREE.Object3D) => { if ((o as THREE.Mesh).isMesh && !this.seen.has(o)) { this.seen.add(o); all.push(o as THREE.Mesh); } };
+    for (const box of [this.animals.group, this.far.group, this.camp.beasts, this.hunt.group, this.rides.group, this.high.group, this.mess.group]) box.traverse(into(come)); this.camp.group.traverse(into(camp));
+    if (this.frames && come.length + camp.length) {
+      const { properties } = r as unknown as { properties: { get(m: THREE.Material): { programs?: Map<string, Program> } } }, lit = this.lamps()[0].visible, kinds = oneOfEach(come), made = r.info.programs as unknown as Program[], had = new Set(made);
+      if (kinds.length) try { for (const on of [!lit, lit]) { this.light(on); this.ask((f) => { kinds.forEach(f); }); } } finally { this.light(lit); }
+      this.shades.push(...this.askShades(true, [...come, ...camp]));
+      const wants = new Set(made.filter((p) => !had.has(p))); for (const k of kinds) for (const m of [(k as THREE.Mesh).material].flat()) {
+        for (const p of properties.get(m).programs?.values() ?? []) wants.add(p); for (const t of Object.values(m)) if ((t as THREE.Texture | null)?.isTexture && (t as THREE.Texture).image) this.brought.push(t as THREE.Texture);
+      }
+      const late = [...wants].filter((p) => !p.isReady()), till = this.now + LATE * 1000; hurry(r, late.map((p) => p.program));
+      if (late.length) for (const o of camp) this.veils.put(o.layers, late, till);
+      if (late.length || this.brought.length) for (const o of come) { this.comers.add(o.layers); this.veils.put(o.layers, [...late, { isReady: () => !this.brought.length }], till); }
+    }
+    if (this.brought.length) r.initTexture(this.brought.shift()!); // (one to a picture, for each takes its time; one that's there already takes none)
     this.veils.lift(this.now);
   }
   private lamps(): THREE.Light[] { return [...this.fires, this.lamp]; }
@@ -1895,7 +1919,7 @@ export default class World3D implements World {
     this.lamp.intensity = on * 26;
     this.lamp.target.position.set(this.lamp.position.x - Math.sin(this.yaw) * 6, this.lamp.position.y - 1.5, this.lamp.position.z - Math.cos(this.yaw) * 6);
     const near = this.sky.near, hot = this.fires[0];
-    near.lampAt.value.copy(this.lamp.position); near.lampTo.value.copy(this.lamp.target.position).sub(this.lamp.position).normalize(); near.lampK.value = U.lamp.value = on;
+    near.lampAt.value.copy(this.lamp.position); near.lampTo.value.copy(this.lamp.target.position).sub(this.lamp.position).normalize(); near.lampK.value = U.lamp.value = on; this.dazzle.update(on, this.camera.position);
     near.fire.value.set(hot.position.x, hot.position.y, hot.position.z, Math.min(1, hot.intensity / less / 30) * dark);
     const far = Math.hypot(hot.position.x - this.me.x, hot.position.z - this.me.z); U.bounce.value.copy(hot.color).multiplyScalar(Math.min(0.25, hot.intensity / less * dark * mix(0.11, 0.18, U.snow.value) / (far * far + 10)));
     U.bounce.value.r += 0.024 * dark; U.bounce.value.g += 0.029 * dark; U.bounce.value.b += 0.040 * dark; // and a little starlight, so you can always make yourself out

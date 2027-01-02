@@ -40,8 +40,13 @@ describe('boughs on the shelters, on a slow connection', () => {
     for (const m of [boughs, bracken, leaves, heap]) { expect(c.M.all, 'made ahead of being seen').toContain(m); expect(isHomely(m), "a shelter's drawn whole, so what's on it is too").toBe(true); }
     expect(c.count(c.M.eaves)).toBe(0); expect(c.count(boughs)).toBe(corners('aframe', 'aframemore') + (c.count(c.M.thatch) && corners('bed')) + 12 * corners('bed')); // (and those seen from inside: three lengths a side, one lapped over the other) c.camp.dispose();
     const d = camp('debris'); expect(d.count(d.M.laid!.heap)).toBe(corners('debris')); expect(d.count(d.M.laid!.leaves), 'single leaves over it').toBeGreaterThan(4000); expect(d.count(d.M.laid!.bracken)).toBe(corners('debrisleaves', 'debrisbrush')); d.camp.dispose();
-    // One going up is still laid by hand.
-    const half = camp('debris', { built: false, progress: 60 }); expect(half.count(half.M.laid!.boughs)).toBe(0); expect(half.at(half.M.bark.mat).length).toBeGreaterThan(0); half.camp.dispose();
+    // One going up gets the same boughs as far as it has got, more of them later on, and none of the plain ones.
+    for (const [type, early, mid, late] of [['aframe', 100, 250, 420], ['debris', 40, 95, 150]] as const) {
+      const [a, b, e] = [early, mid, late].map((progress) => { const h = camp(type, { built: false, progress }), n = h.count(h.M.laid!.boughs), top = Math.max(0, ...h.at(h.M.laid!.boughs).map((p) => p.y)); expect(h.count(h.M.thatch) + h.count(h.M.bough) + h.count(h.M.eaves), type).toBe(0); expect(h.at(h.M.bark.mat).length).toBeGreaterThan(0); h.camp.dispose(); return { n, top }; });
+      expect(a.n, 'a frame first').toBe(0); expect(b.n, type).toBeGreaterThan(200); expect(e.n, type).toBeGreaterThan(b.n); expect(e.top, type).toBeGreaterThan(b.top + 0.2); expect(e.top, 'not over its ridge yet').toBeLessThan(type === 'aframe' ? 2.35 : 1.45);
+    }
+    // (They're cut out of the roof by the dozen corners: each of its boughs has to be a dozen, one after another.)
+    { const g = laid('aframe'), ix = g.index!; expect(g.attributes.position.count % 12).toBe(0); for (let i = 0; i < ix.count; i += 3) if (new Set([0, 1, 2].map((k) => Math.floor(ix.getX(i + k) / 12))).size > 1) throw new Error('boughs that hang together'); }
   });
 });
 

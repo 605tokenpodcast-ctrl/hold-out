@@ -93,14 +93,16 @@ export const pale = (part: string) => `if (uWhite > 0.0) { float l = dot(diffuse
 export const skied = (k: string, hair: string) => `{ vec3 n = normalize(vWN); float e = 1.0 - abs(dot(n, normalize(uEye - vWP))); vec3 c = mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.92); outgoingLight += c * ${k} * (0.22 + 0.78 * e * e) * mix(smoothstep(-0.7, 0.8, n.y), 1.0, 0.45 * uSnow) * ${hair}; }`;
 /** A camera set for the day takes some of the sky's blue out of the shade: without this, by the day's strong colours (./tone.ts), grey and black animals come out blue there. */
 export const SHADED = 'outgoingLight += reflectedLight.indirectDiffuse * vec3(0.12, 0.01, -0.20);';
+/** Locks of hair keep the sun off one another, though not the sky: how much of it, `uTrap`. */
+export const TRAPPED = 'outgoingLight -= reflectedLight.directDiffuse * uTrap;';
 /**
  * A coat that was combed hair by hair (../art/blender/groom.py): the hide's own picture shows every hair from above, and a second one how high the coat stands at each place.
  * Each layer is cut out where the coat reaches it, so the locks that are painted stand up just where they're painted, and the light goes by them. `gleam`: how much it shines; `deep`: how thick the coat is for the hair's length; `dark`: how
  * much light is left at the foot of a hair (white fur hands it on from hair to hair, black swallows it); `sky`: see `skied`. `first`: what the hide's own shader does to its shape first.
  */
-export function combedMat(name: AnimalModel, w: FurLook, look: { gleam: number; sky?: readonly [number, number]; deep?: number; dark?: number }, first?: { key: string; uniforms: Record<string, { value: unknown }>; vpars: string; vmain: string }): THREE.Material {
-  return patch(new THREE.MeshLambertMaterial({ map: picture(name), ...relief(`${name}_n`), alphaTest: 0.5, alphaToCoverage: true }), {
-    key: `combed${w.white ? '-pale' : ''}${first?.key ?? ''}`, rim: 0.3, uniforms: { ...first?.uniforms, ...(w.white && { uWhite: w.white }), uLayers: w.layers, uShow: w.show, uHair: { value: picture(`${name}_h`) }, uGleam: { value: look.gleam }, uDark: { value: look.dark ?? 0.55 }, uDeep: { value: look.deep ?? 0.17 }, uSky: { value: new THREE.Vector2(...look.sky ?? [0, 0]) } },
+export function combedMat(name: AnimalModel, w: FurLook, look: { gleam: number; sky?: readonly [number, number]; deep?: number; dark?: number; trap?: number; lift?: number }, first?: { key: string; uniforms: Record<string, { value: unknown }>; vpars: string; vmain: string }): THREE.Material {
+  return patch(new THREE.MeshLambertMaterial({ color: new THREE.Color().setScalar(look.lift ?? 1), map: picture(name), ...relief(`${name}_n`), alphaTest: 0.5, alphaToCoverage: true }), {
+    key: `combed${w.white ? '-pale' : ''}${first?.key ?? ''}`, rim: 0.3, uniforms: { ...first?.uniforms, ...(w.white && { uWhite: w.white }), uLayers: w.layers, uShow: w.show, uHair: { value: picture(`${name}_h`) }, uGleam: { value: look.gleam }, uDark: { value: look.dark ?? 0.55 }, uTrap: { value: look.trap ?? 0 }, uDeep: { value: look.deep ?? 0.17 }, uSky: { value: new THREE.Vector2(...look.sky ?? [0, 0]) } },
     vpars: `${first?.vpars ?? ''} ${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}attribute vec3 aLie; uniform float uLayers, uDeep; varying float vLayer; varying vec3 vAlong;`,
     vmain: `vLayer = (float(gl_InstanceID) + 0.6) / uLayers;
       ${w.white ? WINTER : ''} ${first?.vmain ?? ''}
@@ -111,14 +113,14 @@ export function combedMat(name: AnimalModel, w: FurLook, look: { gleam: number; 
         vAlong = mat3(bindMatrixInverse) * mat3(boneMatX * skinWeight.x + boneMatY * skinWeight.y + boneMatZ * skinWeight.z + boneMatW * skinWeight.w) * mat3(bindMatrix) * vAlong;
       #endif
       vAlong = mat3(modelMatrix) * vAlong;`,
-    pars: `${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}varying float vLayer; varying vec3 vAlong; uniform float uShow, uGleam, uDark; uniform vec2 uSky; uniform sampler2D uHair; float gHigh = 1.0;`,
+    pars: `${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}varying float vLayer; varying vec3 vAlong; uniform float uShow, uGleam, uDark, uTrap; uniform vec2 uSky; uniform sampler2D uHair; float gHigh = 1.0;`,
     color: `{ if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard;
       gHigh = texture2D(uHair, vMapUv).r; diffuseColor.a = 0.5 + (gHigh - vLayer * 0.9) * 4.0; if (diffuseColor.a < 0.2) discard;
       ${w.white ? pale('fur') : ''}
       // What's seen of a tall hair at a low layer is its foot, in the shade of the rest.
       diffuseColor.rgb *= mix(uDark, 1.06, smoothstep(0.0, 0.9, vLayer / max(gHigh, 0.25))); }`,
     light: '0.45 * max(ndl, 0.0) + 0.55 * smoothstep(-0.3, 1.0, ndl)',
-    glow: `${SHADED} ${skied('mix(uSky.x, uSky.y, uSnow)', 'gHigh * gHigh * vLayer * smoothstep(0.1, 0.8, gHigh)')} if (uSheen > 0.5) { float run = length(vAlong); if (run > 1e-5) { vec3 to = normalize(uEye - vWP), t = normalize(vAlong / run + normalize(vWN) * (0.12 + 0.3 * (gHigh - 0.5)));
+    glow: `${SHADED} outgoingLight -= reflectedLight.directDiffuse * uTrap * (1.3 - 0.6 * gHigh); ${skied('mix(uSky.x, uSky.y, uSnow)', 'gHigh * gHigh * vLayer * smoothstep(0.1, 0.8, gHigh)')} if (uSheen > 0.5) { float run = length(vAlong); if (run > 1e-5) { vec3 to = normalize(uEye - vWP), t = normalize(vAlong / run + normalize(vWN) * (0.12 + 0.3 * (gHigh - 0.5)));
         float s = dot(t, normalize(to + uSunD)), lit = min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunC, vec3(0.33)), 0.004)); s = max(0.0, 1.0 - s * s);
         outgoingLight += uSunC * lit * uGleam * gHigh * (pow(s, 60.0) * 0.05 + pow(s, 9.0) * diffuseColor.rgb * 0.7); } }`,
   });

@@ -120,12 +120,43 @@ export function rounded(geo: THREE.BufferGeometry): THREE.BufferGeometry {
 const SINKS = 0.14;
 /** How far its sides are lit as if they faced up: snow lies all round and throws the light back at them, which the light in the game (./sky.ts) doesn't. */
 const LIT = 0.45;
+/**
+ * How much thinner than it was built the snow on a log is at a place (metres): humped and hollowed along its length, and here and there gone altogether, slid or blown off down to the bark. Lying
+ * evenly all along, it looked like a bolster laid on it.
+ */
+export function gone(x: number, z: number): number {
+  const at = (k: number, o: number) => clamp(0.5 + 1.5 * (CLODS.at((0.8 * x - 0.6 * z) * k + o, (0.6 * x + 0.8 * z) * k + o) - 0.5)), a = at(1.7, 11.3), b = at(3.6, 3.7);
+  return 0.06 * a + 0.04 * b + 0.16 * ease(0.54, 0.88, at(1, 21.9) + 0.22 * (b - 0.5));
+}
+const rooms = new WeakMap<THREE.BufferGeometry, Float32Array>();
+/** How far in from each of its corners the snow can go before it meets what comes in from the other side: on a thin pole it would come out there again, in splinters. */
+function room(geo: THREE.BufferGeometry): Float32Array {
+  let out = rooms.get(geo); if (out) return out;
+  const p = geo.attributes.position, n = geo.attributes.normal, q = p.array, d = n.array, N = p.count; out = new Float32Array(N).fill(1);
+  for (let i = 0; i < N * 3; i += 3) for (let j = i + 3; j < N * 3; j += 3) {
+    const x = q[j] - q[i], y = q[j + 1] - q[i + 1], z = q[j + 2] - q[i + 2], l = x * x + y * y + z * z; if (l > 1) continue;
+    if (d[i] * d[j] + d[i + 1] * d[j + 1] + d[i + 2] * d[j + 2] > -0.1) continue;
+    const a = -(x * d[i] + y * d[i + 1] + z * d[i + 2]), b = x * d[j] + y * d[j + 1] + z * d[j + 2], r = Math.sqrt(l); if (r < 0.06 || a < r * 0.7 || b < r * 0.7) continue; // (across from it, not beside it)
+    out[i / 3] = Math.min(out[i / 3], r); out[j / 3] = Math.min(out[j / 3], r);
+  }
+  // (and even along it, from corner to corner)
+  for (let t = 0, ix = geo.index!.array; t < 2; t++) {
+    const sum = new Float32Array(N), many = new Float32Array(N); for (let k = 0; k < ix.length; k += 3) for (let e = 0; e < 3; e++) { const a = ix[k + e], b = ix[k + (e + 1) % 3]; sum[a] += out[b]; sum[b] += out[a]; many[a]++; many[b]++; }
+    for (let i = 0; i < N; i++) if (many[i]) out[i] = Math.min(out[i] * 1.3, (out[i] + sum[i] / many[i]) / 2);
+  }
+  rooms.set(geo, out); return out;
+}
 /** The snow along a fallen tree, `deep` 0..1. Where it runs down into the ground it takes the ground's slope, so no line shows between them. */
 export function capped(land: Pick<Land, 'relief' | 'wears'>, { geo, m }: Boulders, deep: number): Skin {
-  const R = land.relief, p = geo.attributes.position, n = geo.attributes.normal, out: Skin = { pos: [], nor: [], cover: [], color: [], ix: [...geo.index!.array] };
+  const R = land.relief, p = geo.attributes.position, n = geo.attributes.normal, out: Skin = { pos: [], nor: [], cover: [], color: [], ix: [...geo.index!.array] }, wide = room(geo), big = Math.hypot(m[0], m[1], m[2]);
   for (let i = 0; i < p.count; i++) {
-    const [x, y, z, a, b, c] = [p.getX(i), p.getY(i), p.getZ(i), n.getX(i), n.getY(i), n.getZ(i)], X = m[0] * x + m[4] * y + m[8] * z + m[12], Y = m[1] * x + m[5] * y + m[9] * z + m[13] - SINKS * (1 - deep), Z = m[2] * x + m[6] * y + m[10] * z + m[14];
-    const h = Y - R.at(X / S, Z / S), [lx, lz] = R.lean(X / S, Z / S), k = clamp((h - 0.005) / 0.05), u = m[0] * a + m[4] * b + m[8] * c, v = m[1] * a + m[5] * b + m[9] * c, w = m[2] * a + m[6] * b + m[10] * c, l = Math.hypot(u, v, w) || 1;
+    const [x, y, z, a, b, c] = [p.getX(i), p.getY(i), p.getZ(i), n.getX(i), n.getY(i), n.getZ(i)], x0 = m[0] * x + m[4] * y + m[8] * z + m[12], y0 = m[1] * x + m[5] * y + m[9] * z + m[13] - SINKS * (1 - deep), z0 = m[2] * x + m[6] * y + m[10] * z + m[14];
+    let u = m[0] * a + m[4] * b + m[8] * c, v = m[1] * a + m[5] * b + m[9] * c, w = m[2] * a + m[6] * b + m[10] * c; { const l = Math.hypot(u, v, w) || 1; u /= l; v /= l; w /= l; }
+    // It thins in toward the wood, whichever way it faces (let down, its sides hung off the log like a cloth): less near the ground, where it has to meet it.
+    // And not up on the plate of roots, where it lies only in scraps; and its underside, in the wood, goes down with the top, or it would come up through that in grey plates.
+    const h0 = y0 - R.at(x0 / S, z0 / S), up = clamp((h0 - 0.03) / 0.16) * (1 - ease(0.75, 1.1, h0)) * clamp(wide[i] * big * 0.75 / 0.26), low = gone(x0, z0), gx = gone(x0 + 0.08, z0) - low, gz = gone(x0, z0 + 0.08) - low, lean = up / Math.max(0.08, Math.hypot(gx, gz) * 1.6), fx = gx * lean, fz = gz * lean, X = x0 - u * low * up, Y = y0 - (v < 0 ? -0.45 * v : v) * low * up, Z = z0 - w * low * up, on = u * fx + w * fz;
+    u += fx - u * on; v -= v * on; w += fz - w * on; const l = Math.hypot(u, v, w) || 1;
+    const h = Y - R.at(X / S, Z / S), [lx, lz] = R.lean(X / S, Z / S), k = clamp((h - 0.005) / 0.05);
     const q = [mix(-lx, u / l * (1 - LIT), k), mix(1, mix(v / l, 1, LIT), k), mix(-lz, w / l * (1 - LIT), k)], d = Math.hypot(...q) || 1, worn = land.wears(X / S, Z / S), steep = ease(0.88, 0.7, 1 / Math.hypot(lx, 1, lz)) * ease(0.16, 0.01, h);
     out.pos.push(X, Y, Z); out.nor.push(q[0] / d, q[1] / d, q[2] / d); out.color.push(...worn.slice(4)); out.cover.push(...worn.slice(0, 4).map((g) => g * (2 + steep))); // as in `settle`
   }

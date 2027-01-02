@@ -1,7 +1,7 @@
 """Trees that came down long ago, three of them, each near and far: `torn` pulled over by the wind with its roots and the earth in them stood up on edge, `snapped` broken off above a stump and hung up on it, `sunk` old, in two pieces, going back into the ground with a thinner one fallen across it. game/fallen.glb, on the game's own spruce bark (bark.webp, the `fell` material, which lays the moss and the snow on them).
 Game space: metres, y up, about the middle of their tile, lying along x.    blender -b --python 6_fallen.py"""
 import sys, os; H0 = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [H0, H0 + '/../ice', H0 + '/../survivor', H0 + '/..']
-import kit, time, json, bpy; from props import *; from common import b, g, mesh; from mathutils import Vector; from mathutils.bvhtree import BVHTree
+import kit, time, json, bpy; from props import *; from common import b, g, mesh; from mathutils import Vector; from mathutils.bvhtree import BVHTree; from plate import Plate; PLATE = None
 OUT, WK = H0 + '/game/', H0 + '/work/'; T0 = time.time(); lin = lambda c: np.where(A(c) <= .04045, A(c) / 12.92, ((A(c) + .055) / 1.055) ** 2.4)
 BARK, TORN, ROT, GREY, SOIL, ROOT = (lin(rgb(c)) for c in ('#8f8478', '#e6c698', '#5a4030', '#b3aa9c', '#9c9284', '#b0a698')); unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9); clamp = lambda x: np.clip(x, 0, 1); mix = lambda a, c, t: a * (1 - t) + c * t
 rs = np.random.default_rng(11); WV = [(rs.normal(0, 1, 3) * f, rs.uniform(0, 6.28), k) for f, k, m in ((3., 1., 6), (8., .6, 9), (19., .35, 12)) for _ in range(m)]; WS = sum(k for *_, k in WV) * .32
@@ -82,59 +82,49 @@ def rot_y(a): c, s = np.cos(a), np.sin(a); return A([[c, 0, s], [0, 1, 0], [-s, 
 ground = lambda p, w=None: .52 + .48 * float(step(-.02, .22, p[1]))                                            # dark where it lies on the ground
 # ================ torn up by the roots
 def torn(B):
-    lo = B.low; T = round_(B, [(-1.36, .47, .02), (-.85, .37, .04), (-.2, .275, .0), (.5, .20, -.06), (1.2, .15, -.15), (1.92, .105, -.27)], (.255, .195, .178, .16, .14, .115), 7 if lo else 12, 5 if lo else 10, 3, ends=(None, 1.1), peel=.18, foot=1., paint=ground)
-    # What came up with it: a wide thin plate of earth, torn at its rim where the roots that held it let go: it reaches out along each great root and is broken away between them. On the trunk's side it's still the forest's
-    # floor (greener than it's red, which `LYING` takes for moss), with those roots running out over it from the foot, as thick as an arm, past the rim, and snapped; on the other it's dark clods, stones, hollows, the roots
-    # that ran along under it and the stubs of those that went down. Turf hangs over its rim, fine roots hang everywhere, and what fell off it lies in front.
-    q = np.random.default_rng(41); c0 = A([-1.47, .60, .02]); ax = unit(A([-1, .16, -.05])); u = unit(np.cross([0, 1, 0], ax)); w = np.cross(ax, u); u = u * 1.22; up_ = A([0, 1, 0]); gr = lambda p: [p[0], max(p[1], -.14), p[2]]; R0 = 1.0
+    lo = B.low; T = round_(B, [(-1.48, .49, .02), (-.85, .37, .04), (-.2, .275, .0), (.5, .20, -.06), (1.2, .15, -.15), (1.92, .105, -.27)], (.255, .195, .178, .16, .14, .115), 7 if lo else 12, 5 if lo else 10, 3, ends=(None, 1.1), peel=.18, foot=1., paint=ground)
+    # What came up with it: a wide disc of earth, thin and ragged at its rim (plate.py). On the trunk's side it's still the forest's floor (greener than it's red, which `LYING` takes for moss), with the great roots running
+    # out over it from the foot, as thick as an arm, past the rim, and snapped; on the other it's clods, stones, the roots that ran along under it and the stubs of those that went down. Its moss laps over the top,
+    # hair roots hang out all round, and what fell off it lies in front. It goes deep into the ground, for there's a hole under it (pits.ts).
+    q = np.random.default_rng(41); c0 = A([-1.47, .60, .02]); ax = unit(A([-1, .16, -.05])); u = unit(np.cross([0, 1, 0], ax)); w = np.cross(ax, u); up_ = A([0, 1, 0]); gr = lambda p: [p[0], max(p[1], -.14 if p[0] > -1.40 else -.44), p[2]]; WIDE = 1.22
     great = np.arange(9) * 6.2832 / 9 + q.normal(0, .17, 9) + .2; far_ = q.uniform(.82, 1.12, 9); turned = lambda a, b: (a - b + 3.1416) % 6.2832 - 3.1416
-    hold = lambda a: max(f * np.exp(-(turned(a, g_) / .40) ** 2) for g_, f in zip(great, far_)); reach_ = lambda a: (.77 + .23 * hold(a)) * (1 + .08 * np.cos(4 * a))
-    an = np.arange(90) / 90 * 6.2832; edge = A([reach_(x) for x in an]) + .04 * np.sin(5 * an + 2.) + .035 * np.sin(11 * an + 1.) * np.sin(3 * an) + q.normal(0, .040, 90) - .09 * (q.random(90) < .20)
-    if lo: an = np.arange(30) / 30 * 6.2832; edge = .95 + (edge.reshape(30, 3).mean(1) - .95) * .5 + .05 * (-1) ** np.arange(30) * q.uniform(.5, 1.3, 30)      # far off: as round as the turf and the roots make it look from there, by turns reaching out and torn in
-    n = len(an); V, U, C, K = [], [], [], []
-    rows = ((0, .15), (.60, .12), (1., .0), (.66, -.06), (.20, -.08)) if lo else ((0, .15), (.16, .155), (.32, .145), (.47, .125), (.61, .11), (.73, .09), (.84, .065), (.93, .035), (1.0, .0), (.95, -.045), (.70, -.065), (.20, -.08))
-    for k, (rr, h) in enumerate(rows):
-        for j in range(n + 1):
-            a = an[j % n]; d = u * np.cos(a) + w * np.sin(a); face, back = h > .01 and rr > 0, h < -.01; p = c0 + d * R0 * rr * (1 + (edge[j % n] - 1) * rr ** 1.5) + ax * h; clod = np.clip(rough(p * 1.1 + 1) * .5 + rough(p * 3.2 + 2) * .8, -1, 1) if face else rough(p * 1.7)
-            ridge = .07 * (hold(a) - .45) * np.sin(3.1416 * min(rr, .97)) if face else 0; p = p + ax * ((.10 if face else .020) * clod * (0 if back and rr < .3 else 1) + ridge) + d * .05 * rough(p * 3.1 + 7) * (rr > .5) - ax * .05 * (rr > .88) * max(0, rough(p * 1.6 + 5))
-            V.append(gr(p)); K.append(A(V[-1]) - ax * .5 * np.sign(h - .005) * (rr < .96) - d * .5 * (rr >= .9)); U.append((j / n * 2.2, rr * .9 + (h < 0) * .4)); t = (.46 + .54 * clamp(.5 + .9 * clod)) * (.72 + .28 * ground(p)) * (.28 if back else .17); C.append(A([t, t * (1.7 if back else 1.), t]))
-    B.add(V, outward(V, grid(len(rows), n + 1), K), U, C)
-    B.snow = [np.vstack(B.V), A(B.F).astype(int)]                                                            # (snow lies on these, not on the roots: ../logsnow)
-    def lump(c, size, turn, t, seed, loose=1.):
-        """A stone or a clod: `t` how light; its picture goes round it more than once, as the plate's does, which tells the game it's earth."""
-        e = np.random.default_rng(seed); k, m = (4, 2) if lo else (8, 5); R = rot_y(turn); V, U, C = [], [], []
+    hold = lambda a: max(f * np.exp(-(turned(a, g_) / .40) ** 2) for g_, f in zip(great, far_)); reach_ = lambda a: .82 + .16 * hold(a) + .03 * np.cos(3 * a + 1)
+    global PLATE; PLATE = PLATE or Plate(c0, ax, u, w, WIDE, reach_); P_ = PLATE; out_ = lambda a: u * np.cos(a) * WIDE + w * np.sin(a)
+    V, F, N, M, X, L = P_.cut(420 if lo else 7600); shade = .17 + .11 * step(-.04, .05, L[:, 2]) * (1 - M); t = shade * (.80 + .20 * A([ground(p) for p in V])); B.add(V, F, np.c_[5.5 + X[:, 0], 1 - X[:, 1]], np.c_[t, t * (1 + .7 * M), t], N)
+    B.snow = [V, F]                                                                                          # (snow lies on this, not on the roots: ../logsnow)
+    def lump(c, size, turn, t, seed, kind=(1., 1.)):
+        """A stone or a clod: `t` how light. `kind`: its green and its blue against its red: (.6, 1) a stone, (1, 2) lying on the ground (`LYING`)."""
+        k, m = (4, 2) if lo else (8, 5); R = rot_y(turn); V, U, C = [], [], []
         for i in range(m + 1):
-            for j in range(k + 1): a, b_ = j % k / k * 6.2832, (i / m - .5) * 3.1416; v = A([np.cos(a) * np.cos(b_), np.sin(b_), np.sin(a) * np.cos(b_)]); v = v * (1 + .30 * rough(v * 1.1 + seed)) * size; v = A(c) + R @ v; V.append(v); U.append((j / k * 2.2, i / m)); g_ = t * (.72 + .28 * np.sin(b_)); C.append([g_, g_, g_ * loose])
+            for j in range(k + 1): a, b_ = j % k / k * 6.2832, (i / m - .5) * 3.1416; v = A([np.cos(a) * np.cos(b_), np.sin(b_), np.sin(a) * np.cos(b_)]); v = v * (1 + .30 * rough(v * 1.1 + seed)) * size; v = A(c) + R @ v; V.append(v); U.append((5 + seed % 7 * .2 + j / k * .5, i / m * .3)); g_ = t * (.72 + .28 * np.sin(b_)); C.append([g_, g_ * kind[0], g_ * kind[1]])
         B.add(V, outward(V, grid(m + 1, k + 1), [A(c)] * len(V)), U, C)
-    for i in range(0 if lo else 15):                                                                         # stones held in it, and clods about to fall
-        a = q.uniform(0, 6.28); rr = q.uniform(.2, .8); d = u * np.cos(a) + w * np.sin(a); z = q.uniform(.045, .12); at = c0 + d * R0 * rr * reach_(a) + ax * (.15 - .05 * rr); lump(gr(at), (z * .8, z * q.uniform(.6, .9), z * q.uniform(.9, 1.3)), q.uniform(0, 3), q.uniform(.35, .55) if i % 3 == 0 else q.uniform(.10, .18), 70 + i)
-    for i in range(0 if lo else 22):                                                                         # what fell off it: clods and a few stones, thick at its foot, half in the ground
-        out = q.random() ** 2 * .75; z = q.uniform(.035, .095) * (1.15 - .6 * out); lump((c0[0] - .16 - out, z * .12, c0[2] + q.uniform(-.75, .75) * (1 - .3 * out)), (z * 1.1, z * .62, z * q.uniform(.8, 1.4)), q.uniform(0, 3), q.uniform(.35, .5) if i % 5 == 0 else q.uniform(.15, .22), 90 + i, 2.)       # (bluer than it's red: `LYING` lets snow cover these whole)
-    for i in range(0 if lo else 15):                                                                         # the forest's floor hanging over the torn rim like the edge of a rug
-        a = q.uniform(-.35, 3.5); d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); e = c0 + d * R0 * reach_(a) * .93 - ax * .03; wd, l2 = q.uniform(.07, .16), q.uniform(.10, .24); V, U, C = [], [], []
-        for j in range(4):
-            f = j / 3; p = e + (ax * q.uniform(.2, .9) + d * (.6 - f)) * l2 * f - up_ * l2 * f * f * 1.1
-            for g_ in (-1, 0, 1): V.append(gr(p + s_ * g_ * wd * (1 - .55 * f) * q.uniform(.7, 1.2) + ax * .02 * (g_ == 0))); U.append((1.2 + g_ * .2, f)); t = .24 - .10 * f; C.append([t, t * (1.7 - .6 * f), t])
-        F = grid(4, 3); B.add(V, outward(V, F, [A(v) - d * .2 - up_ * .2 for v in V]), U, C)
-    def root(P, r, k, tone): P = [gr(p_ + ax * (.05 if lo and len(P) > 3 else 0)) for p_ in P]; r = [x * (1.35 if lo else 1) for x in r]; round_(B, P, r, k, (4 if len(P) > 3 else 2) if lo else len(P) * 2 - 1, 60 + int(q.integers(900)), tone, .12, turns=.4, paint=ground, grain=1.3)
+    for i in range(0 if lo else 22):                                                                         # stones held in it, most of each still inside
+        a, rr = q.uniform(0, 6.28), q.uniform(.15, .88); z = q.uniform(.022, .050) + .055 * (i % 6 == 0); lump(P_.on(a, rr, 1, -.45 * z), (z * .9, z * q.uniform(.6, .9), z * q.uniform(.9, 1.35)), q.uniform(0, 3), q.uniform(.15, .30), 70 + i, (.6, 1.))
+    for i in range(0 if lo else 22):                                                                         # what fell off it: clods and a few stones, half in the ground at its foot
+        out = q.random() ** 2 * .75; z = q.uniform(.035, .095) * (1.15 - .6 * out); side = q.choice([-1, 1]) * q.uniform(.55, 1.15); lump((c0[0] - .05 - out * .6, z * .12, c0[2] + side), (z * 1.1, z * .62, z * q.uniform(.8, 1.4)), q.uniform(0, 3), q.uniform(.20, .32) if i % 5 == 0 else q.uniform(.15, .22), 90 + i, (.6 if i % 5 == 0 else 1., 2.))       # (bluer than it's red: `LYING` lets snow cover these whole)
+    def root(P, r, k, tone, turns=.4): P = [gr(p_ + ax * (.05 if lo and len(P) > 3 else 0)) for p_ in P]; r = [x * (1.35 if lo else 1) for x in r]; round_(B, P, r, k, (4 if len(P) > 3 else 2) if lo else len(P) * 2 - 1, 60 + int(q.integers(900)), tone, .12, turns=turns, paint=ground, grain=1.3)
+    R0 = 1.0
     for i in range(9):
-        a = great[i]; d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); ln = R0 * far_[i] * q.uniform(1.02, 1.28) * (1.12 if lo else 1); r = q.uniform(.046, .070); sway = q.normal(0, .10); tone = ROOT * q.uniform(.50, .80); b_ = c0 - ax * .09; snap = q.uniform(.22, .5)
+        a = great[i]; d = out_(a); s_ = np.cross(ax, unit(d)); ln = R0 * far_[i] * q.uniform(1.02, 1.28) * (1.12 if lo else 1); r = q.uniform(.046, .070); sway = q.normal(0, .10); tone = ROOT * q.uniform(.50, .80); b_ = c0 - ax * .09; snap = q.uniform(.22, .5)
         P = [b_ - ax * .20 + d * .08, b_ - ax * .05 + d * .24, b_ + ax * .005 + d * .50 * ln + s_ * sway * .4, b_ + ax * q.uniform(.01, .06) + d * .80 * ln + s_ * sway, b_ + ax * q.uniform(.0, .20) + d * ln + s_ * sway * 1.7 - up_ * .05]; root(P, (r * 1.9, r * 1.45, r * .95, r * .62, r * snap), 3 if lo else 7, tone)
         for k in range(i % 2 if lo else 4):
             j = [2, 3, 3, 2][k]; e = P[j]; g_ = unit(d * .9 + s_ * (1 if (k + i) % 2 else -1) * q.uniform(.4, 1.0) + ax * q.uniform(.0, .4)); l2 = q.uniform(.22, .48); root([e, e + g_ * l2 * .5 + up_ * .01, e + g_ * l2 - up_ * l2 * q.uniform(.10, .45)], (r * .55, r * .34, r * .10), 3, tone * q.uniform(.8, 1.1))
-    for i in range(7 if lo else 14):                                                                         # the ones underneath: some run out along the earth, half in it, some went down and are snapped
-        a = i * 2.4 + q.normal(0, .2); d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); r = q.uniform(.022, .050); tone = ROOT * q.uniform(.40, .70); l = q.uniform(.75, 1.1) * R0
-        P = [c0 + ax * .10 + d * .05, c0 + ax * .19 + d * .22 + s_ * q.normal(0, .03), c0 + ax * .16 + d * .48 * l + s_ * q.normal(0, .08), c0 + ax * .10 + d * .76 * l + s_ * q.normal(0, .13), c0 + ax * q.uniform(.04, .20) + d * .98 * l + s_ * q.normal(0, .18) - up_ * .05] if i % 3 else [c0 + ax * .04 + d * .10 * (1 + i % 5), c0 + ax * .22 + d * (.06 + .13 * (1 + i % 5)), c0 + ax * q.uniform(.32, .46) + d * (.10 + .15 * (1 + i % 5)) - up_ * .05]
-        root(P, (r * 1.5, r * 1.2, r * .9, r * .55, r * .2) if i % 3 else (r * 1.3, r, r * .6), 3 if lo else 6, tone)
-    for i in range(4 if lo else 44):                                                                         # fine ones, hanging in strands, most from under the rim
-        a = q.uniform(-.5, 3.6); rr = q.uniform(.55, 1.0) ** .6; d = u * np.cos(a) + w * np.sin(a); e = c0 + d * R0 * rr * reach_(a) + ax * (.12 - .10 * rr); l2 = q.uniform(.14, .46); r = q.uniform(.010, .019); g_ = unit(ax * q.uniform(.3, .9) + d * q.uniform(-.1, .5) + q.normal(0, .25, 3))
-        round_(B, [gr(e), gr(e + g_ * l2 * .28 - up_ * l2 * .15), gr(e + g_ * l2 * .36 - up_ * l2 * q.uniform(.6, 1.))], (r, r * .7, r * .15), 3, 3 if lo else 4, 60 + i, ROOT * q.uniform(.35, .7), .1, turns=.4, grain=1.3)
+    for i in range(6 if lo else 17):                                                                         # the ones underneath, half in the earth: they wind out to the rim and past it, forking
+        a = i * 2.4 + q.normal(0, .2); r = q.uniform(.016, .040); tone = ROOT * q.uniform(.42, .75); l = q.uniform(.9, 1.25); bend = np.cumsum(q.normal(0, .16, 6)); P = [P_.on(a + bend[k] * f, min(f * l, 1.), 1, -.004 - .012 * (k == 0)) + (out_(a + bend[k] * f) * max(0, f * l - 1) - up_ * .5 * max(0, f * l - 1) + ax * q.uniform(-.02, .10) * (f > .9)) for k, f in enumerate((.10, .28, .46, .64, .82, 1.))]
+        root(P, (r * 1.5, r * 1.25, r, r * .8, r * .55, r * .18), 3 if lo else 5, tone)
+        for k in ((2, 1), (3, -1), (4, 1))[:0 if lo else 3]:
+            f, rr = (.10, .28, .46, .64, .82, 1.)[k[0]], min(1., (.10, .28, .46, .64, .82, 1.)[k[0]] * l); b2 = k[1] * q.uniform(.25, .6) * (1 if i % 2 else -1); c2 = a + bend[k[0]] * f
+            root([P[k[0]], P_.on(c2 + b2 * .5, min(rr + .12, 1.), 1, .0), P_.on(c2 + b2, min(rr + .24, 1.02), 1, .01), P_.on(c2 + b2 * 1.25, min(rr + .36, 1.10), 1, .03) - up_ * .03], (r * .55, r * .42, r * .28, r * .08), 3, tone * q.uniform(.8, 1.15))
+    for i in range(3 if lo else 8):                                                                          # and those that went down, snapped off short
+        a, rr = q.uniform(0, 6.28), q.uniform(.1, .6); r = q.uniform(.018, .042); e = P_.on(a, rr, 1, -.04); l2 = q.uniform(.14, .34); g_ = unit(ax + out_(a) * q.uniform(.1, .7) - up_ * q.uniform(0, .5)); root([e, e + g_ * l2 * .5 + up_ * .01, e + g_ * l2 - up_ * l2 * .2], (r * 1.4, r, r * .5), 3 if lo else 6, ROOT * q.uniform(.45, .7))
+    for i in range(0 if lo else 84):                                                                        # hair roots, hanging in strands and sticking out, most of them round the rim
+        a = q.uniform(-.55, 3.7); rim = i % 4 != 0; rr = q.uniform(.90, 1.03) if rim else q.uniform(.25, .9); e = P_.on(a, rr, 1, -.02); l2 = q.uniform(.10, .40); r = q.uniform(.0035, .0085); d = unit(out_(a)); g_ = unit(ax * q.uniform(.1, .8) + d * (q.uniform(.3, 1.1) if rim else q.uniform(-.2, .3)) + q.normal(0, .25, 3)); k = q.uniform(.2, .9)
+        round_(B, [gr(e), gr(e + g_ * l2 * .32 - up_ * l2 * .08 * k), gr(e + g_ * l2 * .58 - up_ * l2 * .40 * k), gr(e + g_ * l2 * .72 - up_ * l2 * 1.0 * k)], (r, r * .85, r * .6, r * .15), 3, 5, 60 + i, ROOT * q.uniform(.45, .95), .1, turns=.1, grain=1.3)
     q2 = np.random.default_rng(77)
     for i in range(0 if lo else 13):                                                                         # the trunk's side: thin roots that wind over the floor between the great ones, in and out of it
-        a = i * 2.4 + q2.normal(0, .25); d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); r = q2.uniform(.012, .024); tone = ROOT * q2.uniform(.55, .95); l = q2.uniform(.7, 1.05) * R0; b_ = c0 - ax * .085; wind = q2.normal(0, .09, 4)
-        root([b_ + d * .22, b_ - ax * .012 + d * .42 * l + s_ * wind[0], b_ + ax * .030 + d * .62 * l + s_ * (wind[0] + wind[1]), b_ + ax * .020 + d * .82 * l + s_ * (wind[0] + wind[1] + wind[2]), b_ + ax * .06 + d * 1.04 * l + s_ * wind.sum() - up_ * .04], (r * 1.4, r * 1.1, r, r * .7, r * .25), 4, tone)
-    for i in range(0 if lo else 8):                                                                          # and stones held in it
-        a = q2.uniform(0, 6.28); rr = q2.uniform(.35, .85); d = u * np.cos(a) + w * np.sin(a); z = q2.uniform(.035, .085); lump(gr(c0 + d * R0 * rr * reach_(a) - ax * (.055 - .02 * rr)), (z * .8, z * q2.uniform(.6, .9), z * q2.uniform(.9, 1.3)), q2.uniform(0, 3), q2.uniform(.30, .5), 130 + i)
+        a = i * 2.4 + q2.normal(0, .25); d = out_(a); r = q2.uniform(.012, .024); tone = ROOT * q2.uniform(.55, .95); l = q2.uniform(.75, 1.1); wind = np.cumsum(q2.normal(0, .11, 5))
+        root([P_.on(a + wind[k], min(f * l, 1.), -1, o_) + d * max(0, f * l - 1) - up_ * .04 * (f == 1) for k, (f, o_) in enumerate(((.22, -.01), (.42, .008), (.62, -.008), (.82, .006), (1., .0)))], (r * 1.4, r * 1.1, r, r * .7, r * .25), 4, tone)
+    for i in range(0 if lo else 6): z = q2.uniform(.03, .07); lump(P_.on(q2.uniform(0, 6.28), q2.uniform(.35, .85), -1, -.2 * z), (z * .8, z * q2.uniform(.6, .9), z * q2.uniform(.9, 1.3)), q2.uniform(0, 3), q2.uniform(.15, .30), 130 + i, (.6, 1.))                     # and stones held in it
     for i, (x, a, l, r, tw) in enumerate(((.34, .5, .52, .026, 1), (.42, -1.1, .30, .024, 0), (.50, -.25, .72, .028, 3), (.57, 1.35, .62, .024, 2), (.64, -1.5, .66, .026, 2), (.70, .35, .85, .024, 4), (.78, -.8, .50, .02, 2), (.84, 1.2, .56, .02, 2), (.90, .1, .62, .018, 3), (.95, -1.3, .42, .016, 1))):
         if lo and i in (1, 4, 6, 7, 9): continue
         p, w_, t = along(T, x, a); limb(B, p, w_ + t * .55, l, r, i, tw, .10)

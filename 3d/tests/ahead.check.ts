@@ -5,6 +5,7 @@ import { ASIDE, Ahead, EVERY, hurry, inTurn, may, playedIn, room, Veils, type Co
 import { CampMats } from '../src/camp';
 import { shaderKeeper } from '../src/host';
 import { Build } from '../src/kit';
+import { LampGlow } from '../src/lampglow';
 import { loadModel } from '../src/models';
 import type { Textures } from '../src/paint';
 import { medic } from '../src/rides';
@@ -36,6 +37,11 @@ describe('what is still to come', () => {
     for (const m of mats) show(w.scene, new Build().box(m, [0, 0, 0], [1, 1, 1]).group());
     const { root } = medic(); expect(root.getObjectsByProperty('type', 'SkinnedMesh').length).toBeGreaterThan(4); show(w.scene, root); w.draw(false); w.draw(true); // dressed and with a helmet on
     expect(w.asked.linkProgram).toBe(made);
+  });
+
+  it('may be a picture that turns to the eye, as the halo of a headlamp is', () => {
+    const lamp = new THREE.Object3D(), g = new LampGlow(lamp), w = world(() => [g.coming]); w.draw(false); w.draw(true); const before = w.asked.linkProgram ?? 0;
+    w.go(4 * (EVERY + 0.3)); const made = w.asked.linkProgram; expect(made).toBeGreaterThan(before); lamp.position.z = 2; g.update(1, new THREE.Vector3(0, 0, -5)); show(w.scene, lamp); expect(lamp.children[0].visible).toBe(true); w.draw(false); w.draw(true); expect(w.asked.linkProgram).toBe(made);
   });
 
   it('is asked for one thing at a time, on the move as well, and drawn with only while nothing moves that would show a late picture', () => {
@@ -129,5 +135,9 @@ describe('what waits out of sight for its shaders', () => {
   it('comes back when it has waited long enough, or when it is looked at afresh', () => {
     const v = new Veils(), one = new THREE.Layers(), never = { isReady: () => false }; v.put(one, [never], 1000); v.lift(999); expect(one.mask).toBe(0); v.lift(1000); expect(one.mask).toBe(1);
     v.put(one, [never], 5000); v.put(one, [never], 5000); v.clear(); expect(one.mask).toBe(1);
+  });
+  it('stays away while the rest is shown, if it is named: an animal that comes as a shelter is put up', () => {
+    const v = new Veils(), camp = new THREE.Layers(), jay = new THREE.Layers(), a = { ready: false, isReady() { return this.ready; } }; v.put(camp, [a], 1000); v.put(jay, [a], 1000);
+    v.clear(new Set([jay])); expect([camp.mask, jay.mask]).toEqual([1, 0]); v.lift(1); expect(jay.mask).toBe(0); a.ready = true; v.lift(2); expect(jay.mask).toBe(1);
   });
 });

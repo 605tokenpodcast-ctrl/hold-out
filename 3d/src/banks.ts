@@ -28,16 +28,18 @@ export function banks(R: Relief, i0: number, j0: number, size: number, skip?: Re
   const is = (i: number, j: number) => C.has(i, j) && !skip?.has(j * W + i);
   const G = R.grid, n = R.n, K = S / N; // (`K`: metres between the points either side of one)
   const put = (x: number, y: number, h: number, nx: number, ny: number, nz: number) => { pos.push(x * S, h, y * S); nor.push(nx, ny, nz); at.push(x, y); return pos.length / 3 - 1; };
+  const rock = brinks(R, i0, j0, size, is);
   for (let j = j0; j < j0 + size; j++) for (let i = i0; i < i0 + size; i++) {
     if (!is(i, j)) continue;
-    const point = (p: number, q: number) => { const k = ((j - j0) * N + q) * (size * N + 1) + (i - i0) * N + p; let v = made[k]; if (v < 0) {
+    const lay = (p: number, q: number): Lie => {
       const u = p / N, t = q / N, o = j * n + i, x = (i + u) / 2, y = (j + t) / 2, a = i * N + p, b = j * N + q; let h = 0, sx = 0, sy = 0;
       h = u + t <= 1 ? G[o] * (1 - u - t) + G[o + 1] * u + G[o + n] * t : G[o + n + 1] * (u + t - 1) + G[o + n] * (1 - u) + G[o + 1] * (1 - t);
       [sx, sy] = R.slope(x, y); sx += (C.fine(a + 1, b) - C.fine(a - 1, b)) / K; sy += (C.fine(a, b + 1) - C.fine(a, b - 1)) / K; const l = 1 / Math.sqrt(1 + sx * sx + sy * sy);
-      made[k] = v = put(x, y, h + C.point(i, j, p, q), -sx * l, l, -sy * l);
-    } return v; };
-    const least = R.boggy(i, j) ? 2 : 1;
-    STEPS.forEach((s, n) => { const e = Math.max(s, least), idx = all[n]; for (let q = 0; q < N; q += e) for (let p = 0; p < N; p += e) { const a = point(p, q), b = point(p + e, q), c = point(p, q + e), d = point(p + e, q + e); idx.push(a, c, b, b, c, d); } });
+      return [x, y, h + C.point(i, j, p, q), -sx * l, l, -sy * l];
+    };
+    const point = (p: number, q: number, own = false) => { if (own) return put(...lay(p, q)); const k = ((j - j0) * N + q) * (size * N + 1) + (i - i0) * N + p; return made[k] < 0 ? made[k] = put(...lay(p, q)) : made[k]; };
+    const least = R.boggy(i, j) ? 2 : 1, steps = rock?.has(j * W + i);
+    STEPS.forEach((s, n) => { const e = Math.max(s, least), idx = all[n]; if (steps) { rock!.draw(i, j, n, point, lay, put, pos, idx); return; } for (let q = 0; q < N; q += e) for (let p = 0; p < N; p += e) { const a = point(p, q), b = point(p + e, q), c = point(p, q + e), d = point(p + e, q + e); idx.push(a, c, b, b, c, d); } });
     // A hem where it meets a plain square, so no light shows through the join.
     const hem = (to: [number, number], f: (k: number) => number) => { if (is(...to) && to[0] >= i0 && to[1] >= j0 && to[0] < i0 + size && to[1] < j0 + size) return; const low = Array.from({ length: N + 1 }, (_, k) => { if (k % least) return -1; const a = f(k); return put(at[a * 2], at[a * 2 + 1], pos[a * 3 + 1] - 0.08, nor[a * 3], nor[a * 3 + 1], nor[a * 3 + 2]); }); STEPS.forEach((s, n) => { const e = Math.max(s, least); for (let k = e; k <= N; k += e) { const a = f(k), b = f(k - e); all[n].push(b, low[k - e], a, a, low[k - e], low[k]); } }); };
     hem([i - 1, j], (k) => point(0, k)); hem([i, j + 1], (k) => point(k, N)); hem([i + 1, j], (k) => point(N, N - k)); hem([i, j - 1], (k) => point(N - k, 0));
@@ -48,7 +50,63 @@ export function banks(R: Relief, i0: number, j0: number, size: number, skip?: Re
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(many * 3), 3)); g.setAttribute('cover', new THREE.BufferAttribute(new Float32Array(many * 4), 4));
   let o = 0; all.forEach((l, n) => { squares.runs[n] = squares.runs[n].map((k) => k + o); o += l.length; });
-  g.userData.at = Float32Array.from(at); g.userData.squares = squares; return tiers(g, all);
+  g.userData.at = Float32Array.from(at); g.userData.squares = squares; g.userData.brinks = rock?.moved; g.userData.faces = rock?.faces; return tiers(g, all);
+}
+
+/** Which way the corners at steps' brinks face: as the rock does, or, once snow lies, with the low steps rounded off, as it lies over those unbroken and bares only the high ones. */
+export function faceBrinks(g: THREE.BufferGeometry, snowy: boolean) {
+  const f = g.userData.faces as number[] | undefined, n = g.attributes.normal as THREE.BufferAttribute, out = g.userData.out as Out | undefined; if (!f?.length) return;
+  for (let k = 0; k < f.length; k += 7) { const o = k + (snowy ? 4 : 1), at = out?.get(f[k]); if (at) for (let q = 0; q < 3; q++) at.was[3 + q] = f[o + q]; else n.setXYZ(f[k], f[o], f[o + 1], f[o + 2]); } n.needsUpdate = true;
+}
+/** Those of them that are back where the ground is cut to for now: for how many squares, and where they were and how they faced. */
+export type Out = Map<number, { n: number; was: number[] }>;
+
+/** Where a point is (tiles), how high (metres), and which way it faces. */
+type Lie = [x: number, y: number, h: number, nx: number, ny: number, nz: number];
+/** Of each corner that was moved to a step's brink how it would lie if it hadn't been: for whoever draws one of the squares it's on by the points the ground is cut to (`Land.hole`). */
+export type Unmoved = Map<number, Lie>;
+/**
+ * Broken rock's steps, drawn as the lines they are. They run at any slant across the points the ground's cut to, and go down within less than the space between two of those: drawn with
+ * the points where they are, every step came out as the teeth of a saw, the longer the fewer points there were. So the points next to a step go to its brink and its foot, for each of
+ * the three steps of detail by itself, and each little square is halved along the step. Those on the edge to a square that isn't all rock, or to the next piece, stay where they are.
+ */
+function brinks(R: Relief, i0: number, j0: number, size: number, is: (i: number, j: number) => boolean) {
+  const W = R.w * 2, N = CUTS, squares: number[] = []; for (let j = j0; j < j0 + size; j++) for (let i = i0; i < i0 + size; i++) if (is(i, j) && R.broken(i, j)) squares.push(j * W + i); if (!squares.length) return null;
+  const own = new Set(squares), inside = (i: number, j: number) => i >= i0 && j >= j0 && i < i0 + size && j < j0 + size && own.has(j * W + i), moved: Unmoved = new Map(), faces: number[] = [] /* (see `faceBrinks`) */, to: [number, number, number, number] = [0, 0, 0, 0], C = R.cuts;
+  const bent = (a: number, b: number, e: number) => { const h = 2 * C.fine(a, b); return Math.abs(C.fine(a - e, b) + C.fine(a + e, b) - h) > 0.045 || Math.abs(C.fine(a, b - e) + C.fine(a, b + e) - h) > 0.045; }; // (no step next to it: that's most of them, and quickly told)
+  const nets = STEPS.map((e) => {
+    const n = N / e, M = size * n + 1, x = new Float64Array(M * M), y = new Float64Array(M * M), up = new Float32Array(M * M).fill(NaN), went = new Uint8Array(M * M), falls = new Float32Array(M * M * 2), cell = S / 2 / n, k0 = (i: number, j: number) => (j - j0) * n * M + (i - i0) * n;
+    for (const s of squares) { const i = s % W, j = (s - i) / W; for (let q = 0; q <= n; q++) for (let p = 0; p <= n; p++) {
+      const k = k0(i, j) + q * M + p; if (x[k]) continue; x[k] = (i + p / n) / 2; y[k] = (j + q / n) / 2;
+      const l = p ? 0 : -1, r = p < n ? 0 : 1, t = q ? 0 : -1, b = q < n ? 0 : 1; if (inside(i + l, j + t) && inside(i + r, j + t) && inside(i + l, j + b) && inside(i + r, j + b) && bent(i * N + p * e, j * N + q * e, e) && R.toBrink(x[k], y[k], cell, to)) { went[k] = 1; x[k] = to[0]; y[k] = to[1]; falls[k * 2] = to[2]; falls[k * 2 + 1] = to[3]; }
+    } }
+    // No little square may turn over: where points crowd in on a corner they go half as far, or not at all.
+    const area = (a: number, b: number, c: number) => (x[b] - x[a]) * (y[c] - y[a]) - (x[c] - x[a]) * (y[b] - y[a]), least = (0.5 / n) ** 2 * 0.02, home = (k: number, f: number) => { if (!went[k]) return; const p = k % M, q = (k - p) / M, hx = (i0 + p / n) / 2, hy = (j0 + q / n) / 2; x[k] = hx + (x[k] - hx) * f; y[k] = hy + (y[k] - hy) * f; if (!f) went[k] = 0; };
+    const halves = (a: number): [boolean, boolean] => { const b = a + 1, c = a + M, d = c + 1; return [area(a, b, c) > least && area(b, d, c) > least, area(a, b, d) > least && area(a, d, c) > least]; };
+    for (let pass = 0, bad = true; bad && pass < 4; pass++) { bad = false; for (const s of squares) { const i = s % W, a0 = k0(i, (s - i) / W); for (let q = 0; q < n; q++) for (let p = 0; p < n; p++) { const a = a0 + q * M + p; if (!halves(a).some(Boolean)) { bad = true; for (const k of [a, a + 1, a + M, a + M + 1]) home(k, pass < 2 ? 0.5 : 0); } } } }
+    return { n, M, x, y, up, went, falls, k0, halves, made: new Int32Array(M * M).fill(-1) };
+  });
+  const full = nets[0], near = 0.07 / S;
+  return {
+    moved, faces, has: (s: number) => own.has(s),
+    draw(i: number, j: number, which: number, point: (p: number, q: number, own?: boolean) => number, lay: (p: number, q: number) => Lie, put: (...at: Lie) => number, pos: number[], idx: number[]) {
+      const { n, M, x, y, up, went, falls, k0, halves, made } = nets[which], a0 = k0(i, j), e = N / n;
+      const at = (p: number, q: number) => {
+        const k = a0 + q * M + p; if (made[k] >= 0) return made[k]; const f = ((j - j0) * N + q * e) * full.M + (i - i0) * N + p * e, same = which && went[k] === full.went[f] && x[k] === full.x[f] && y[k] === full.y[f]; let v: number;
+        if (!went[k] && (!which || same)) v = point(p * e, q * e); else if (same && full.made[f] >= 0) v = full.made[f]; else if (went[k]) { v = brink(x[k], y[k], falls[k * 2], falls[k * 2 + 1]); moved.set(v, lay(p * e, q * e)); } else v = point(p * e, q * e, true);
+        up[k] = pos[v * 3 + 1] - R.plain(x[k], y[k]); return made[k] = v;
+      };
+      const brink = (X: number, Y: number, a: number, b: number) => { // (asked across the step it stands at, and along it: a higher one may run by)
+        const over = (a: number, b: number) => (R.rock(X + a * near, Y + b * near) - R.rock(X - a * near, Y - b * near)) / (2 * near * S), s = over(a, b), t = over(-b, a), rx = a * s - b * t, ry = b * s + a * t, [gx, gy] = R.slope(X, Y);
+        const way = (k: number): [number, number, number] => { const sx = gx + rx * k, sy = gy + ry * k, l = 1 / Math.sqrt(1 + sx * sx + sy * sy); return [-sx * l, l, -sy * l]; }, bare = way(1), v = put(X, Y, R.plain(X, Y) + R.rock(X, Y), ...bare);
+        faces.push(v, ...bare, ...way(mix(0.3, 1, ease(0.45, 1.1, Math.hypot(rx, ry))))); return v;
+      };
+      for (let q = 0; q < n; q++) for (let p = 0; p < n; p++) {
+        const a = at(p, q), b = at(p + 1, q), c = at(p, q + 1), d = at(p + 1, q + 1), k = a0 + q * M + p, [one, other] = halves(k);
+        if (other && (!one || Math.abs(up[k] - up[k + M + 1]) < Math.abs(up[k + 1] - up[k + M]) - 0.02)) idx.push(a, c, d, a, d, b); else idx.push(a, c, b, b, c, d);
+      }
+    },
+  };
 }
 /** Where each of them is in its piece: the how manieth it is, and for each step of detail where the corners of that one start (and the last one's end). */
 export interface Squares { nth: Map<number, number>; runs: number[][] }
@@ -78,6 +136,11 @@ export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N
       const y0 = P.getY(k) + (s1 - 0.5) * 0.14 + (s2 - 0.5) * 0.12, peat = ease(0.2, 0.06, y0) * mire, soaked = ease(0.24, 0.0, y0) * mire, to = 6 + soaked * 0.75;
       const s3 = N.at(x * 2.6 + 70, y * 2.6 + 10), moss = ease(0.75, 0.3, y0 + (s3 - 0.5) * 0.7) * mire * 0.85, red = ease(0.56, 0.68, N.at(x * 3.4 + 7, y * 3.4 + 90));
       for (let q = 0; q < 3; q++) has[4 + q] = mix(mix(has[4 + q], mix(MOSS[q], RUSTY[q], red) * (0.75 + 0.5 * s1), moss), PEAT[q] * f, peat); v[k * 4] = mix(v[k * 4] / all, 1, peat) * to; for (let q = 1; q < 4; q++) v[k * 4 + q] = v[k * 4 + q] / all * (1 - peat) * to;
+    }
+    if (!by && !mire && R.pits.in(i, j)) {
+      // Where a tree came up with its roots: bare dark soil with stones in it, leaves blown together in the bottom, or a little still water (drawn as a bog's is).
+      const d = R.pits.at(x, y), deep = ease(-0.05, -0.28, d.up), raw = d.bare * (0.75 + 0.25 * ease(0.35, 0.6, s1)), leafy = deep * (1 - d.wet) * ease(0.35, 0.6, s2 * 0.5 + s1 * 0.5), to = d.wet > 0.02 ? 9 + 0.9 * d.wet : 6 + 0.35 * deep * (1 - leafy), k0 = k * 4, t = f * (1 - 0.45 * deep);
+      for (let q = 0; q < 3; q++) has[4 + q] = mix(has[4 + q], mix(EARTH[q], PEAT[q], 0.6 * deep) * t, raw * (1 - 0.6 * leafy)); const own = [0.42 + 0.55 * leafy, 0, 0, 0.58 - 0.55 * leafy]; for (let q = 0; q < 4; q++) v[k0 + q] = mix(v[k0 + q] / all, d.wet > 0.02 ? +(q === 0) : own[q], d.wet > 0.02 ? 1 : raw) * to;
     }
     if (rock) {
       // A face too steep for soil is bare, as the ground's own shader has it elsewhere, and damp and dark, the more so late in the year. Soil and shade lie in the crack at its foot, and its brink is worn clean.

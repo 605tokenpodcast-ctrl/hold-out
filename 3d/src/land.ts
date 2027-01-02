@@ -11,7 +11,8 @@ import { CUT, S, STIRRED, U, patch, clamp, ease, mix, rand, type Patch } from '.
 import { DETAIL, groupShape, model, modelReady, ranged } from './models';
 import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
-import { banks, dressBanks, stream, type Squares } from './banks';
+import { banks, dressBanks, faceBrinks, type Out, stream, type Squares, type Unmoved } from './banks';
+import { Pits } from './pits';
 import { Cushions, type Moss } from './bogs';
 import { Stones, creekStones, shoreStones } from './stones';
 import { BODY } from './eye';
@@ -163,9 +164,12 @@ export class Relief {
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; let ok = tiles[i] === Tile.Bog; for (let b = -4; ok && b < 5; b++) for (let a = -4; ok && a < 5; a++) ok = !firm(clamp(y + b, 0, h - 1) * w + clamp(x + a, 0, w - 1)); this.peat[i] = +ok; }
     this.cushions = new Cushions(w, h, world.seed | 0, noise); this.byStone = about(this.stone, w, h, 2); this.byPeat = about(this.peat, w, h, 1); this.byBrook = about(this.brook, w, h, 1);
     this.ledges = new Ledges({ height: (x, y) => this.on(this.grid, x, y), slope: (x, y) => this.slope(x, y) }, noise, world.seed | 0);
+    this.pits = new Pits(w, world.objects, (x, y) => { const i = y * w + x; return x > 1 && y > 1 && x < w - 2 && y < h - 2 && toLake[i] > 2 && !this.byBrook[i] && !this.byStone[i] && !this.byPeat[i]; }, (x, y) => this.on(this.grid, x, y), noise);
     this.cuts = new Cuts(w * 2, h * 2, (i, j, out) => this.carve(i, j, out));
     for (const o of world.objects) if (o.type === 'rocks' && this.stony(o.x * 2, o.y * 2)) { const q = hashXY(o.x, o.y, o.id), x = o.x + 0.5 + ((q & 15) / 15 - 0.5) * 0.54, y = o.y + 0.5 + (((q >>> 4) & 15) / 15 - 0.5) * 0.54; this.lies.set(o.y * w + o.x, [x, y, this.ledges.at(x, y)]); } // (where plants.ts puts it)
   }
+  /** Where trees were pulled up by the roots (pits.ts). */
+  readonly pits: Pits;
   private still: Float32Array | null = null;
   /** Corner by corner, whether the water nearest to it is a pond (1) or the lake (0): see sea.ts. */
   get ponds(): Float32Array { return this.still ??= ponds(this); }
@@ -242,7 +246,7 @@ export class Relief {
   }
   /** What's cut finer into the half-tile square whose corner is (i, j), if anything: into `out`, metres up at each of its points. */
   private carve(i: number, j: number, out: Float32Array): boolean {
-    const near = this.byBrook[(j >> 1) * this.w + (i >> 1)] > 0; const shore = this.lap(i, j, out); if (!near) return shore || this.split(i, j, out) || this.heave(i, j, out); if (!shore) out.fill(0);
+    const near = this.byBrook[(j >> 1) * this.w + (i >> 1)] > 0; const shore = this.lap(i, j, out); if (!near) return shore || this.split(i, j, out) || this.heave(i, j, out) || this.dig(i, j, out); if (!shore) out.fill(0);
     const N = this.bump, way = [0, 0, 0]; let most = shore ? 1 : 0;
     for (let q = 0, k = 0; q <= CUTS; q++) for (let p = 0; p <= CUTS; p++, k++) {
       const x = (i + p / CUTS) / 2, y = (j + q / CUTS) / 2, m = this.inBrook(x, y); if (m < 0.02) continue;
@@ -269,6 +273,11 @@ export class Relief {
     for (let q = 0; q <= CUTS; q++) for (let p = 0; p <= CUTS; p++) if (p & 1 || q & 1) { const k = q * n + p; out[k] = q & 1 ? p & 1 ? (out[k - n + 1] + out[k + n - 1]) / 2 : (out[k - n] + out[k + n]) / 2 : (out[k - 1] + out[k + 1]) / 2; } // (where its triangles go)
     return most > 0;
   }
+  private dig(i: number, j: number, out: Float32Array): boolean {
+    if (!this.pits.in(i, j)) return false; let most = 0;
+    for (let q = 0, k = 0; q <= CUTS; q++) for (let p = 0; p <= CUTS; p++, k++) { const x = (i + p / CUTS) / 2, y = (j + q / CUTS) / 2; out[k] = this.pits.at(x, y).up * (this.built.length ? this.rough(x, y) : 1); most = Math.max(most, Math.abs(out[k])); }
+    return most > 0.002;
+  }
   /** Whether a square (half tiles) has broken rock in it or close by. */
   stony(i: number, j: number): boolean { return i >= 0 && j >= 0 && i < this.w * 2 && j < this.h * 2 && this.byStone[(j >> 1) * this.w + (i >> 1)] > 0; }
   /** Where something has been built on it: you chose a level spot, so it's level there. Says which squares that changed. */
@@ -281,16 +290,24 @@ export class Relief {
   }
   private rough(x: number, y: number): number { let m = 1; for (const b of this.built) { const d = Math.hypot(x - b.x, y - b.y); if (d < b.r + 0.6) m *= ease(b.r, b.r + 0.6, d); } return m; }
   level(list: { x: number; y: number; r: number }[]): [number, number][] {
-    const same = (a: typeof list, b: typeof list) => a.filter((p) => !b.some((q) => q.x === p.x && q.y === p.y && q.r === p.r)), on = list.filter((p) => { const i = Math.floor(p.x * 2), j = Math.floor(p.y * 2); return this.stony(i, j) || this.mossy(i, j); }), news = [...same(on, this.built), ...same(this.built, on)], out = new Map<number, [number, number]>(); this.built = on;
-    for (const p of news) { const R = p.r + 0.6; for (let j = Math.floor((p.y - R) * 2); j <= (p.y + R) * 2; j++) for (let i = Math.floor((p.x - R) * 2); i <= (p.x + R) * 2; i++) if (this.cuts.has(i, j) && (this.stony(i, j) || this.mossy(i, j))) out.set(j * this.n + i, [i, j]); }
+    const same = (a: typeof list, b: typeof list) => a.filter((p) => !b.some((q) => q.x === p.x && q.y === p.y && q.r === p.r)), on = list.filter((p) => { const i = Math.floor(p.x * 2), j = Math.floor(p.y * 2); return this.stony(i, j) || this.mossy(i, j) || this.pits.in(i, j); }), news = [...same(on, this.built), ...same(this.built, on)], out = new Map<number, [number, number]>(); this.built = on;
+    for (const p of news) { const R = p.r + 0.6; for (let j = Math.floor((p.y - R) * 2); j <= (p.y + R) * 2; j++) for (let i = Math.floor((p.x - R) * 2); i <= (p.x + R) * 2; i++) if (this.cuts.has(i, j) && (this.stony(i, j) || this.mossy(i, j) || this.pits.in(i, j))) out.set(j * this.n + i, [i, j]); }
     for (const [i, j] of out.values()) this.cuts.again(i, j); return [...out.values()];
   }
   /** Bare rock, broken into blocks (ledges.ts). */
   private split(i: number, j: number, out: Float32Array): boolean {
     if (!this.stony(i, j)) return false; let most = 0;
-    for (let q = 0, k = 0; q <= CUTS; q++) for (let p = 0; p <= CUTS; p++, k++) { const x = (i + p / CUTS) / 2, y = (j + q / CUTS) / 2, m = ease(0.42, 0.72, this.sample(this.stone, x, y)) * this.rough(x, y); out[k] = m && m * this.block(x, y); most = Math.max(most, Math.abs(out[k])); }
+    for (let q = 0, k = 0; q <= CUTS; q++) for (let p = 0; p <= CUTS; p++, k++) { const x = (i + p / CUTS) / 2, y = (j + q / CUTS) / 2, v = this.rock(x, y); out[k] = v; most = Math.max(most, Math.abs(v)); }
     return most > 0.002;
   }
+  /** How far up or down it is at a place for being that. */
+  rock(x: number, y: number): number { const m = ease(0.42, 0.72, this.sample(this.stone, x, y)) * this.rough(x, y); return m && m * this.block(x, y); }
+  /** Whether a square (half tiles) is that and nothing else. */
+  broken(i: number, j: number): boolean { return this.stony(i, j) && this.cuts.has(i, j) && !this.byBrook[(j >> 1) * this.w + (i >> 1)] && Math.abs(this.cuts.point(i, j, 3, 5) - this.rock((i + 3 / CUTS) / 2, (j + 5 / CUTS) / 2)) < 1e-5; }
+  /** Where a point of it goes, so its steps are drawn straight: `Ledges.toBrink`. */
+  toBrink(x: number, y: number, cell: number, out: [number, number, number, number]): boolean { return this.sample(this.stone, x, y) > 0.45 && this.ledges.toBrink(x, y, cell, out); }
+  /** How high the land is without what's cut finer into it. */
+  plain(x: number, y: number): number { return this.on(this.grid, x, y); }
   private round = new Float64Array(16); private folds = new Float64Array(4);
   /** How much of a slope, or the lip of one, the land is at a corner of its squares: 0 on the level, where a square a metre across will do. */
   private banky(i: number, j: number): number { const { grid: g, n } = this, k = clamp(j, 1, this.h * 2 - 1) * n + clamp(i, 1, n - 2); return ease(0.28, 0.43, Math.hypot(g[k + 1] - g[k - 1], g[k + n] - g[k - n]) / 2); }
@@ -1080,11 +1097,22 @@ export class Land {
     const m = CHUNK * 2, wide = this.world.w * 2, i = s % wide, j = Math.floor(s / wide); if (!this.relief.cuts.has(i, j)) return null;
     for (const { geometry: g } of this.cut[Math.floor(j / m) * Math.ceil(this.world.w / CHUNK) + Math.floor(i / m)] ?? []) { const q = g.userData.squares as Squares, n = q.nth.get(s); if (n !== undefined) return { g, runs: q.runs.map((r) => [r[n], r[n + 1]]) }; } return null;
   }
+  /** Puts the corners of such a square that were moved to the brink of a step back to where the ground is cut, while somebody else draws it by those points; or to the brink again. */
+  private unmove({ g, runs }: { g: THREE.BufferGeometry; runs: [number, number][] }, open: boolean, was?: Uint32Array[]) {
+    const all = g.userData.brinks as Unmoved | undefined; if (!all?.size) return; const out = (g.userData.out ??= new Map()) as Out, { position: p, normal: n } = g.attributes as Record<string, THREE.BufferAttribute>, of = new Set<number>(); let any = false;
+    runs.forEach(([a, b], k) => { for (const v of was ? was[k] : (g.index!.array as Uint32Array).subarray(a, b)) if (all.has(v)) of.add(v); });
+    for (const v of of) {
+      let o = out.get(v); if (open) { if (o) { o.n++; continue; } o = { n: 1, was: [p.getX(v), p.getY(v), p.getZ(v), n.getX(v), n.getY(v), n.getZ(v)] }; out.set(v, o); const [x, y, h, ...d] = all.get(v)!; p.setXYZ(v, x * S, h, y * S); n.setXYZ(v, ...d); }
+      else { if (!o || --o.n) continue; out.delete(v); const [x, h, z, a, b, c] = o.was; p.setXYZ(v, x, h, z); n.setXYZ(v, a, b, c); }
+      any = true; p.addUpdateRange(v * 3, 3); n.addUpdateRange(v * 3, 3);
+    }
+    if (any) p.needsUpdate = n.needsUpdate = true;
+  }
   /** What `corner` tells, for each point of a finely cut square, row by row. False if it's no such square. */
   points(s: number, out: Float32Array): boolean {
     const at = this.cutOf(s); if (!at) return false; const { position: p, normal: n, cover: v, color: c } = at.g.attributes, N = CUTS, ix = this.holes.get(s)?.[0] ?? (at.g.index!.array as Uint32Array).subarray(...at.runs[0]);
     if (ix.length < N * N * 6) return this.between(at.g, ix, out);
-    for (let b = 0; b <= N; b++) for (let a = 0; a <= N; a++) { const k = ix[(Math.min(b, N - 1) * N + Math.min(a, N - 1)) * 6 + (b === N ? (a === N ? 5 : 1) : a === N ? 2 : 0)], o = (b * (N + 1) + a) * 12; out[o] = p.getY(k); for (let q = 0; q < 3; q++) { out[o + 1 + q] = n.array[k * 3 + q]; out[o + 8 + q] = c.array[k * 3 + q]; } for (let q = 0; q < 4; q++) out[o + 4 + q] = v.array[k * 4 + q]; out[o + 11] = 0; } return true;
+    for (let b = 0; b <= N; b++) for (let a = 0; a <= N; a++) { const t = (Math.min(b, N - 1) * N + Math.min(a, N - 1)) * 6, k = ix[t + (b === N ? (a === N ? (ix[t + 2] === ix[t + 4] ? 2 : 5) : 1) : a === N ? (ix[t + 2] === ix[t + 4] ? 5 : 2) : 0)] /* (a square may be halved either way) */, o = (b * (N + 1) + a) * 12; out[o] = p.getY(k); for (let q = 0; q < 3; q++) { out[o + 1 + q] = n.array[k * 3 + q]; out[o + 8 + q] = c.array[k * 3 + q]; } for (let q = 0; q < 4; q++) out[o + 4 + q] = v.array[k * 4 + q]; out[o + 11] = 0; } return true;
   }
   /** The same of a square drawn with every other point: those between lie on its triangles. */
   private between(g: THREE.BufferGeometry, ix: Uint32Array, out: Float32Array): boolean {
@@ -1102,7 +1130,7 @@ export class Land {
     const m = CHUNK * 2, across = Math.ceil(this.world.w / CHUNK), at = this.relief.level(standing.map((s) => ({ x: s.x + 0.5, y: s.y + 0.5, r: s.type in BODY ? BODY[s.type].far / S : 0.8 })));
     for (const c of new Set(at.map(([i, j]) => Math.floor(j / m) * across + Math.floor(i / m)))) this.cutUp(c);
   }
-  private dress(g: THREE.BufferGeometry) { dressBanks(g, this.relief, (i, j, out, o) => this.corner(i, j, out, o), this.patches, this.seasonNow > 1 ? 0.6 : 0.25); } // (late in the year bare rock is wet, and dark beside the snow)
+  private dress(g: THREE.BufferGeometry) { faceBrinks(g, this.seasonNow > 1); dressBanks(g, this.relief, (i, j, out, o) => this.corner(i, j, out, o), this.patches, this.seasonNow > 1 ? 0.6 : 0.25); } // (late in the year bare rock is wet, and dark beside the snow)
 
   /**
    * Land past the edge of the map, so the world doesn't stop at a cliff: the rim carried outward and up into hills, with crags along their tops. A piece a side, so what's behind you
@@ -1187,6 +1215,7 @@ export class Land {
   hole(s: number, open: boolean) {
     const cut = this.cutOf(s), had = this.holes.get(s); if (open && !cut) this.holes.set(s, null); if (!open) this.holes.delete(s);
     if (cut) {
+      if (open !== !!had) this.unmove(cut, open, had ?? undefined);
       const ix = cut.g.index!, all = ix.array as Uint32Array; if (open && !had) this.holes.set(s, cut.runs.map(([a, b]) => all.slice(a, b)));
       cut.runs.forEach(([a, b], k) => { if (open) all.fill(0, a, b); else if (had) all.set(had[k], a); ix.addUpdateRange(a, b - a); }); ix.needsUpdate = true; return;
     }
@@ -1286,7 +1315,7 @@ export class Land {
 
   /** How much higher (or lower) a body goes there than the ground right under it, metres: over a step in rock you rise as you come to it, and don't jump at its edge. */
   eased(x: number, y: number): number {
-    const R = this.relief, i = Math.floor(x * 2), j = Math.floor(y * 2); if (!R.stony(i, j) && !R.boggy(i, j)) return 0; const here = R.cuts.at(x, y); let sum = here;
+    const R = this.relief, i = Math.floor(x * 2), j = Math.floor(y * 2); if (!R.stony(i, j) && !R.boggy(i, j) && !R.pits.in(i, j)) return 0; const here = R.cuts.at(x, y); let sum = here;
     for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, r = k & 1 ? 0.2 : 0.1; sum += R.cuts.at(x + Math.cos(a) * r, y + Math.sin(a) * r); } return sum / 17 - here;
   }
 

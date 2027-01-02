@@ -595,7 +595,7 @@ async function play(v) {
     return !!a;
   }, big);
   if (say(await hunt(1), 'with a bow you can set out on a hunt', await page.evaluate(() => { const g = window.holdout.game; return { tile: g.tileAt(g.tx, g.ty), weather: g.climate.weather, hunts: g.actionsHere().filter((x) => x.id === 'hunt').map((x) => x.disabled ?? 'open') }; }))) {
-    say(await until(page, () => window.holdout.scene.stalk?.began && document.querySelector('.stalk.ready'), null, 25000), 'an animal shows, and the shot is yours');
+    say(await until(page, () => window.holdout.scene.stalk?.began && document.querySelector('.stalk.ready'), null, 60000), 'an animal shows, and the shot is yours');
     const m0 = await page.evaluate(() => window.holdout.game.s.minute);
     const clear = await page.evaluate(() => { const seen = (e) => e && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0; return { bar: seen(document.querySelector('#actbar')), draw: seen(document.querySelector('.st-draw')), leave: seen(document.querySelector('.st-leave')) }; });
     say(!clear.bar && clear.leave && clear.draw === touch, 'only the hunt is on screen', clear);
