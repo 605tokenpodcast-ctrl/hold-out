@@ -4,7 +4,7 @@
  * it draws its own.
  */
 import * as THREE from 'three';
-import { patch, rand, type Patch } from './kit';
+import { ease, patch, rand, type Patch } from './kit';
 import { BIRCH, SNAG, stirred, type Sway } from './wind';
 import { groupShape, model, picture, relief, tiered, type Model, type Picture } from './models';
 
@@ -154,33 +154,34 @@ export function lingonberry(n = 48): THREE.BufferGeometry {
 export const LOW = { lichen: 0, lichenSide: 1, red: 2, redSide: 3, moss: 4, crowSide: 5, crow: 6, frond: 7 } as const;
 /**
  * Something that grows as a low cushion or mat: its picture from above laid over `heads` round heads of it grown together, with dark creases between and an edge that runs out and in; and its picture from the side on `sides` cards round
- * the rim and through the middle, so it ends in itself and not in a line. A metre across and `high` tall. `side`: which square shows it from the side, and how much of that square's height it fills. Further off, a plain dome and six cards.
+ * the rim and through the middle, so it ends in itself and not in a line. A metre across and `high` tall. `side`: which square shows it from the side, and how much of that square's height it fills. Those lean well over, every way, for it's a plant that lies down. Further off, a plain dome and nine cards.
  */
 export function cushion(top: number, side: readonly [number, number], high: number, heads: number, sides = 9, tall = 1.5): THREE.BufferGeometry {
   const r = rand(61 + top), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], near: number[] = [], far: number[] = [], lump = [r() * 6.28, r() * 6.28, r() * 6.28];
   const grown = Array.from({ length: heads }, (_, i) => { const a = i * 2.4 + r() * 0.8, d = 0.40 * Math.sqrt((i + 0.2) / heads); return { x: Math.cos(a) * d, z: Math.sin(a) * d, r: (0.62 + 0.3 * r()) / Math.sqrt(heads), h: (1 - 1.1 * d) * (0.75 + 0.35 * r()) }; });
   const edge = (a: number) => 0.80 + 0.11 * Math.sin(2 * a + lump[0]) + 0.10 * Math.sin(3 * a + lump[1]) + 0.07 * Math.sin(5 * a + lump[2]);
-  const up = (x: number, z: number) => { let h = 0; for (const g of grown) h = Math.max(h, g.h * Math.sqrt(Math.max(0, 1 - ((x - g.x) ** 2 + (z - g.z) ** 2) / (g.r * g.r)))); const d = Math.hypot(x, z) * 2 / edge(Math.atan2(z, x)); return high * (0.68 * h + 0.32) * Math.max(0, 1 - d ** 3); };
+  const head = (x: number, z: number) => { let h = 0; for (const g of grown) h = Math.max(h, g.h * Math.sqrt(Math.max(0, 1 - ((x - g.x) ** 2 + (z - g.z) ** 2) / (g.r * g.r)))); return h; };
+  const up = (x: number, z: number) => { const h = head(x, z), d = Math.hypot(x, z) * 2 / edge(Math.atan2(z, x)); return high * (0.68 * h + 0.32) * (1 - ease(0.30, 1, d)) ** 0.8; }; // (it runs out flat, and its last shoots lie a little over the ground: under it they'd be cut off in a line)
   const dome = (to: number[], rings: readonly number[], n: number, plain: boolean) => {
     const at = pos.length / 3, put = (a: number, d: number) => {
-      const o = edge(a) * d / 2, x = Math.cos(a) * o, z = Math.sin(a) * o, e = plain ? 0.12 : 0.022, h = up(x, z), nx = (up(x - e, z) - up(x + e, z)) / (2 * e) * 0.8, nz = (up(x, z - e) - up(x, z + e)) / (2 * e) * 0.8, l = Math.hypot(nx, 1, nz), k = plain ? 0.92 - 0.2 * d * d : (heads > 12 ? 0.34 : 0.56) + (heads > 12 ? 0.84 : 0.58) * Math.min(1, h / (high * 0.85));
-      pos.push(x, h - 0.05 * d ** 4, z); nor.push(nx / l, 1 / l, nz / l); uv.push((top % 4 + 0.5 + Math.cos(a) * d * 0.495) / 4, (Math.floor(top / 4) + 0.5 + Math.sin(a) * d * 0.495) / 2); col.push(k, k, k);
+      const o = edge(a) * d / 2, x = Math.cos(a) * o, z = Math.sin(a) * o, e = plain ? 0.12 : 0.022, h = up(x, z), nx = (up(x - e, z) - up(x + e, z)) / (2 * e) * 0.8, nz = (up(x, z - e) - up(x, z + e)) / (2 * e) * 0.8, l = Math.hypot(nx, 1, nz), k = plain ? 0.92 - 0.2 * d * d : 0.56 + 0.58 * Math.min(1, h / (high * 0.85));
+      pos.push(x, h + 0.035, z); nor.push(nx / l, 1 / l, nz / l); uv.push((top % 4 + 0.5 + Math.cos(a) * d * 0.495) / 4, (Math.floor(top / 4) + 0.5 + Math.sin(a) * d * 0.495) / 2); col.push(k, k, k);
     };
     put(0, 0); rings.forEach((d, q) => { for (let i = 0; i < n; i++) put((i + (q % 2) / 2) / n * 6.2832, d); });
     for (let i = 0; i < n; i++) { const j = (i + 1) % n; to.push(at, at + 1 + j, at + 1 + i); for (let k = 1; k < rings.length; k++) { const a = at + 1 + (k - 1) * n, b = a + n; if (k % 2) to.push(a + i, a + j, b + i, a + j, b + j, b + i); else to.push(a + i, a + j, b + j, a + i, b + j, b + i); } }
   };
   const card = (to: number[], a: number, d: number, turn: number, h: number) => {
-    const at = pos.length / 3, half = h / side[1] * 0.5 * 0.36, mid = (r() - 0.5) * 0.6, lean = 0.35 * d * h, c = 0.8 + 0.3 * r(), foot = Math.max(0, up(Math.cos(a) * d, Math.sin(a) * d) - h * (sides > 30 ? 0.15 : 0.45)) - 0.02, flip = r() < 0.5 ? -1 : 1;
+    const at = pos.length / 3, half = h / side[1] * 0.5 * 0.36, mid = (r() - 0.5) * 0.6, down = 0.55 + 0.75 * r(), rise = h * Math.cos(down), lean = h * Math.sin(down) * (d > 0.2 || r() < 0.5 ? 1 : -1), sway = h * (r() - 0.5) * 0.9, c = 0.8 + 0.3 * r(), foot = Math.max(0, up(Math.cos(a) * d, Math.sin(a) * d) - h * (sides > 30 ? 0.15 : 0.3)) - 0.01, flip = r() < 0.5 ? -1 : 1;
     for (const v of [0, 1]) for (const q of [-1, 1]) {
-      pos.push(Math.cos(a) * (d + lean * v) + Math.cos(turn) * q * half, foot + h * v, Math.sin(a) * (d + lean * v) + Math.sin(turn) * q * half);
+      pos.push(Math.cos(a) * (d + lean * v) + Math.cos(turn) * (q * half + sway * v), foot + rise * v, Math.sin(a) * (d + lean * v) + Math.sin(turn) * (q * half + sway * v));
       const nx = Math.cos(a) * d * 0.8, nz = Math.sin(a) * d * 0.8, l = Math.hypot(nx, 1, nz); nor.push(nx / l, 1 / l, nz / l);
       uv.push((side[0] % 4 + 0.5 + mid + q * 0.18 * flip) / 4, (Math.floor(side[0] / 4) + 0.985 - v * side[1]) / 2); const k = c * (v ? 1 : 0.62); col.push(k, k, k);
     }
     to.push(at, at + 1, at + 2, at + 1, at + 3, at + 2);
   };
   dome(near, heads > 6 ? [0.2, 0.38, 0.56, 0.72, 0.87, 1] : [0.35, 0.7, 1], heads > 6 ? 15 : 11, false);
-  for (let i = 0; i < sides; i++) { const a = i * 2.4 + r() * 0.5, d = 0.45 * edge(a) * Math.sqrt((i + 0.6) / sides); card(near, a, d, a + 1.5708 + (r() - 0.5) * 2.6, high * tall * (0.75 + 0.5 * r()) * (1 - 0.35 * d)); }
-  dome(far, [0.6, 1], 7, true); for (let i = 0; i < 6 && sides; i++) card(far, i * 2.4, 0.07 + 0.045 * i, i * 1.05 + 0.3, high * tall);
+  for (let i = 0; i < sides; i++) { const a = i * 2.4 + r() * 0.5, d = 0.45 * edge(a) * Math.sqrt((i + 0.6) / sides); card(near, a, d, a + 1.5708 + (r() - 0.5) * 2.6, high * tall * (0.5 + 0.7 * r())); }
+  dome(far, [0.6, 1], 7, true); for (let i = 0; i < 9 && sides; i++) card(far, i * 2.4, 0.16 + 0.03 * i, i * 2.4 + 1.5708 + (r() - 0.5) * 1.6, high * tall);
   return twoWays(pos, nor, uv, col, near, far);
 }
 /** A fern: fronds in a ring that go up like the sides of a vase and arch over, each folded a little along its rib, the oldest already lying low round it. A metre and a half across; further off, fewer and plainer. */
@@ -205,12 +206,12 @@ export function ferns(n = 13, few = 7): THREE.BufferGeometry {
 
 /**
  * A whole patch of something low (`squares` of the plants' picture, in turn), for open ground too far off to make out one tuft from the next: `n` flat cards over `wide` metres, each about `high` tall. It takes the place of the single
- * tufts and bushes where those leave off, so a meadow goes on being one.
+ * tufts and bushes where those leave off, so a meadow goes on being one. `lean`: how far over to any side its cards may hang (brush is twigs every way, not one round bush).
  */
-export function drift(squares: readonly number[], n: number, wide: number, high: number, full = 1): THREE.BufferGeometry {
+export function drift(squares: readonly number[], n: number, wide: number, high: number, full = 1, lean = 0.3): THREE.BufferGeometry {
   const r = rand(51 + squares[0] * 7 + n), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], ix: number[] = [];
   for (let i = 0; i < n; i++) {
-    const a = i * 2.4 + r(), d = wide / 2 * Math.sqrt((i + 0.3) / n), h = high * (0.7 + 0.6 * r()), half = h * (0.5 + 0.12 * r()) / full, turn = i * 1.05 + r() * 0.7, k = squares[i % squares.length], flip = r() < 0.5 ? -1 : 1, lx = (r() - 0.3) * 0.3 * h, lz = (r() - 0.5) * 0.3 * h, c = 0.82 + 0.34 * r();
+    const a = i * 2.4 + r(), d = wide / 2 * Math.sqrt((i + 0.3) / n), h = high * (0.7 + 0.6 * r()), half = h * (0.5 + 0.12 * r()) / full, turn = i * 1.05 + r() * 0.7, k = squares[i % squares.length], flip = r() < 0.5 ? -1 : 1, lx = (r() - (lean > 0.5 ? 0.5 : 0.3)) * lean * h, lz = (r() - 0.5) * lean * h, c = 0.82 + 0.34 * r();
     for (const v of [0, 1]) for (const q of [-1, 1]) {
       pos.push(Math.cos(a) * d + q * half * Math.cos(turn) + lx * v, h * v - 0.03, Math.sin(a) * d + q * half * Math.sin(turn) + lz * v);
       nor.push(0, 1, 0); uv.push((k % 4 + 0.5 + q * 0.48 * flip) / 4, (Math.floor(k / 4) + 0.985 - v * 0.96 * full) / 4); col.push(...Array(3).fill(c * (v ? 1 : 0.6)));
