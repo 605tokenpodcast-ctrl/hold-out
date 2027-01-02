@@ -3,7 +3,7 @@ import { Person } from '../src/people'; import { loadWalks, SOON, walks } from '
 
 /** Someone who's told to go at `v` metres a second toward `to` (0 is north), moved as the rules and World3D.momentum() would, and drawn as World3D.glide() would. */
 type Told = (t: number) => { v: number; to: number };
-interface Row { t: number; off: number; v: number; is: string; held: boolean[]; feet: { x: number; z: number; y: number }[]; land: Landing[]; pelvis: number[]; head: number[]; toeL: number[]; toeR: number[] }
+interface Row { t: number; off: number; v: number; is: string; held: boolean[]; feet: { x: number; z: number; y: number }[]; land: Landing[]; pelvis: number[]; head: number[]; toeL: number[]; toeR: number[]; legs: number[][] }
 function go(told: Told, T: number, dt = 1 / 60, extra = {}): Row[] {
   const p = new Person('you'), C = new Coast(), Y = new Swing(), V = new THREE.Vector3(), off = { x: 0, z: 0 }, out: Row[] = [], bones = (p.root.children[0] as THREE.SkinnedMesh).skeleton.bones;
   let x = 0, z = 0, yaw = 0, hx = 0, hz = -1, gain = 0, had = 0;
@@ -18,7 +18,7 @@ function go(told: Told, T: number, dt = 1 / 60, extra = {}): Row[] {
     p.root.position.set(x + off.x, 0, z + off.z); p.root.rotation.y = yaw;
     p.update(dt, t * 1000, { stride: null, speed: 0, going: { on, ahead: () => { const A = C.ahead(SOON, off, on ? -Math.sin(d.to) * d.v : 0, on ? -Math.cos(d.to) * d.v : 0, on), Q = Y.ahead(SOON, yaw, on ? d.to : yaw); return A.map((a, i) => ({ x: x + off.x + a.x, z: z + off.z + a.z, yaw: Q[i] })); } }, ...extra });
     p.root.updateMatrixWorld(true); const at = (n: string) => bones[BONE[n]].getWorldPosition(V).toArray();
-    out.push({ t, off: Math.hypot(off.x, off.z), v: C.rolling, is: p.walker.playing, held: p.walker.feet.map((f) => f.held), feet: p.walker.feet.map((f) => ({ x: f.x, z: f.z, y: f.y })), land: p.landings(), pelvis: at('pelvis'), head: at('head'), toeL: at('toeL'), toeR: at('toeR') });
+    out.push({ t, off: Math.hypot(off.x, off.z), v: C.rolling, is: p.walker.playing, held: p.walker.feet.map((f) => f.held), feet: p.walker.feet.map((f) => ({ x: f.x, z: f.z, y: f.y })), land: p.landings(), pelvis: at('pelvis'), head: at('head'), toeL: at('toeL'), toeR: at('toeR'), legs: ['shinL', 'footL', 'toeL', 'shinR', 'footR', 'toeR'].map(at) });
   }
   p.dispose(); return out;
 }
@@ -51,6 +51,15 @@ describe('going about on foot', () => {
       // (Falling free is 10; a foot put down at a run is 300 and more in the recordings themselves.)
       expect(jolt(r, 'pelvis'), `${name}: hips`).toBeLessThan(170); expect(jolt(r, 'head'), `${name}: head`).toBeLessThan(330); for (const n of ['toeL', 'toeR'] as const) expect(jolt(r, n), `${name}: ${n}`).toBeLessThan(800);
       for (const o of r) { expect(o.pelvis[1], `${name}: hips at ${o.t}`).toBeGreaterThan(0.72); expect(o.pelvis[1]).toBeLessThan(1.15); for (const f of o.feet) expect(f.y, `${name}: under the ground at ${o.t}`).toBeGreaterThan(-0.005); }
+    }
+  }, 30000);
+  it('puts no boot or shin through the other, whichever way you turn', async () => {
+    await loadWalks(); const A = new THREE.Vector3(), B = new THREE.Vector3(), L = new THREE.Line3(), at = new THREE.Vector3();
+    const apart = (a: number[], b: number[], c: number[], d: number[]) => { L.start.fromArray(c); L.end.fromArray(d); let m = 9; for (let i = 0; i <= 8; i++) { A.fromArray(a).lerp(B.fromArray(b), i / 8); m = Math.min(m, L.closestPointToPoint(A, true, at).distanceTo(A)); } return m; };
+    const quarter = (to: number): [Told, number] => [(t) => ({ v: t > 1 && t < 1.2 ? 1.3 : 0, to: t > 0.8 ? to : 0 }), 3];
+    for (const [name, [told, T]] of Object.entries({ ...WAYS, 'a quarter left': quarter(Math.PI / 2), 'a quarter right': quarter(-Math.PI / 2) })) for (const o of go(told, T)) {
+      const [sL, fL, tL, sR, fR, tR] = o.legs, near = Math.min(apart(sL, fL, sR, fR), apart(fL, tL, fR, tR), apart(sL, fL, fR, tR), apart(sR, fR, fL, tL));
+      expect(near, `${name}: one leg in the other at ${o.t.toFixed(2)} s (${o.is})`).toBeGreaterThan(0.08); // (from the middle of one to the middle of the other: a boot is 0.1 wide)
     }
   }, 30000);
   it('has every recording the other way about as well', async () => {
