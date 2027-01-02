@@ -9,8 +9,7 @@ import file from './art/beasts.bin?url';
 import lie from './art/lie.json';
 import { OUTLINE, SHADED, WINTER, combedMat, furShape, layered, pale, skied } from './fur';
 import { apart, clamp, patch, moves } from './kit';
-import { DETAIL, JOINTED, groomed, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
-import { skinnedPicture } from './skinned';
+import { DETAIL, JOINTED, flay, groomed, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
 import { packed } from './packed';
 
 export type Beast = CritterKind | 'bear' | 'deer' | 'wolf' | 'jay' | 'raven' | 'grouse';
@@ -158,7 +157,7 @@ function builtMat(kind: Built, part: string, w: Look, plain?: { value: number },
   if (part === B.wet) return patch(new THREE.MeshLambertMaterial({ color: part === 'nose' ? 0x1d1a1b : 0x0c0909 }), { ...show, key: 'beast-nose', shine: { gloss: '0.7' } });
   const lets = kind === 'eagle' && part === 'tail'; // a white tail lets the light through, seen from below
   if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ color, vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, ...(loose && { vpars: show.vpars + OUTLINE.vpars, vmain: show.vmain + OUTLINE.vmain, pars: show.pars + OUTLINE.pars, color: show.color + (kind === 'otter' ? 'if (vThin < 0.5) diffuseColor.a *= smoothstep(0.3, 0.05, abs(dot(normalize(vWN), normalize(uEye - vWP))));' : OUTLINE.color) + (kind === 'hare' ? 'if (vThin < 0.5) diffuseColor.rgb *= mix(1.0, 0.75 / max(dot(texture2D(map, vMapUv).rgb, vec3(0.333)), 0.1), 0.85);' : '') }), ...(kind === 'hare' && !groomed(name) && { color: `${show.color} diffuseColor.rgb *= mix(1.0, 0.6 / max(dot(texture2D(map, vMapUv).rgb, vec3(0.333)), 0.1), 0.55);` }), key: kind === 'hare' ? 'hare-coat' : kind === 'otter' ? 'otter-coat' : `${raven ? 'raven' : 'moose'}-coat${sort}${loose ? '-outline' : ''}${lets ? '-lets' : ''}`, ...(kind === 'otter' && { shine: { gloss: '0.4' } }), soft: true, glow: lets ? sheen + ' if (vWP.y > uEye.y) outgoingLight += diffuseColor.rgb * (uSkyC * 0.5 + uSunC * 0.3);' : sheen + gloss, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
-  return patch(new THREE.MeshLambertMaterial({ color, map: picture(name), ...relief(`${name}_n`) }), { ...show, ...(as && { color: `${show.color} ${FLESH}` }), plain, glow: kind === 'otter' ? sheen + SLICK : sheen + gloss, key: kind === 'otter' ? 'otter-wet' : raven ? `raven${sort}` : `moose${as ? '-left' : ''}${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4, ...(kind === 'otter' && { gloss: '0.45' }) } });
+  return patch(new THREE.MeshLambertMaterial({ color, map: picture(name), ...relief(`${name}_n`) }), { ...show, ...(as && { color: `${show.color} ${FLESH}` }), plain, glow: kind === 'otter' ? sheen + SLICK : sheen + gloss, key: kind === 'otter' ? 'otter-wet' : raven ? `raven${sort}` : `moose${as ? '-left' : ''}${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? { gloss: '0.42 * smoothstep(1.7, 3.2, diffuseColor.r / max(diffuseColor.g, 0.002))' } : { wet: B.matte ? 0.12 : 0.4, ...(kind === 'otter' && { gloss: '0.45' }) } });
 }
 /** The coats and plumages that were combed for it (./fur.ts): how long it is where there are no locks (metres), how much it shines, from how near (metres) it's drawn, and the rest as in `combedMat`. The otter has none: its coat is wet and lies flat, and shines (`SLICK`). */
 const HAIR: Partial<Record<Built, { nap: number; gleam: number; near: number; sky?: [number, number]; deep?: number; dark?: number }>> = {
@@ -180,16 +179,17 @@ function furOver(kind: Built, look: Look, away: () => number, as?: Left) {
  */
 export function remains(kind: 'moose' | 'deer', as: Left, bare = false): { root: THREE.Group; fur: () => void; dispose: () => void } | null {
   const plain = { value: 0 }, look: Look = { show: { value: 1 }, shine: { value: 0 }, white: { value: 0 } }, made = builtParts(kind, null, true, as), root = new THREE.Group(); if (!made) return null;
-  const away = () => apart(root.position), far = () => { const d = away(); return d < 9 ? Math.min(DETAIL.least, 1) : Math.max(DETAIL.least, d < 26 ? 1 : 2); }, mats: THREE.Material[] = [], flesh = bare ? skinnedPicture(picture(as)) : null; let coat: THREE.Mesh | null = null;
+  const away = () => apart(root.position), far = () => { const d = away(); return d < 9 ? Math.min(DETAIL.least, 1) : Math.max(DETAIL.least, d < 26 ? 1 : 2); }, mats: THREE.Material[] = []; let gone = false, coat: THREE.Mesh | null = null;
   for (const [part, g] of made) {
-    if (flesh && part === 'coat') continue;
-    const m = builtMat(kind, part, look, part === 'hide' ? (flesh ? { value: 0 } : plain) : undefined, as), o = ranged(new THREE.Mesh(g, m), far, 9, part === 'hide' && !flesh ? plain : undefined); // (skinned, it has only its picture)
-    if (flesh && part === 'hide') (m as THREE.MeshLambertMaterial).map = flesh;
+    if (bare && part === 'coat') continue;
+    const m = builtMat(kind, part, look, part === 'hide' ? (bare ? { value: 0 } : plain) : undefined, as), o = ranged(new THREE.Mesh(g, m), far, 9, part === 'hide' && !bare ? plain : undefined); // (skinned, it has only its picture)
+    if (bare && part === 'hide') void flay(kind).then(() => { if (!gone) Object.assign(m, { map: picture(`${kind}flay`), ...relief(`${kind}flay_n`) }); }, () => {});
     mats.push(m); root.add(o); o.receiveShadow = true; o.castShadow = part === 'hide'; if (part === 'coat') coat = o;
   }
+  if (!bare && as.endsWith('cut')) flay(kind).catch(() => {}); // (its hide comes off next: there by then)
   const wool = bare ? null : furOver(kind, look, away, as), over = wool && new THREE.Mesh(wool.shape, wool.mat);
   if (over) { wool.ready(over); mats.push(wool.mat); over.receiveShadow = true; over.visible = false; root.add(over); }
-  return { root, fur: () => { if (over) over.visible = wool!.many() > 0; if (coat) coat.visible = FUR.layers > 0 && away() < BUILT[kind].coat; }, dispose: () => { root.removeFromParent(); flesh?.dispose(); for (const m of mats) m.dispose(); } };
+  return { root, fur: () => { if (over) over.visible = wool!.many() > 0; if (coat) coat.visible = FUR.layers > 0 && away() < BUILT[kind].coat; }, dispose: () => { gone = true; root.removeFromParent(); for (const m of mats) m.dispose(); } };
 }
 
 

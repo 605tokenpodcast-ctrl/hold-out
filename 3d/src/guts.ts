@@ -75,6 +75,13 @@ export function gutHeap(b: Build, mat: Raw, size: number, k: number) {
   for (let i = 0; i < 4 && k < 0.6; i++) { const a = 1.1 + i * 0.7 + r() * 0.3, d = 0.2 + r() * 0.08; sac([Math.cos(a) * d, 0.09 + r() * 0.05, Math.sin(a) * d], [0.055, 0.02, 0.04], '#a08d74', r() * 3, 0.2, i + 7); }
 }
 
+/** The heap's shape let down on the ground it lies on, corner by corner, so that it stands off it nowhere: `m` is where it lies, by the slope at its middle. */
+export function draped(shape: THREE.BufferGeometry, m: THREE.Mesh, floor: (x: number, y: number) => number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry(), p = shape.attributes.position, out = new Float32Array(p.count * 3), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0).applyQuaternion(m.quaternion), o = m.position, c = o.y - 0.004;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); v.set(x, 0, z).applyMatrix4(m.matrix); out[i * 3] = x; out[i * 3 + 1] = y + (floor(v.x / S, v.z / S) - c - (v.y - o.y)) * up.y / m.scale.y; out[i * 3 + 2] = z; }
+  for (const [n, a] of Object.entries(shape.attributes)) if (n !== 'position') g.setAttribute(n, a); g.setAttribute('position', new THREE.BufferAttribute(out, 3)); g.setIndex(shape.index); Object.assign(g.userData, shape.userData); return g;
+}
+
 /** The heap, its snow, and the steam. All of it goes with what's in the run. */
 export class Guts {
   readonly group = new THREE.Group();
@@ -99,7 +106,8 @@ export class Guts {
       const m = this.heap = ranged(new THREE.Mesh(this.shape ??= groupShape(model('guts')!.groups.get('guts')!), this.mat3d), () => { const d = apart(m.position); return Math.max(DETAIL.least, d < 7 * big ? 0 : d < 20 ? 1 : 2); }, 9, PLAIN), w = big * (1 - 0.42 * k); m.castShadow = m.receiveShadow = true; OLD.value = k; this.mat3d.normalScale.set(1 + k, -1 - k);
       // It lies as the ground does under it.
       const r = 0.3 * big, at = (a: number, b: number) => this.floor(p.x + a * r / S, p.y + b * r / S), up = new THREE.Vector3(at(-1, 0) - at(1, 0), 2 * r, at(0, -1) - at(0, 1)).normalize();
-      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn)); m.scale.set(w, w * (1 - 0.38 * k) / (1 - 0.1 * k), w); m.position.set(MIDDLE[0] * w, 0, MIDDLE[1] * w).applyQuaternion(m.quaternion).add(new THREE.Vector3(p.x * S, y + 0.01, p.y * S)); // (on what bled out of it, not in it)
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn)); m.scale.set(w, w * (1 - 0.38 * k) / (1 - 0.1 * k), w); m.position.set(MIDDLE[0] * w, 0, MIDDLE[1] * w).applyQuaternion(m.quaternion).add(new THREE.Vector3(p.x * S, y + 0.004, p.y * S));
+      m.updateMatrix(); m.geometry = draped(this.shape, m, this.floor);
     } else { const b = new Build(); gutHeap(b, this.mat, big, k); this.heap = b.group(true, true); this.heap.position.set(p.x * S, y - 0.02, p.y * S); this.heap.rotation.y = turn; }
     this.snow = stain(p.x * S, p.y * S, (big > 1 ? 2.0 : 1.4), 0.7 + t.x, (t.x * 7 + t.y * 3) % 40, this.floor, { trod: 1, old: k });
     this.group.add(this.heap, this.snow);
@@ -117,7 +125,7 @@ export class Guts {
     if (c) { const big = c.kind === 'moose', opening = doing === 'dress' || doing === 'skin' || doing === 'haul', k = steamOf(g.air, m - (c.at ?? -1e9), opening ? 'opening' : c.whole ? 'whole' : 'opened'), a = lieOf(c.x, c.y), off = (big ? 0.35 : 0.2) / S; put(c.x + 0.5 + Math.cos(a) * off, c.y + 0.5 - Math.sin(a) * off, big ? 0.7 : 0.42, big ? 0.6 : 0.34, k * (big ? 1 : 0.8)); }
     const h = this.at; if (h && this.seen) put(h.x, h.y, this.kind === 'moose' ? 0.4 : 0.25, this.kind === 'moose' ? 0.45 : 0.28, steamOf(g.air, m - this.seen.at + 20, 'opened'));
   }
-  private clear() { if (this.heap) { if (this.heap instanceof THREE.Mesh) this.heap.removeFromParent(); else dispose(this.heap); } if (this.snow) { this.snow.removeFromParent(); this.snow.geometry.dispose(); (this.snow.material as THREE.Material).dispose(); } this.heap = this.snow = null; }
+  private clear() { if (this.heap) { if (this.heap instanceof THREE.Mesh) { this.heap.removeFromParent(); this.heap.geometry.dispose(); } else dispose(this.heap); } if (this.snow) { this.snow.removeFromParent(); this.snow.geometry.dispose(); (this.snow.material as THREE.Material).dispose(); } this.heap = this.snow = null; }
   dispose() { this.clear(); this.stuff?.dispose(); this.shape?.dispose(); this.group.removeFromParent(); }
 }
 
