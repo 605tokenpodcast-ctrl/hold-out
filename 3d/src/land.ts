@@ -558,11 +558,12 @@ export class Land {
         vec3 even = vec3(dot(t, vec3(0.33))); diffuseColor.rgb *= mix(even, t, 0.85) * mix(even, t, 0.2) * mix(vec3(5.2), vec3(5.35, 5.0, 5.9), (w.x + w.y) * (1.0 - off)) * (0.55 + g2 * 0.95);
         diffuseColor.rgb *= max(0.12, 1.0 + 2.6 * (tuft.r - 0.5) * off); if (off > 0.01) gLie += (texture(uLean, vec3(vWP.xz * 0.13, 1.0)).rg - 0.502) * off * 1.2;
         // Under the birches and round them lie their leaves, over each other: the last to fall yellow yet, those under them brown, and whole ones left out where there are fewer.
+        float tips = gH;
         if (dist < 90.0 && uSnow < 0.9) {
           float lie = texture(uLean, vec3((vWP.xz - uHeath.xy) / uHeath.zw, 8.0)).r * mix(0.72, 1.1, uLate) + (g1 - 0.5) * 0.85 + (g2 - 0.5) * 1.5 - 0.1 - 0.45 * w.w, soft = 0.04 + 0.4 * smoothstep(8.0, 45.0, dist);
           if (lie > 0.02 - soft && steep < 0.9) {
             vec2 lf = texture(uLean, vec3(turned * ${(1 / 0.52 / CARPET).toFixed(4)}, 7.0)).rg; float on = smoothstep(-soft, soft, min(lie, 0.94) - lf.g) * smoothstep(0.0, 0.1, lie) * (1.0 - steep) * (1.0 - 0.7 * mk.b) * smoothstep(0.02, 0.10, vWP.y);
-            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.46, 0.25, 0.035), vec3(0.15, 0.078, 0.034), smoothstep(0.02, 0.42, lf.g + 0.35 * uLate + (g1 - 0.5) * 0.3 - (g2 - 0.5) * 0.5)) * lf.r * 2.0, on); gLie *= 1.0 - 0.6 * on;
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.46, 0.25, 0.035), vec3(0.15, 0.078, 0.034), smoothstep(0.02, 0.42, lf.g + 0.35 * uLate + (g1 - 0.5) * 0.3 - (g2 - 0.5) * 0.5)) * lf.r * 2.0, on); gLie *= 1.0 - 0.6 * on; tips = mix(tips, 0.95 - 0.9 * lf.g, on);
           }
         }
         // Wet at the water's edge, and dark under it.
@@ -622,6 +623,7 @@ export class Land {
             gMelt = slush * cover * (1.0 + 0.3 * bare * smoothstep(0.75, 0.5, e)); cover *= 1.0 - bare;
           }
         }
+        if (dist < 24.0 && cover < 0.99) { float soft = 0.10 + 0.018 * dist, thin = smoothstep(0.5 - soft, 0.5 + soft, cover + (0.5 - tips) * 3.8 * cover * (1.0 - cover)); cover = mix(thin, cover, smoothstep(10.0, 24.0, dist)); snow *= 0.86 + 0.14 * cover; } // where it's thin, leaves and stones come up through it one by one: it's never thin paint over them
         cover *= gBare; gDrift *= cover * gCalm; snow *= 1.0 - 0.17 * max(trod - sunk, 0.0);
         // Deep winter's thaw: heavy grey snow, water standing dark in its low places, and pocked under the trees. Then it all freezes: a smooth crust in broad plates, a skin of ice on it.
         if (uThaw + uGlaze > 0.0) {
