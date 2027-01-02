@@ -838,7 +838,9 @@ export class Land {
           float drift = uIce < 1.5 ? 0.0 : smoothstep(0.0, 0.13, b.r * 0.85 + s.r * 0.15 + (s.a - 0.5) * 0.12 - mix(0.52, 0.27, smoothstep(0.6, 1.0, uSnow)) + smoothstep(1.2, 0.2, depth) * 0.3);
           float line = 0.0, sheet = 0.0, bub = 0.0; if (uCreek > 0.5) { depth = max(0.0, depth * 2.0 + (s.r - 0.5) * 0.25); drift = uIce < 1.5 ? 0.0 : max(drift, smoothstep(0.16, 0.02, vRun.x + (s.a - 0.5) * 0.12)); } // white along its edges, where there's air under it; and there the snow of the bank comes down over it
           if (drift < 0.99) {
-            line = max(cutAt(f.r, fw * 0.12) * (0.3 + 0.5 * near), cutAt(g.r, fw * 0.021) * 0.55 * smoothstep(7.0, 22.0, away)); bub = f.g * near;
+            // No crack is as wide all along: it runs from a white gash to a hair and is lost, and where it's wide its edges are broken.
+            float much = smoothstep(0.22, 0.72, vnoise(vWP.xz * 0.55) * 0.65 + vnoise(vWP.zx * 1.7 + 9.0) * 0.35); f.r -= 0.026 * (1.0 - much) + (vnoise(vWP.xz * 14.0) - 0.5) * 0.007 * near;
+            line = max(cutAt(f.r, fw * 0.12) * (0.3 + 0.5 * near) * (0.3 + 0.9 * much), cutAt(g.r, fw * 0.021) * 0.55 * smoothstep(7.0, 22.0, away)); bub = f.g * near;
             // Under each crack its broken face goes down into the ice, a pale sheet you see from the side; and the bubbles lie at depths of their own. (Slower devices look once, not five times.)
             if (away < 16.0) {
               vec2 slope = -view.xz / sqrt(max(1.77 - dot(view.xz, view.xz), 0.2)); float fade = 1.0 - smoothstep(9.0, 16.0, away), deep = 0.0;
@@ -851,7 +853,7 @@ export class Land {
                   if (i == 2) deep = t.g * 0.5;
                   if (i == 5) deep = max(deep, textureGrad(uFrost, (vWP.zx + slope.yx * 0.2) * 0.12 + 0.43, dx, dy).g * 0.32);
                 }
-                if (sheet > 0.0) sheet *= 0.85 * (0.55 + 0.45 * vnoise(vWP.xz * 23.0));
+                if (sheet > 0.0) sheet *= (0.35 + 1.1 * much) * (0.55 + 0.45 * vnoise(vWP.xz * 23.0));
               } else { vec4 t = textureGrad(uFrost, (vWP.xz + slope * 0.034) * 0.12, dx * 0.12, dy * 0.12); sheet = smoothstep(0.84, 0.915, t.r) * 0.6; deep = t.g * 0.5; }
               sheet *= fade; bub = max(bub, deep * fade);
             }
@@ -861,7 +863,7 @@ export class Land {
           if (uIce < 1.5) {
             // New ice: black glass, the bed showing through where it's shallow.
             vec3 c = mix(vec3(0.085, 0.10, 0.095), vec3(0.008, 0.016, 0.023), smoothstep(0.1, 1.2, depth));
-            c += line * vec3(0.30, 0.35, 0.37) + sheet * vec3(0.055, 0.085, 0.095) + bub * vec3(0.20, 0.24, 0.26);
+            c += line * vec3(0.52, 0.58, 0.60) + sheet * vec3(0.028, 0.050, 0.058) + bub * vec3(0.20, 0.24, 0.26);
             c = mix(c, vec3(0.55, 0.62, 0.68), smoothstep(0.26, 0.05, depth) * (0.35 + 0.65 * s.a) * 0.6);
             diffuseColor.rgb = c; diffuseColor.a = mix(0.72, 0.97, smoothstep(0.1, 1.0, depth));
             wFres *= 0.85 * (1.0 - line * 0.5);
