@@ -1247,10 +1247,10 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
           vStem = (modelMatrix * vec4(vStem, 1.0)).xyz;`,
   color: `if (uSnow > 0.25 || uRime > 0.0) {
     // Blown snow sticks to the weather side in ragged streaks; frost only whitens what stands out.
-    vec2 q = vec2(vWP.x - vWP.z, vWP.y); float streak = vnoise(q * vec2(7.0, 2.2)) * 0.6 + vnoise(q * vec2(29.0, 11.0)) * 0.4, side = dot(normalize(vWN), vec3(-0.83, 0.35, 0.42));
+    vec2 q = vec2(vWP.x - vWP.z, vWP.y), bent = q + (vec2(vnoise(q * vec2(11.0, 6.0) + 5.0), vnoise(q * vec2(8.0, 5.0) + 31.0)) - 0.5) * vec2(0.16, 0.5); /* (unbent, the noise's squares showed: a slab of snow with straight sides, like a notch in the trunk) */ float streak = 0.5 + 1.2 * ((vnoise(bent * vec2(7.0, 1.7)) - 0.5) * 0.42 + (vnoise(bent * vec2(18.0, 4.7) + 17.0) - 0.5) * 0.33 + (vnoise(q * vec2(41.0, 13.0)) - 0.5) * 0.25), side = dot(normalize(vWN), vec3(-0.83, 0.35, 0.42));
     float stuck = smoothstep(0.69, 0.91, streak * 0.95 + (uSheen > 0.5 ? (vnoise(q * vec2(90.0, 46.0)) - 0.5) * 0.34 : 0.0) + side * 0.24 + (gHigh - 0.5) * 0.42 + 0.06 * smoothstep(1.4, 0.2, vLow)) * smoothstep(0.3, 0.8, uSnow) * (1.0 - 0.75 * uShed);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.10 + 0.32 * smoothstep(0.4, 0.75, streak)));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.80, 0.88) * (0.80 + 0.30 * streak), stuck);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.80, 0.88) * (0.80 + 0.30 * streak), 0.9 * stuck);
   }
   // In the moose's yard the bark has gone too from some, as high as they can get their front teeth in: pale wood, in grooves running up it.
   if (uYard.z > 0.0 && vLow > 0.7 && vLow < 2.7 && distance(vStem.xz, uYard.xy) < uYard.z && h21(floor(vStem.xz * 3.0)) < 0.36) {
