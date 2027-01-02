@@ -16,14 +16,14 @@ import { Mounds, moundsOn, type Mound } from './mounds';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
-import { GRASS, HERBS, REACH, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, redBerries, bitten, LOW, cushion, drift, fallenLeaves, ferns, fireweed, floraMats, floraReady, grassSinks, level, lingonberry, mushrooms, plant, wild } from './flora';
+import { AFTER, GRASS, HERBS, REACH, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, redBerries, bitten, LOW, cushion, drift, fallenLeaves, ferns, fireweed, floraMats, floraReady, posed, grassSinks, level, lingonberry, mushrooms, plant, wild } from './flora';
 import { DETAIL, model, modelReady, ranged, tiered, type Model } from './models';
 import { needleMat } from './needles';
 import { Felled, wayDown, type Fell, type Tree } from './felled';
 import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
 import { Roots } from './roots';
 import { BoulderSnow, capOf, heaped, type Boulders } from './rocks';
-import { heap, onGround, rockMat, scan, scanMat, scanned, type Lay, type Scan } from './scans';
+import { GROUND, heap, onGround, rockMat, scan, scanMat, scanned, type Lay, type Scan } from './scans';
 import type { Textures } from './paint';
 import { BIRCH as BIRCHES, SNAG as SNAGS, SPRUCE as SPRUCES, becalmed, leanAt, stirred, type Sway } from './wind';
 
@@ -41,7 +41,7 @@ function stand(x: number, y: number, r: number, trees: { mesh: THREE.InstancedMe
   const lists = [...new Set(trees.map((t) => t.mesh))].map((mesh) => { const own = trees.filter((t) => t.mesh === mesh), m = new Float32Array(own.length * 16), c = new Float32Array(own.length * 3); own.forEach((t, i) => { m.set(t.m, i * 16); c.set(t.c, i * 3); }); return { mesh, m, c }; });
   return { x, y, r, d: 0, lists };
 }
-interface Kind { near: { geo: THREE.BufferGeometry; mat: THREE.Material; shadow: boolean }[]; far?: { mesh: THREE.InstancedMesh; w: number; h: number; rt: THREE.WebGLRenderTarget }; meshes: THREE.InstancedMesh[]; low?: THREE.InstancedMesh[] }
+interface Kind { pose?: THREE.BufferGeometry; near: { geo: THREE.BufferGeometry; mat: THREE.Material; shadow: boolean }[]; far?: { mesh: THREE.InstancedMesh; w: number; h: number; rt: THREE.WebGLRenderTarget }; meshes: THREE.InstancedMesh[]; low?: THREE.InstancedMesh[] }
 /** Where the camera is (tiles) and what it takes in: `tan` of half its width with room to turn, `pad` tiles kept beside that, `shade` tiles kept all round for the shadows they throw. */
 export interface Eye { x: number; y: number; tan: number; pad: number; shade: number }
 
@@ -59,6 +59,8 @@ function board({ w, h, foot, top, cut }: Shot): THREE.BufferGeometry {
   return g;
 }
 /** Half of them are turned round, so two side by side aren't the same tree. */
+/** How high the ground is at a place in metres, on the same two triangles to a square that it's drawn with (`uGround`: scans.ts). */
+const LAY = `float lay(vec2 p) { ivec2 q = ivec2(floor(p)); vec2 b = p - vec2(q); bool far = b.x + b.y > 1.0; if (far) b = 1.0 - b.yx; float g = texelFetch(uGround, far ? q + 1 : q, 0).r; return g + (texelFetch(uGround, q + ivec2(1, 0), 0).r - g) * b.x + (texelFetch(uGround, q + ivec2(0, 1), 0).r - g) * b.y; }`;
 const BOARD = `vec2 spot = instanceMatrix[3].xz, to = normalize(uEye.xz - spot), aside = vec2(-to.y, to.x), ix = instanceMatrix[0].xz, iz = instanceMatrix[2].xz; float turned = fract(spot.x * 0.37 + spot.y * 0.61) > 0.5 ? 1.0 : -1.0;
           transformed.xz = position.x * turned * vec2(dot(ix, aside), dot(iz, aside)) / length(ix); wpp = instanceMatrix * vec4(transformed, 1.0);
           wnn = vec3(aside * normal.x * turned + to * normal.z, normal.y).xzy; vNormal = normalize((viewMatrix * vec4(wnn, 0.0)).xyz);`;
@@ -69,12 +71,12 @@ const SHADED = 'diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(0.0, 0.55, vMapUv.y);
  * (`bare`, `snowy`). The sun comes in over and between the branches, so every side gets some of it (`any`), and what faces it more (`more`). But a spruce lets none through from right `behind` it.
  */
 export const LEAFY = { bare: 2.1, snowy: 2.3, any: 0.1, more: 0.3 }, SPRUCED = { bare: 1.26, snowy: 1.18, any: 0.10, more: 0.03, behind: [-0.95, -0.25] };
-const distant = (key: 'far' | 'beyond' | 'thicket', kind: string): Patch => {
+const distant = (key: 'far' | 'beyond', kind: string): Patch => {
   const spruce = kind.startsWith('spruce'), k = spruce ? SPRUCED : LEAFY, n = (v: number) => v.toFixed(2);
   const own = spruce ? SPRUCES : kind.startsWith('birch') ? BIRCHES : kind.startsWith('snag') ? SNAGS : { lean: 0, bough: 0.08, sheds: true };
-  const o = { uBare: { value: kind.endsWith('bare') ? 1 : 0 }, uHides: { value: key === 'thicket' ? 1 : 0 } };
+  const o = { uBare: { value: kind.endsWith('bare') ? 1 : 0 } };
   // (One shader for every kind, near the edge of the near wood or beyond it, and one for spruces: what differs is asked for, not written in, for each more there is a run's start waits for.)
-  return { key: spruce ? 'far-spruce' : 'far', soft: true, full: 0, cut: true, ...(!spruce && { haze: 'uBare' }), uniforms: o, pars: 'uniform float uBare;', sway: { ...own, leaf: 0, as: 'board' }, stir: stirred.board, aloof: kind.startsWith('bush') ? 1 : 2.2, vpars: 'uniform vec3 uEye; uniform float uHides;', vmain: `${BOARD} if (uHides > 0.5) transformed *= smoothstep(44.0, 66.0, distance(spot, uEye.xz));`, color: `${SHADED} diffuseColor.rgb *= mix(${n(k.bare)}, ${n(k.snowy)}, clamp(uSnow, 0.0, 1.0)${spruce ? ' * (1.0 - uShed * (1.0 - 0.7 * uRime))' : ''});`,
+  return { key: spruce ? 'far-spruce' : 'far', soft: true, full: 0, cut: true, ...(!spruce && { haze: 'uBare' }), uniforms: o, pars: 'uniform float uBare;', sway: { ...own, leaf: 0, as: 'board' }, stir: stirred.board, aloof: kind.startsWith('bush') ? 1 : 2.2, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: `${SHADED} diffuseColor.rgb *= mix(${n(k.bare)}, ${n(k.snowy)}, clamp(uSnow, 0.0, 1.0)${spruce ? ' * (1.0 - uShed * (1.0 - 0.7 * uRime))' : ''});`,
     light: `${n(k.any)}${spruce ? ` * smoothstep(${SPRUCED.behind.map(n)}, ndl)` : ''} + ${n(k.more)} * max(ndl, 0.0)` };
 };
 /** How far you go (tiles) and turn (radians) before what's in view is picked again. */
@@ -90,7 +92,7 @@ const BRUSHY = (t: Tile, shade: number) => (t === Tile.Bog ? 1.5 : t === Tile.Me
 export const brushDrift = (x: number, y: number) => clamp(0.5 + 0.9 * Math.sin(x * 0.37 + 2.1 * Math.sin(y * 0.29 + 1)) * Math.cos(y * 0.41 - 1.3 * Math.sin(x * 0.23)));
 /** What one bush of it has turned, in leaf and bare. */
 const brushTone = (q: number): [[number, number, number], [number, number, number]] => { const v = 0.8 + ((q >>> 6) & 15) / 32, rust = ((q >>> 12) & 15) / 15, [r, g, b] = TURNS[(q >>> 9) % TURNS.length]; return [[v * r * (0.95 + 0.1 * rust), v * g * (0.85 + 0.3 * rust), v * b], [v * 1.5, v * 1.15, v * 1.1]]; };
-const TURNS: readonly (readonly [number, number, number])[] = [[1, 0.95, 1], [1, 0.7, 0.9], [1.05, 1.5, 1.1], [0.95, 2.0, 1.2], [0.72, 0.8, 1], [0.8, 2.7, 1.7]];
+const TURNS: readonly (readonly [number, number, number])[] = [[1, 0.95, 1], [1, 0.7, 0.9], [1.05, 1.5, 1.1], [0.95, 2.0, 1.2], [0.72, 0.8, 1], [0.85, 1.8, 1.15]];
 /** How a birch stands on a day of the season: in leaf, with its last leaves, bare. */
 const leafOn = (day: number) => (day > 9 ? 'bare' : day > 4 ? 'thin' : 'full');
 export const isTree = (t: string) => t === 'spruce' || t === 'birch' || t === 'snag';
@@ -285,6 +287,7 @@ export class Plants {
     this.makeSnag();
     this.built('stump', 400, [[wild('stump'), 'dead']]); this.built('birchstump', 200, birchStump());
     bush('bush_autumn', Q.bushRed, true); bush('bush_berries', Q.bushThin, true); bush('bush_bare', Q.bushBare, false);
+    for (const n of ['bush_autumn', 'bush_berries', 'bush_bare']) { const k = this.kinds.get(n)!; k.pose = posed(k.near[0].geo); }
     this.built('mushroom', 360, [[mushrooms(), 'wild']]);
     this.built('cattail', 160, [[plant('cattail'), 'reed']]);
   }
@@ -314,7 +317,13 @@ export class Plants {
     // And what goes on where those leave off: grass, tall grass, brush in leaf, brush bare.
     for (const m of this.drifts) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
     this.drifts = ([[drift([SQUARE.fescue, SQUARE.sedge, SQUARE.grass], 7, 2.3, 0.72), 2200], [drift([SQUARE.plumes, SQUARE.grass, SQUARE.plumes, SQUARE.sedge], 6, 2.1, 0.94), 1400], [drift([SQUARE.bushRed, SQUARE.bushThin, SQUARE.bushRed], 14, 2.0, 0.44, 1, 1.2), 1400], [drift([SQUARE.bushBare], 11, 1.7, 0.42), 1400]] as const).map(([geo, n]) => small(geo, M.drift, n));
-    this.fields.clear(); this.fieldKey = '';
+    this.fields.clear(); this.fieldKey = ''; this.brushBeyond();
+  }
+  /** What the brush beyond is drawn as: the patches it goes on from, of fewer and bigger cards, once their pictures are in. */
+  private brushBeyond() {
+    const m = this.beyond[5]; if (!m || !this.mats.brush) return; if (this.brushes.length) return;
+    this.brushes = [drift([SQUARE.bushRed, SQUARE.bushThin, SQUARE.bushRed], 7, 2.0, 0.55, 1, 1.0), drift([SQUARE.bushBare], 6, 1.8, 0.5)];
+    m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.material = this.mats.brush; m.geometry = this.brushes[0]; m.visible = true;
   }
   private more = 0;
   /** The patches on open ground further off than single tufts are drawn (`drift` in flora.ts), by blocks of 8 x 8 tiles. */
@@ -340,19 +349,22 @@ export class Plants {
    * here and thin there, some with their tops broken off, birch in groves, and dead trunks. And the low brush on the map's own far shores, or every
    * wood there would end in one straight row of trunks: it's too small to see from nearer than the small growth reaches.
    */
+  /** Brush in leaf and bare. */
+  private brushes: THREE.BufferGeometry[] = [];
   private makeBeyond() {
     const { w, h, tiles, seed } = this.g.world, R = this.land.relief, r = rand(77), lie = new Noise(seed ^ 0x51), far = (k: string) => this.kinds.get(k)!.far!.mesh, pic = (k: string) => (far(k).material as THREE.MeshLambertMaterial).map;
     // A broken top: the picture cut off aslant.
     const broken = far('spruce1').geometry.clone(), uv = broken.attributes.uv, at = broken.attributes.position; for (let n = at.count / 2, i = n; i < 2 * n; i++) { const k = 0.74 + 0.08 * (i - n) / (n - 1), x = (1.1 - 0.88 * k) / 0.22; uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * x, k); at.setXY(i, at.getX(i) * x, at.getY(i) * k); }
     const o = { alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }, wood = (k: string) => patch(new THREE.MeshLambertMaterial({ map: pic(k), ...o, alphaTest: k.startsWith('spruce') ? 0.32 : 0.2 }), distant('beyond', k));
-    const low = patch(new THREE.MeshLambertMaterial({ map: pic('bush_autumn'), ...o }), distant('thicket', 'bush'));
-    this.beyond = ([[far('spruce0').geometry, wood('spruce0'), 1500], [far('spruce1').geometry, wood('spruce1'), 1300], [broken, wood('spruce1'), 150], [far('birch_full').geometry, wood('birch_full'), 620], [far('snag').geometry, wood('snag'), 130], [far('bush_autumn').geometry, low, 3000], [far('spruce2').geometry, wood('spruce2'), 900], [far('spruce3').geometry, wood('spruce3'), 900]] as [THREE.BufferGeometry, THREE.Material, number][]).map(([g, m, n]) => this.inst(g, m, n, false, 6));
+    this.beyond = ([[far('spruce0').geometry, wood('spruce0'), 1500], [far('spruce1').geometry, wood('spruce1'), 1300], [broken, wood('spruce1'), 150], [far('birch_full').geometry, wood('birch_full'), 620], [far('snag').geometry, wood('snag'), 130], [far('bush_autumn').geometry, wood('bush_autumn'), 6000], [far('spruce2').geometry, wood('spruce2'), 900], [far('spruce3').geometry, wood('spruce3'), 900]] as [THREE.BufferGeometry, THREE.Material, number][]).map(([g, m, n]) => this.inst(g, m, n, false, 6));
+    this.beyond[5].visible = false; this.brushBeyond();
     const count = this.beyond.map(() => 0), by = new Map<number, Parameters<typeof stand>[3]>();
     const grow = (k: number, x: number, y: number, up: number, wide: number, high: number, v: number, warm: number) => {
       const mesh = this.beyond[k], at = (Math.floor(y / 16) + 9) * 64 + Math.floor(x / 16) + 9; if (count[k]++ >= mesh.instanceMatrix.count) return;
-      this.q.setFromAxisAngle(this.up, r() * 6.283); this.m.compose(this.p.set(x * S, up - 0.3, y * S), this.q, this.sc.set(wide, high, wide));
+      this.q.setFromAxisAngle(this.up, r() * 6.283); if (k === 5) this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set(R.at(x - 0.6, y) - R.at(x + 0.6, y), 1.2 * S, R.at(x, y - 0.6) - R.at(x, y + 0.6)).normalize())); // (it lies along the ground)
+      this.m.compose(this.p.set(x * S, up - 0.3, y * S), this.q, this.sc.set(wide, high, wide));
       if (!by.has(at)) by.set(at, []);
-      by.get(at)!.push({ mesh, m: this.m.toArray(), c: k === 5 ? TURNS[Math.floor(warm * TURNS.length)].map((c) => c * v) : k === 3 ? [v, v * (0.92 + warm), v * 0.9] : [v * 0.86 * (1 + warm), v * 0.8, v * 0.8 * (1 - warm)] });
+      by.get(at)!.push({ mesh, m: this.m.toArray(), c: k === 5 ? TURNS[Math.floor(warm * 0.999 * TURNS.length)].map((c) => c * v) : k === 3 ? [v, v * (0.92 + warm), v * 0.9] : [v * 0.86 * (1 + warm), v * 0.8, v * 0.8 * (1 - warm)] });
     };
     for (let i = 0; i < 5200; i++) {
       // A spot on the edge, then some way out from it.
@@ -365,12 +377,13 @@ export class Plants {
       else if (r() < 0.05) grow(2, x, y, up, old * 1.1, old * (1.2 + r() * 0.4), v, warm);
       else { const s = old * (r() < 0.24 ? 0.3 + 0.35 * r() : r() < 0.07 ? 1.5 : 0.92 + 0.42 * r()); grow([0, 1, 6, 7][Math.floor(r() * 4)], x, y, up, s * (0.62 + r() * 0.42), s, v, warm); }
     }
-    for (let i = 0; i < 9000; i++) {
+    for (let i = 0; i < 7000; i++) {
       const x = 2 + r() * (w - 4), y = 2 + r() * (h - 4), k = Math.floor(y) * w + Math.floor(x), t = tiles[k], wet = R.toLake[k];
-      if (t !== Tile.Forest && t !== Tile.Meadow || r() > Math.exp(-wet / 9) * (t === Tile.Forest ? 0.8 : 0.5)) continue;
-      // (not one round bush but a few grown into each other, low and wide, each turned its own colour, from straw to red)
-      const s = 0.7 + 0.8 * r() * r(), n = 1 + Math.floor(r() * 3.4), a = r() * 6.283;
-      for (let j = 0; j < n; j++) { const d = (j - (n - 1) / 2) * 0.52 * s, bx = x + Math.cos(a) * d + (r() - 0.5) * 0.3, by = y + Math.sin(a) * d + (r() - 0.5) * 0.3, k = s * (0.55 + 0.75 * r()); grow(5, bx, by, R.at(bx, by) + 0.15, k * (1.15 + r() * 0.7), k * (0.7 + r() * 0.7), 0.62 + r() * 0.55, r()); }
+      if (t !== Tile.Forest && t !== Tile.Meadow && t !== Tile.Bog || r() > Math.exp(-wet / 12) || this.shingle(x, y) > 0.1) continue;
+      // Where the ground itself is red with it, in drifts wider than they're tall (as near by: BRUSHY), from rust to ochre as the ground is.
+      if (r() > (0.12 + 0.88 * this.land.heath.at(x, y).scrub) * (1 - this.land.shade[k] / 400)) continue;
+      const long = 0.8 + 1.5 * r(), a = r() * 3.14, warm = r(), n = 3 + Math.floor(long * 3);
+      for (let j = 0; j < n; j++) { const u = (r() * 2 - 1) * long, q = (r() * 2 - 1) * 0.6, bx = x + Math.cos(a) * u - Math.sin(a) * q, by = y + Math.sin(a) * u + Math.cos(a) * q; if (bx < 1 || by < 1 || bx > w - 1 || by > h - 1 || Math.hypot(...R.slope(bx, by)) > (tiles[Math.floor(by) * w + Math.floor(bx)] === Tile.Rock ? 0.4 : 0.74)) continue; /* (a tuft laid on a steep face stands on its edge) */ grow(5, bx, by, R.at(bx, by) + 0.28, 1.0 + 0.4 * r(), 0.6 + 0.45 * r(), 0.75 + r() * 0.35, r() < 0.6 ? warm : r()); }
     }
     this.edge = [...by].map(([at, trees]) => stand((at % 64 - 9) * 16 + 8, (Math.floor(at / 64) - 9) * 16 + 8, 12, trees));
   }
@@ -609,7 +622,7 @@ export class Plants {
     for (const [name, k] of this.kinds) {
       if (!k.far) continue;
       scene.clear(); scene.add(amb);
-      for (const p of k.near) scene.add(ranged(new THREE.Mesh(p.geo, stillOf(p.mat)), () => 0));
+      for (const p of k.near) scene.add(ranged(new THREE.Mesh(p === k.near[0] && k.pose || p.geo, stillOf(p.mat)), () => 0));
       const cam = new THREE.OrthographicCamera(-k.far.w / 2, k.far.w / 2, k.far.h, 0, 0.1, 30);
       cam.position.set(0, 0, 12);
       renderer.setClearColor(name.startsWith('spruce') ? (U.snow.value > 0.5 && U.shed.value < 0.5 ? 0x8a98a0 : 0x1c2a16) : name.endsWith('_full') ? 0x9a6a12 : 0x6a6058, 0);
@@ -725,7 +738,7 @@ export class Plants {
     for (const m of this.beyond) m.count = 0;
     for (const k of this.kinds.values()) { for (const m of k.meshes) m.count = 0; for (const m of k.low ?? []) m.count = 0; if (k.far) k.far.mesh.count = 0; }
     const day = g.season, runDay = g.day, list = this.picks, now = (name: string) => this.kinds.get(name)!.far!.mesh.material as THREE.MeshLambertMaterial;
-    this.leaves = `birch_${leafOn(day)}`; (this.beyond[3].material as THREE.MeshLambertMaterial).map = now(this.leaves).map; (this.beyond[5].material as THREE.MeshLambertMaterial).map = now(day > 15 ? 'bush_bare' : day > 7 ? 'bush_berries' : 'bush_autumn').map;
+    this.leaves = `birch_${leafOn(day)}`; (this.beyond[3].material as THREE.MeshLambertMaterial).map = now(this.leaves).map; if (this.brushes.length) { const bare = day > 10 ? 1 : 0; this.beyond[5].geometry = this.brushes[bare]; (this.beyond[5].material as THREE.MeshLambertMaterial).color.setRGB(1 + 0.4 * bare, 1 - 0.1 * bare, 1 + 0.1 * bare); }
     const far = this.edge.filter((q) => (q.d = Math.hypot(q.x - px, q.y - py)) < R + q.r && this.seen(q.x, q.y, q.r));
     list.length = 0;
     const from = (v: number) => Math.max(0, Math.floor((v - R) / 8)), to = (v: number, end: number) => Math.min(end - 1, v + R) / 8, y1 = to(py, g.world.h), x1 = to(px, g.world.w);
@@ -757,7 +770,7 @@ export class Plants {
     list.length = 0;
     this.heaped.lay(this.snowy(px, py, (sp) => this.modelOf(sp, day, runDay)), U.snow.value, !DETAIL.least);
     for (const q of far.sort((a, b) => a.d - b.d)) for (const { mesh, m, c } of q.lists) {
-      const n = Math.min(c.length / 3, mesh.instanceMatrix.count - mesh.count), all = n * 3 === c.length; if (n <= 0) continue;
+      const n = Math.min(DETAIL.least > 1 && mesh === this.beyond[5] ? Math.ceil(c.length / 6) : c.length / 3, mesh.instanceMatrix.count - mesh.count), all = n * 3 === c.length; if (n <= 0) continue;
       (mesh.instanceMatrix.array as Float32Array).set(all ? m : m.subarray(0, n * 16), mesh.count * 16); (mesh.instanceColor!.array as Float32Array).set(all ? c : c.subarray(0, n * 3), mesh.count * 3); mesh.count += n;
     }
     for (const m of this.beyond) send(m);
@@ -811,7 +824,7 @@ export class Plants {
   private open(px: number, py: number, turned: boolean) {
     const R = DETAIL.least > 1 ? 0 : DETAIL.least ? 21 : 30; if (!this.drifts.length) return;
     const g = this.g, w = g.world, look = `${Math.round(U.snow.value * 10)}|${g.season}|${DETAIL.least}`, key = `${px / 2 | 0},${py / 2 | 0}|${look}`; if (key === this.fieldKey && !turned) return;
-    if (!this.fieldKey.endsWith(`|${look}`)) this.fields.clear(); this.fieldKey = key; REACH.value.set(R * S * 0.72, R * S * 0.98);
+    if (!this.fieldKey.endsWith(`|${look}`)) this.fields.clear(); this.fieldKey = key; REACH.value.set(R * S * 0.72, R * S * 0.98, 19, 27); AFTER.value.set(1e5, 2e5, R ? R * S * 0.72 : 40, R ? R * S * 0.98 : 60);
     for (const m of this.drifts) m.count = 0;
     if (R) for (let by = Math.floor((py - R) / 8); by <= (py + R) / 8; by++) for (let bx = Math.floor((px - R) / 8); bx <= (px + R) / 8; bx++) {
       const d = Math.hypot(bx * 8 + 4 - px, by * 8 + 4 - py); if (bx < 0 || by < 0 || bx * 8 >= w.w || by * 8 >= w.h || d > R + 5 || d < 3 || !this.seen(bx * 8 + 4, by * 8 + 4, 6)) continue;
@@ -1034,10 +1047,10 @@ export class Plants {
 
   dispose() {
     for (const { f } of this.falling) f.dispose(); this.falling = [];
-    for (const k of this.kinds.values()) { for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); } if (k.far) { k.far.mesh.geometry.dispose(); (k.far.mesh.material as THREE.Material).dispose(); k.far.mesh.dispose(); k.far.rt.dispose(); } }
+    for (const k of this.kinds.values()) { for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); } k.pose?.dispose(); if (k.far) { k.far.mesh.geometry.dispose(); (k.far.mesh.material as THREE.Material).dispose(); k.far.mesh.dispose(); k.far.rt.dispose(); } }
     for (const m of [...this.small, ...this.smallLow]) if (m) { m.geometry.dispose(); m.dispose(); }
     this.mounds.dispose(); this.heaped.mesh.geometry.dispose(); this.rooted.geo.dispose(); onGround();
-    for (const m of this.beyond) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); }
+    for (const m of this.beyond) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); } for (const g of this.brushes) g.dispose();
     for (const m of Object.values(this.mats)) m.dispose();
   }
 }
@@ -1158,7 +1171,7 @@ const STANDING_SNOW = `{ float lie = smoothstep(0.42, 0.78, normalize(vWN).y + 0
 const CAPPED = `if (gRim > 0.005) { vec3 wn = normalize(vWN), down = vec3(0.0, -1.0, 0.0) + wn * wn.y; normal = normalize(normal + (viewMatrix * vec4(down, 0.0)).xyz * (faceDirection * 0.85 * gRim)); }`;
 /** Round a trunk's foot: moss in the damp months, snow drifted against it in winter, and shade where it meets the ground. */
 const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
-  uniforms: { uYard: YARD, uRoots: { value: 1 } }, vpars: 'uniform vec3 uYard; uniform float uRoots; varying float vLow; varying vec3 vStem;', pars: `uniform vec3 uYard; varying float vLow; varying vec3 vStem; float gHigh = 0.5, gCut = 1.0;
+  uniforms: { uYard: YARD, uRoots: { value: 1 }, uGround: GROUND }, vpars: `uniform vec3 uYard; uniform float uRoots; uniform highp sampler2D uGround; varying float vLow; varying vec3 vStem; ${LAY}`, pars: `uniform vec3 uYard; varying float vLow; varying vec3 vStem; float gHigh = 0.5, gCut = 1.0;
     vec3 moss2(vec2 q) { return vec3(vnoise(q * 9.0), uSheen > 0.5 ? vnoise(q * 31.0) : 0.5, uSheen > 0.5 ? vnoise(q * 120.0) : 0.5); }`,
   vmain: `vLow = transformed.y; vStem = vec3(0.0, 1.0, 0.0);
           // Deep snow buries the spread of the roots (but not of a stump, whose cut would stand out over it like a cap: uRoots 0; nor is a stump ever in the way).
@@ -1168,6 +1181,8 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
           #endif
           transformed.xz *= 1.0 - uRoots * under * smoothstep(0.55, 0.0, transformed.y) * smoothstep(0.4, 0.8, uSnow);
           #ifdef USE_INSTANCING
+            // On a slope each root follows the ground down or up from the trunk: level all round, the ones downhill ended in the air, cut off straight.
+            if (transformed.y < 0.9) { float high = length(instanceMatrix[1].xyz), d = clamp(lay((modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xz) - lay((modelMatrix * instanceMatrix[3]).xz), -1.1, 0.7) * smoothstep(0.9, 0.0, transformed.y); if (transformed.y < -0.3) d -= 0.5; /* (its lowest ring goes deep, for a bank cut away under it) */ transformed.y += d / high; wpp.y += d; }
             vLow *= length(instanceMatrix[1].xyz); vStem = (instanceMatrix * vec4(vStem, 1.0)).xyz;
           #endif
           vStem = (modelMatrix * vec4(vStem, 1.0)).xyz;`,
