@@ -182,8 +182,8 @@ export class Plants {
   readonly standing: Spot[] = []; picked = 0;
   /** The shade where each of those meets the ground (#168). */
   *footing(): Iterable<Contact> {
-    const deep = heaped(U.snow.value); // which throws light back into the shade, and is heaped against boulders
-    for (const sp of this.standing) { const [long, wide, dark] = FOOTING[sp.o.type], cut = isTree(sp.o.type) && this.g.amountOf(sp.o) <= 0 ? 0.75 : 1; yield { x: sp.x, z: sp.z, long: long * sp.s * cut, wide: wide * sp.s * cut, turn: sp.r, dark: sp.o.type === 'bush' && this.g.day > 15 ? dark * 0.5 : sp.o.type === 'rocks' ? dark * (1 - clamp(deep * 5)) : dark * (1 - 0.4 * deep) }; }
+    const deep = heaped(U.snow.value); // which throws light back into the shade, and is heaped against boulders and fallen trees: over the shade, which would end along its edge in a line
+    for (const sp of this.standing) { const [long, wide, dark] = FOOTING[sp.o.type], cut = isTree(sp.o.type) && this.g.amountOf(sp.o) <= 0 ? 0.75 : 1; yield { x: sp.x, z: sp.z, long: long * sp.s * cut, wide: wide * sp.s * cut, turn: sp.r, dark: sp.o.type === 'bush' && this.g.day > 15 ? dark * 0.5 : sp.o.type === 'rocks' || sp.o.type === 'deadfall' ? dark * (1 - clamp(deep * 5)) : dark * (1 - 0.4 * deep) }; }
   }
   /** Tiles off at which the weather hides everything: nothing's drawn past it. */
   lost = 999;

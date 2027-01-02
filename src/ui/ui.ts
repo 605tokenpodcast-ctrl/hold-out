@@ -795,7 +795,7 @@ export class Ui {
     const nb = (t: string) => SHELTER_SHORT[t].replace('-', '\u2011'); // a non-breaking hyphen keeps "A-frame" on one line
     // (on a narrow phone it breaks before the fire, not in the middle of it)
     const whose = this.touring ? `${this.touring.name}'s` : 'your'; // #124: on a tour it's their camp
-    const beside = this.fromOutside && !!this.scene?.enterable() && !this.scene.inside; // standing at its door: it keeps the weather off you, but what you see is the outside of it
+    const beside = this.fromOutside && !this.scene?.inside && (inside?.type === 'quinzhee' || !!this.scene?.enterable()); // standing at its door (or at a snow shelter's hole, which you're never seen to crawl into): it keeps the weather off you, but what you see is the outside of it
     sb.textContent = inside ? `⛺ ${beside ? 'At' : 'In'} ${whose} ${nb(inside.type)}${beside && !this.touring ? ', sheltered' : ''}${SHOW_VITALS ? ` · +${g.shelterWarmth(inside)}°` : ''}${g.fireInside(inside) ? `\u00a0· 🔥\u00a0fire\u00a0${HEARTHS.includes(inside.type) ? 'inside' : 'in\u00a0front'}` : ''}`
       : nearShelter ? `⛺ Outside ${whose} ${nb(nearShelter.type)}` : '';
     $('#phase').textContent = seasonLine(phaseOf(g.season), iceState(g.season), 22 - g.season, winterNow(s.seed, g.day, g.sky));
