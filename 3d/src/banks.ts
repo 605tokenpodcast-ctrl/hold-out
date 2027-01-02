@@ -23,7 +23,7 @@ type Corner = (i: number, j: number, out: Float32Array, o: number) => void;
 
 /** The finely cut squares of a piece of the map (half tiles, `size` across), or null if it has none. `skip`: ones somebody else draws. */
 export function banks(R: Relief, i0: number, j0: number, size: number, skip?: ReadonlySet<number>): THREE.BufferGeometry | null {
-  const C = R.cuts, N = CUTS, W = R.w * 2, pos: number[] = [], nor: number[] = [], all: number[][] = STEPS.map(() => []), at: number[] = [], made = new Int32Array((size * N + 1) ** 2).fill(-1);
+  const C = R.cuts, N = CUTS, W = R.w * 2, pos: number[] = [], nor: number[] = [], all: number[][] = STEPS.map(() => []), at: number[] = [], made = new Int32Array((size * N + 1) ** 2).fill(-1), squares: Squares = { nth: new Map(), runs: STEPS.map(() => [0]) };
   const is = (i: number, j: number) => C.has(i, j) && !skip?.has(j * W + i);
   const G = R.grid, n = R.n, K = S / N; // (`K`: metres between the points either side of one)
   const put = (x: number, y: number, h: number, nx: number, ny: number, nz: number) => { pos.push(x * S, h, y * S); nor.push(nx, ny, nz); at.push(x, y); return pos.length / 3 - 1; };
@@ -39,13 +39,17 @@ export function banks(R: Relief, i0: number, j0: number, size: number, skip?: Re
     // A hem where it meets a plain square, so no light shows through the join.
     const hem = (to: [number, number], f: (k: number) => number) => { if (is(...to) && to[0] >= i0 && to[1] >= j0 && to[0] < i0 + size && to[1] < j0 + size) return; const low = Array.from({ length: N + 1 }, (_, k) => { const a = f(k); return put(at[a * 2], at[a * 2 + 1], pos[a * 3 + 1] - 0.08, nor[a * 3], nor[a * 3 + 1], nor[a * 3 + 2]); }); STEPS.forEach((e, n) => { for (let k = e; k <= N; k += e) { const a = f(k), b = f(k - e); all[n].push(b, low[k - e], a, a, low[k - e], low[k]); } }); };
     hem([i - 1, j], (k) => point(0, k)); hem([i, j + 1], (k) => point(k, N)); hem([i + 1, j], (k) => point(N, N - k)); hem([i, j - 1], (k) => point(N - k, 0));
+    squares.nth.set(j * W + i, squares.nth.size); all.forEach((l, n) => squares.runs[n].push(l.length));
   }
   if (!all[0].length) return null;
   const g = new THREE.BufferGeometry(), many = pos.length / 3;
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(many * 3), 3)); g.setAttribute('cover', new THREE.BufferAttribute(new Float32Array(many * 4), 4));
-  g.userData.at = Float32Array.from(at); return tiers(g, all);
+  let o = 0; all.forEach((l, n) => { squares.runs[n] = squares.runs[n].map((k) => k + o); o += l.length; });
+  g.userData.at = Float32Array.from(at); g.userData.squares = squares; return tiers(g, all);
 }
+/** Where each of them is in its piece: the how manieth it is, and for each step of detail where the corners of that one start (and the last one's end). */
+export interface Squares { nth: Map<number, number>; runs: number[][] }
 
 /** What they wear, this season. */
 export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N: Noise, damp = 0.25) {

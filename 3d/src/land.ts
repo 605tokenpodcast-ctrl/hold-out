@@ -11,7 +11,7 @@ import { CUT, S, U, patch, clamp, ease, mix, rand, type Patch } from './kit';
 import { DETAIL, groupShape, model, modelReady, ranged } from './models';
 import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
-import { banks, dressBanks, stream } from './banks';
+import { banks, dressBanks, stream, type Squares } from './banks';
 import { Stones, creekStones, shoreStones } from './stones';
 import { BODY } from './eye';
 import { Ledges } from './ledges';
@@ -996,7 +996,20 @@ export class Land {
       const m: THREE.Mesh = ranged(new THREE.Mesh(g, this.ground), () => this.near(m, 6, 18)); m.receiveShadow = true; m.renderOrder = GROUND; this.group.add(m); this.cut[c].push(m);
       if (this.seasonNow >= 0) this.dress(g);
     }
+    for (const [s, had] of [...this.holes]) if (had && Math.floor(Math.floor(s / (this.world.w * 2)) / (CHUNK * 2)) * Math.ceil(this.world.w / CHUNK) + Math.floor(s % (this.world.w * 2) / (CHUNK * 2)) === c) { this.holes.delete(s); this.hole(s, true); this.wornRev++; } // (whoever draws one of them has to ask again)
   }
+  /** The piece a finely cut square is drawn in, and where in it that is. */
+  private cutOf(s: number): { g: THREE.BufferGeometry; runs: [number, number][] } | null {
+    const m = CHUNK * 2, wide = this.world.w * 2, i = s % wide, j = Math.floor(s / wide); if (!this.relief.cuts.has(i, j)) return null;
+    for (const { geometry: g } of this.cut[Math.floor(j / m) * Math.ceil(this.world.w / CHUNK) + Math.floor(i / m)] ?? []) { const q = g.userData.squares as Squares, n = q.nth.get(s); if (n !== undefined) return { g, runs: q.runs.map((r) => [r[n], r[n + 1]]) }; } return null;
+  }
+  /** What `corner` tells, for each point of a finely cut square, row by row. False if it's no such square. */
+  points(s: number, out: Float32Array): boolean {
+    const at = this.cutOf(s); if (!at) return false; const { position: p, normal: n, cover: v, color: c } = at.g.attributes, N = CUTS, ix = this.holes.get(s)?.[0] ?? (at.g.index!.array as Uint32Array).subarray(...at.runs[0]);
+    for (let b = 0; b <= N; b++) for (let a = 0; a <= N; a++) { const k = ix[(Math.min(b, N - 1) * N + Math.min(a, N - 1)) * 6 + (b === N ? (a === N ? 5 : 1) : a === N ? 2 : 0)], o = (b * (N + 1) + a) * 12; out[o] = p.getY(k); for (let q = 0; q < 3; q++) { out[o + 1 + q] = n.array[k * 3 + q]; out[o + 8 + q] = c.array[k * 3 + q]; } for (let q = 0; q < 4; q++) out[o + 4 + q] = v.array[k * 4 + q]; out[o + 11] = 0; } return true;
+  }
+  /** Squares somebody else draws now; of those cut finely, the corners they'd have here. */
+  private holes = new Map<number, Uint32Array[] | null>();
   /** Keeps broken rock level under what stands on it: see `Relief.level`. */
   level(standing: readonly { x: number; y: number; type: string }[]) {
     const m = CHUNK * 2, across = Math.ceil(this.world.w / CHUNK), at = this.relief.level(standing.map((s) => ({ x: s.x + 0.5, y: s.y + 0.5, r: s.type in BODY ? BODY[s.type].far / S : 0.8 })));
@@ -1085,6 +1098,12 @@ export class Land {
   }
   /** Leaves out one of its squares, which someone else draws (pressed.ts), or puts it back. */
   hole(s: number, open: boolean) {
+    const cut = this.cutOf(s), had = this.holes.get(s); if (open && !cut) this.holes.set(s, null); if (!open) this.holes.delete(s);
+    if (cut) {
+      const ix = cut.g.index!, all = ix.array as Uint32Array; if (open && !had) this.holes.set(s, cut.runs.map(([a, b]) => all.slice(a, b)));
+      cut.runs.forEach(([a, b], k) => { if (open) all.fill(0, a, b); else if (had) all.set(had[k], a); ix.addUpdateRange(a, b - a); }); ix.needsUpdate = true; return;
+    }
+    if (this.relief.cuts.has(s % (this.world.w * 2), Math.floor(s / (this.world.w * 2)))) return;
     const m = CHUNK * 2, wide = this.world.w * 2, i = s % wide, j = Math.floor(s / wide), at = this.fine[Math.floor(j / m) * Math.ceil(this.world.w / CHUNK) + Math.floor(i / m)].index!, q = (j % m * m + i % m) * 6, a = j % m * (m + 1) + i % m;
     [a, a + m + 1, a + 1, a + 1, a + m + 1, a + m + 2].forEach((v, k) => at.setX(q + k, open ? 0 : v)); at.addUpdateRange(q, 6); at.needsUpdate = true;
   }
