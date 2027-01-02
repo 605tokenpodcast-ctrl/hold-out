@@ -7,11 +7,13 @@ import * as THREE from 'three';
 import { FLEET, U, clamp, rand } from './kit';
 
 /** Most flakes or drops at once, by pace step. */
-const COUNT = [14000, 12000, 9000, 6500, 4500, 3500, 2500], DRIFT = 420, DBOX = 22, SPLASH = 1500, NEARBY = 8;
+const COUNT = [26000, 21000, 14000, 8000, 4500, 3500, 2500], DRIFT = 420, DBOX = 22, SPLASH = 1500, NEARBY = 8;
 /**
  * Flakes live in two boxes, metres across: a near one, so the air close by is full, and a far one. They repeat over the whole land, so the
  * boxes can stand before the eye instead of round it, and nearly half of them are in sight. Their speeds go in tenths, so the drift can wrap.
  */
+/** Half as wide as a card of several flakes is, in metres, near and far: near by, in a small one, they'd be seen to keep together. */
+const CLUSTER = [0.38, 0.14];
 const NEAR = 6.5, FAR = 26, WRAP = FAR * 10;
 /** Bits of ice in the air of a cold spell, and the box round you they hang in, metres across. */
 const GLINTS = 2400, GBOX = 13;
@@ -27,6 +29,8 @@ export class Falling {
     px: { value: 900 },
     /** The headlamp (its place, its way, its strength) and the nearest fire (its place, its strength): they light what falls near them. */
     lampAt: { value: new THREE.Vector3() }, lampTo: { value: new THREE.Vector3(0, 0, -1) }, lampK: { value: 0 }, fire: { value: new THREE.Vector4() },
+    /** Whether a card of snow further off shows several flakes: 1, or 0 on a slow device. */
+    lots: { value: 1 },
     glint: { value: 0 }, sunD: U.sun, sunC: U.sunCol,
     drift: { value: 0 }, flow: { value: 0 }, flowAt: { value: 0 },
     /** #277: how hard a blizzard is driving just now, 0 (none) to 1 (the worst of a gust). */
@@ -62,11 +66,11 @@ export class Falling {
       }`;
     this.air = new THREE.Mesh(cards(COUNT[0]), new THREE.ShaderMaterial({
       ...look,
-      vertexShader: `attribute vec4 at; uniform float uTime, snow, rain, lampK, gale; uniform vec3 eye, col, snowAt, rainAt, snowV, rainV, lampAt, lampTo; uniform vec4 fire;
-        varying float stretch, wet, many, kind, fuzzy; varying vec3 c; ${card}
+      vertexShader: `attribute vec4 at; uniform float uTime, snow, rain, lampK, gale, lots; uniform vec3 eye, col, snowAt, rainAt, snowV, rainV, lampAt, lampTo; uniform vec4 fire;
+        varying float stretch, wet, many, kind, fuzzy, size; varying vec3 c; ${card}
         void main() {
           float s = at.w, pick = fract(s * 7.31), other = fract(s * 31.7); wet = other * (snow + rain) < rain ? 1.0 : 0.0; alpha = 1.0;
-          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); stretch = 0.0; q = vec2(0.0); c = col; many = kind = fuzzy = 0.0;
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); stretch = 0.0; q = vec2(0.0); c = col; many = kind = fuzzy = 0.0; size = 1.0;
           if (pick >= max(snow, rain)) return;
           float box = s < 0.27 ? ${NEAR.toFixed(1)} : ${FAR}.0, k = 0.7 + 0.1 * floor(fract(s * 91.7) * 7.0);
           vec3 p = at.xyz * ${FAR}.0 + (wet > 0.5 ? rainAt : snowAt) * k, mid = eye - vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) * box * 0.42;
@@ -88,10 +92,17 @@ export class Falling {
           // Most flakes are a few millimetres, a few are clumps. Those close by are out of focus: wider and fainter.
           float hw = wet > 0.5 ? 0.0016 * (1.0 + 11.0 * many) : 0.0024 + 0.0060 * other * other + 0.0020 * gale * other, blur = wet > 0.5 ? 0.0 : 0.010 * max(0.0, 1.0 - z / 4.5), wide = sqrt(hw * hw + blur * blur);
           alpha *= (wet > 0.5 ? 0.26 : 1.9 - 0.55 * gale) * hw / wide * min(1.0, hw / wide * 1.4); fuzzy = blur / wide;
-          gl_Position = card(v, b, wide, 1.0 + 11.0 * many);
+          // So does snow: ten flakes to a card from a few steps off on, where one each left the air between you and the trees nearly empty.
+          if (wet < 0.5 && s >= 0.27 && lots > 0.5 && z > 3.2) { many = smoothstep(3.2, 6.0, z); float thin = 0.8 * z / px; alpha *= min(1.0, wide / thin); float half1 = mix(${CLUSTER[0]}, ${CLUSTER[1]}, smoothstep(5.0, 14.0, z)); size = max(wide, thin) / half1; wide = half1; }
+          gl_Position = card(v, b, wide, wet > 0.5 ? 1.0 + 11.0 * many : 1.0);
         }`,
-      fragmentShader: `uniform float uTime; varying vec2 q; varying float alpha, stretch, wet, many, kind, fuzzy; varying vec3 c;
+      fragmentShader: `uniform float uTime; varying vec2 q; varying float alpha, stretch, wet, many, kind, fuzzy, size; varying vec3 c;
         void main() {
+          if (wet < 0.5 && size < 1.0) {
+            float a = 0.0, lie = 1.0 / (1.0 + stretch / size * 0.2);
+            for (int i = 0; i < 10; i++) { float k = fract(kind * 7.3 + float(i) * 0.618), t = k * 6.2832 + uTime * (k - 0.5); vec2 o = i > 0 ? sqrt(fract(k * 13.7)) * 0.86 * vec2(cos(t), sin(t)) : vec2(0.0), p = vec2(max(abs(q.x - o.x) - stretch, 0.0), q.y - o.y) / (size * (i > 0 ? 0.75 + 0.5 * fract(k * 31.0) : 1.0)); a += smoothstep(1.0, 0.1, length(p)) * (i > 0 ? many : 1.0); }
+            a = min(0.95, a * alpha * lie); if (a < 0.004) discard; gl_FragColor = vec4(c, a); return;
+          }
           if (wet > 0.5) {
             float along = abs(q.x) / (stretch + 1.0), y = q.y * mix(1.0, 12.0, step(0.5, many)), t = q.x / (stretch + 1.0), a = 0.0;
             if (many < 0.5) a = smoothstep(1.0, 0.25, abs(y)) * smoothstep(1.0, 0.5, along);
@@ -173,7 +184,7 @@ export class Falling {
   /** `snow`, `rain`, `drift`: how much of each, 0..1. `blow`: how hard the wind drives it. `level`: the pace step. `glint`: how much the air glitters with ice. `storm`: how much of a blizzard it is, and `gust`: how hard it's gusting (0 in a lull), 0..1. */
   update(dt: number, snow: number, rain: number, drift: number, blow: number, level: number, glint = 0, storm = 0, gust = 0) {
     const u = this.u; u.glint.value = glint; this.ice.visible = glint > 0.02 && level <= 4;
-    u.snow.value = snow; u.rain.value = rain; u.drift.value = drift; u.flow.value = 0.6 + blow * 0.9;
+    u.lots.value = level < 4 ? 1 : 0; u.snow.value = snow; u.rain.value = rain; u.drift.value = drift; u.flow.value = 0.6 + blow * 0.9;
     const hard = u.gale.value = storm * (0.35 + 0.65 * gust); u.snowV.value.set(-(0.45 + blow * 11) * (1 + 0.6 * hard), -(1.0 + blow * 1.6) * (1 - 0.35 * storm), blow * 1.6); u.rainV.value.set(-1.5 - blow * 5, -13, 0.8);
     for (const [at, v] of [[u.snowAt, u.snowV], [u.rainAt, u.rainV]] as const) { const p = at.value.addScaledVector(v.value, dt); p.set(p.x % WRAP, p.y % WRAP, p.z % WRAP); }
     u.flowAt.value = (u.flowAt.value + dt * u.flow.value * 6) % (DBOX * 10);
