@@ -49,11 +49,21 @@ def col_wing(p, n):
     y = p[:, 1]; s = noise(p, 60, 4); s2 = noise(p, 28, 6); c = np.tile(rgb('#6b6158'), (len(p), 1)); c = lay(c, '#40372f', step(0.0, 0.8, s) * 0.7); c = lay(c, '#b3aba1', step(0.1, 0.7, s2) * 0.6); c = lay(c, '#3a332d', step(0.24, 0.17, y) * 0.75); return lay(c, '#4a423b', step(0.45, 0.2, n[:, 0] * np.sign(p[:, 0])) * 0.25)
 def down_wing(V, N):
     t = np.clip((0.41 - V[:, 1]) / 0.33, 0, 1); n = len(V); return 0.036 + 0.03 * t, np.tile(A([0, -1.0, 0.26]), (n, 1)), np.where(t < 0.45, pick(n, ('barred', 0.45), ('streaked', 0.55)), pick(n, ('flight', 0.6), ('flight_barred', 0.4))), (t < 0.46) | ((N[:, 0] * np.sign(V[:, 0]) < 0.42) & (N[:, 2] > -0.2)) | (N[:, 2] > 0.45 - 0.4 * step(0.4, 0.6, t))
-def owl_foot(toe3):
-    """Feathered to the claws."""
-    f = toe3(0.04, 0.085, -0.012, 0.0145, 0.044); return lambda p: f(p) + 0.0008 * noise(p, 150, 2)
+F_TOES = ((-0.62, 0.8), (-0.08, 1.05), (0.5, 0.92), (2.5, 0.62))
+def owl_foot(p):
+    """Feathered to the claws like a snowshoe: a shaggy shank, toes lost in down, and long curved claws out of the ends of them."""
+    m = mirror(p); r = 0.0125; a = A([0.04, r * 1.1, -0.012]); d = limb(m, A([0.04, 0.085, 0.008]), a + A([0, 0.012, 0]), r * 1.5, r * 1.15); q = []
+    for g, l in F_TOES:
+        v = A([np.sin(g), 0, -np.cos(g)]); b = a + v * 0.046 * l * 0.5 + A([0, r * 0.2, 0]); c = a + v * 0.046 * l + A([0, -r * 0.28, 0]); d = smin(d, limb(m, a, b, r * 0.95, r * 0.9), r * 0.5); d = smin(d, limb(m, b, c, r * 0.9, r * 0.66), r * 0.3); q.append((c, v))
+    d = d + 0.0011 * smooth_noise(p * A([1, 0.45, 1]), 190, 3) + 0.0006 * noise(p * A([1, 0.5, 1]), 330, 5)
+    for c, v in q:                                                          # the claws: out of the down, over and down to the bark
+        e = [c + v * 0.004 + A([0, 0.002, 0]), c + v * 0.0125 + A([0, 0.0025, 0]), c + v * 0.0195 + A([0, -0.002, 0]), c + v * 0.0225 + A([0, -0.0085, 0])]
+        for k, (u0, u1) in enumerate(((0.0036, 0.0032), (0.0032, 0.0022), (0.0022, 0.0008))): d = np.minimum(d, limb(m, e[k], e[k + 1], u0, u1))
+    return smax(d, -0.001 - p[:, 1], 0.002)
 def col_foot(p, n):
-    m = mirror(p); far_ = np.hypot(m[:, 0] - 0.04, p[:, 2] + 0.012); c = np.tile(rgb('#544c45'), (len(p), 1)); c = lay(c, '#3a332e', step(0.0, 0.9, noise(p * A([1, 0.5, 1]), 130, 3)) * 0.5); return lay(c, '#1d1815', step(0.0475, 0.052, far_) * step(0.03, 0.02, p[:, 1]) * 0.9)
+    m = mirror(p); o = m - A([0.04, 0, -0.012]); g = np.arctan2(o[:, 0], -o[:, 2]); far_ = np.hypot(o[:, 0], o[:, 2]); l = np.min([np.where(np.abs(np.angle(np.exp(1j * (g - a)))) < 0.45, far_ / b, 9) for a, b in F_TOES], 0)
+    c = np.tile(rgb('#6d665e'), (len(p), 1)); c = lay(c, '#8f877d', step(-0.1, 0.8, smooth_noise(p * A([1, 0.5, 1]), 90, 3)) * 0.7); c = lay(c, '#3f3832', step(0.1, 0.5, smooth_noise(p * A([1, 1.6, 1]), 120, 8)) * 0.55); c = lay(c, '#3a332e', step(-0.3, -0.9, n[:, 1]) * 0.6)
+    return lay(c, '#110e0c', step(0.0535, 0.0555, np.where(l < 9, l, 0)) * step(0.03, 0.022, p[:, 1]))
 def flight_rows():
     """The folded wing's own rows, each lying on the next: primaries, secondaries, greater and middle coverts with pale tips."""
     top, tip = A([W_TOP[2], W_TOP[1]]), A([W_TIP[2], W_TIP[1]]); ax = tip - top; l = np.linalg.norm(ax); ax = ax / l; back = A([0.94, 0.34]); out = []
@@ -66,6 +76,6 @@ def flight_rows():
     return out
 def make(toe3, bill):
     return dict(open='flight_barred', fine={0: [(-0.17, 1), (-0.13, 1.7), (0.13, 1.7), (0.17, 1)], 1: [(0, 1), (0.36, 1), (0.4, 1.7), (0.48, 1.7), (0.49, 2.5), (0.535, 2.5), (0.545, 1.7), (0.66, 1.7)], 2: [(-0.16, 1.3), (-0.06, 1.3), (-0.04, 0.8), (0.16, 0.8)]}, scale=0.45, curl=1.65, even=(0.8, 1.04), vary=0.1, under=0.9, most=dict(body=1400, folded=440), rows=dict(folded=flight_rows()), tail=((0, 0.12, 0.07), 9, 0.265, 0.042, (0, -1.0, 0.24), 'flight_barred', '#6b635b', 0.044), plumage=dict(body=(feathers_of_owl, 0.72, 0.36), folded=(down_wing, 0.46, 0.27)), parts=[
-        ('body', owl_, ((-0.17, 0.0, -0.16), (0.17, 0.66, 0.16)), 0.0027, col_owl, 3400, 0.01), ('folded', owl_wing, ((-0.17, -0.02, -0.14), (0.17, 0.45, 0.2)), 0.004, col_wing, 640, 0.01), ('feet', owl_foot(toe3), ((-0.11, -0.012, -0.1), (0.11, 0.11, 0.07)), 0.0022, col_foot, 420, 0.005, 'body'),
+        ('body', owl_, ((-0.17, 0.0, -0.16), (0.17, 0.66, 0.16)), 0.0027, col_owl, 3400, 0.01), ('folded', owl_wing, ((-0.17, -0.02, -0.14), (0.17, 0.45, 0.2)), 0.004, col_wing, 640, 0.01), ('feet', owl_foot, ((-0.11, -0.012, -0.1), (0.11, 0.11, 0.07)), 0.0012, col_foot, 900, 0.003, 'body'),
         ('beak', bill(OW + A([0, -0.02, -0.103]), OW + A([0, -0.056, -0.1245]), 0.0095, 0.6), ((-0.03, 0.42, -0.18), (0.03, 0.53, -0.09)), 0.0012, '#b0a268', 160, 0.003, 'head'),
         ('eye', eyes(OW + E, E_R), spots(OW + A([0, E[1], E[2]]), 0.066, 0.02, 0.02), 0.0009, '#c8b02c', 200, 0.003, 'head'), ('pupil', owl_pupil, spots(OW + A([0, E[1], E[2] - 0.012]), 0.06, 0.009, 0.0085), 0.0007, '#050403', 90, 0.002, 'head')])

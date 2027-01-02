@@ -152,6 +152,8 @@ export interface Patch {
   vpars?: string; vmain?: string;
   /** Extra code once the joints have moved a corner (`transformed`, before it's seen from the eye). */
   after?: string;
+  /** And just before they do, if there's an `after` that needs to know where it was. */
+  before?: string;
   pars?: string;
   uniforms?: Record<string, THREE.IUniform>;
   /** Code that looks a picture up a little to one side (`gUv`), so that what's painted on it stirs in the wind (`stirred` in ./wind.ts). Needs `sway`. */
@@ -250,7 +252,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           #endif`}
           vWP = (modelMatrix * wpp).xyz; vWN = normalize(mat3(modelMatrix) * wnn);
         }`);
-    if (p.after) sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', `#include <skinning_vertex>\n${p.after}`);
+    if (p.after) sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', `${p.before ?? ''}\n#include <skinning_vertex>\n${p.after}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform vec3 uWork; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC, uBounce, uAir; uniform float uGlowK, uHaze, uMist, uRained, uSheen, uShed, uGlaze, uThaw; float gGloss = 0.0, gGrain = 0.0, gPale = 0.0, gMetal = 0.0;

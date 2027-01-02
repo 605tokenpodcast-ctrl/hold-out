@@ -202,7 +202,7 @@ back once it's let go; grass stays half down where a foot fell for the better pa
 a plant bends; bushes and a spruce's low boughs are pushed aside below head height.
 `drape.ts` is cloth: a net of small weights held together by its threads (XPBD, 300 small steps a second), pushed by the same wind (`FULL` m/s at its hardest) and the eddies in it. Two things are made of it. `pitched.ts` is the tarps: what's tied is in `sheet`'s
 `tied`, what they lie on and what's hauled over them are `Bar`s, so a tarp bellies between its poles but never lets one through, and snow on it weighs it down; only those within 34 m move, and from the third pace step down with half the weights each way.
-`skirt.ts` is the skirt of your coat and the medics': a ring of weights cut from the model (`cut`), hung on the belt, kept off the legs and the ground. How far each weight is from where the joints would have it goes to the shader in a small picture (`uDrape`),
+`skirt.ts` is the skirt of your coat and the medics': a ring of weights cut from the model (`cut`), hung on the belt, kept off the legs and the ground. Where each weight is, and where it was cut, goes to the shader in a small picture (`uDrape`), and the coat's corners are laid on the smooth cloth through them, not on the joints,
 and its shadow's shader reads the same one, so there is one more shader for shadows and no more. Sat right down or lying, it fades back to the joints alone (`amount`); so it does for a moment if it's ever thrown inside out. `tests/drape.check.ts` takes it through every job there is.
 `glow.ts` lays the halo round fires, embers, northern lights and a low sun over the finished picture, on the first three pace
 steps only and never by day. It is not for showing how the survivor is doing.
@@ -214,7 +214,7 @@ how bright it is over all is `BRIGHT`. It's drawn in sheets one behind another (
 ground end it softly. It only reads where `World3D.lamp` is and points, so change the lamp there.
 `shine` in a material's `patch()` gives it a gleam, wetness from rain (`dampNow` in `sky.ts`) and relief read from its own photo;
 all but the darkening is dropped from the fifth pace step down (`U.shine`).
-`finer.ts` parts the edges of the survivor's nearest triangles as they're loaded (at the title, on pace steps 0 and 1), so the outline is round close to and the download no bigger; straps, soles and buckles are left as they are. `fingers.ts` shuts and opens the gloves,
+`finer.ts` parts the edges of the survivor's nearest triangles as they're loaded (at the title, on pace steps 0 and 1), so the outline is round close to and the download no bigger; straps, soles and buckles are left as they are. `wrists.ts` has the elbow swing and the fist roll till a hand can hold what it holds without its wrist bending further than one does. `fingers.ts` shuts and opens the gloves,
 which are modelled with the hand flat.
 
 Whatever is built of wood is made of a `Grain` (`kit.ts`): a strip of `src/art/timber.webp`, bark or peeled, with rings on the

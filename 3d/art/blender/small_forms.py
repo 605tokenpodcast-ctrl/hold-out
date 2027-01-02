@@ -68,8 +68,8 @@ def fox_(p):
     d = d + 0.0035 * smooth_noise(p * A([1, 0.7, 1]), 13, 2) * step(0.2, 0.32, high(p)) * step(-0.37, -0.29, z); return smax(d, -0.0003 - y, 0.003)
 def fox_ear_(p):
     """Broad at the foot, bowed at the sides, to a rounded point, and cupped ahead and a little out."""
-    m = mirror(p - FH); a, b = A([0.043, 0.026, 0.012]), A([0.0685, 0.102, 0.006]); ax = b - a; l = np.linalg.norm(ax); ax = ax / l; f = A([0.42, 0, -1.0]); f = f - ax * f.dot(ax); f /= np.linalg.norm(f); s = np.cross(ax, f); o = m - a; t = np.clip(o @ ax / l, 0, 1.1); u, v = o @ s, o @ f
-    hw = 0.0315 * np.clip(1 - np.clip(t, 0, 1) ** 1.9, 0, 1) ** 0.72 * (0.9 + 0.1 * step(0, 0.2, t)); v = v - 0.92 * u * u / 0.034 * (1 - 0.35 * t); k = 0.5 + 0.5 * np.clip(1 - t, 0, 1)
+    m = mirror(p - FH); a, b = A([0.043, 0.026, 0.012]), A([0.073, 0.114, 0.006]); ax = b - a; l = np.linalg.norm(ax); ax = ax / l; f = A([0.42, 0, -1.0]); f = f - ax * f.dot(ax); f /= np.linalg.norm(f); s = np.cross(ax, f); o = m - a; t = np.clip(o @ ax / l, 0, 1.1); u, v = o @ s, o @ f
+    hw = 0.0345 * np.clip(1 - np.clip(t, 0, 1) ** 1.9, 0, 1) ** 0.72 * (0.9 + 0.1 * step(0, 0.2, t)); v = v - 0.92 * u * u / 0.034 * (1 - 0.35 * t); k = 0.5 + 0.5 * np.clip(1 - t, 0, 1)
     return smax(smax(np.abs(v) - 0.0052 * k, (np.abs(u) - hw) * 0.8, 0.003), np.maximum(-(o @ ax) - 0.01, (t - 1) * l), 0.004)
 def fox_nose(p):
     o = fox_o(p) - A(F_NOSE); q = mirror(o); d = ball(q, A([0, 0.0006, 0]), [0.0092, 0.0074, 0.008]); d = smax(d, -ball(q, A([0.0056, -0.0005, -0.0076]), [0.0027, 0.0025, 0.0046]), 0.0013); d = smax(d, -ball(q, A([0.0098, -0.0022, -0.0045]), [0.003, 0.0012, 0.004]), 0.001)
@@ -116,7 +116,7 @@ def col_fox(p, n):
     c = lay(c, '#120d0b', step(0.0135, 0.0095, far(o, F_NOSE)) * 0.92); c = lay(c, '#2a1e1a', bump(oy, fox_lip(oz), 0.0016) * step(-0.078, -0.092, oz) * 0.65); return patchy(p, c, 14, 0.13)
 def col_fox_ear(p, n):
     """Black behind and round the rim, buff hair within, dark down in the cup."""
-    o = mirror(p - FH); f = step(0.35, -0.3, n[:, 2]); a, b = A([0.043, 0.026, 0.012]), A([0.0685, 0.102, 0.006]); t = (o - a) @ (b - a) / ((b - a) @ (b - a)); u = np.abs((o - a - t[:, None] * (b - a)) @ (np.cross(b - a, [0.42, 0, -1.0]) / np.linalg.norm(np.cross(b - a, [0.42, 0, -1.0])))) / (0.0315 * np.clip(1 - np.clip(t, 0, 1) ** 1.9, 0.02, 1) ** 0.72)
+    o = mirror(p - FH); f = step(0.35, -0.3, n[:, 2]); a, b = A([0.043, 0.026, 0.012]), A([0.073, 0.114, 0.006]); t = (o - a) @ (b - a) / ((b - a) @ (b - a)); u = np.abs((o - a - t[:, None] * (b - a)) @ (np.cross(b - a, [0.42, 0, -1.0]) / np.linalg.norm(np.cross(b - a, [0.42, 0, -1.0])))) / (0.0315 * np.clip(1 - np.clip(t, 0, 1) ** 1.9, 0.02, 1) ** 0.72)
     c = np.tile(rgb('#1b1411'), (len(p), 1)); c = lay(c, '#7d5230', step(0.055, 0.03, o[:, 1]) * (1 - f) * 0.9); rim = step(1.02, 0.84, u) * step(1.0, 0.9, t); c = lay(c, '#9f8159', f * rim * 0.92)
     return lay(c, '#4a3a30', f * step(0.6, 0.2, u) * bump(t, 0.4, 0.28) * 0.75)
 def skull_of(H, back, under): return lambda V: step(back, back - 0.035, V[:, 2] - H[2]) * step(under - 0.02, under, V[:, 1] - H[1])

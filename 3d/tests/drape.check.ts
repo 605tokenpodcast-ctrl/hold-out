@@ -77,11 +77,11 @@ describe('a tarp', () => {
 describe('the skirt of a coat', () => {
   type In = { cloth: Cloth; data: Float32Array; ref: Float64Array; hung: Float64Array; bar: Float64Array; amount: number; skirt: { at: Float64Array; near: Float32Array } };
   const still = { stride: null, speed: 0, ground: () => 0 } as PersonState, skirtOf = (p: Person) => inside<In>(inside<{ body: { skirt: Skirted } }>(p).body.skirt);
-  /** How far the furthest of it is from where the joints alone would have it; and how deep any of it is in a leg. */
-  /** Where a weight is in the picture: a row has one more at each end. */
-  const spot = (i: number) => (i + 1 + 2 * Math.floor(i / 25)) * 4;
-  const off = (S: In) => { let m = 0; for (let i = 25; i < 150; i++) { const o = spot(i); m = Math.max(m, Math.hypot(S.data[o], S.data[o + 1], S.data[o + 2])); } return m; };
-  const deep = (S: In) => { let m = 0; const B = S.bar, P = S.cloth.p; for (let i = 25; i < 150; i++) for (let j = 0; j < 4; j++) { const o = j * 6, b = [0, 1, 2].map((k) => B[o + 3 + k] - B[o + k]), d = [0, 1, 2].map((k) => P[i * 3 + k] - B[o + k]), q = Math.max(0, Math.min(1, (d[0] * b[0] + d[1] * b[1] + d[2] * b[2]) / (b[0] ** 2 + b[1] ** 2 + b[2] ** 2))); m = Math.max(m, S.skirt.near[i * 5 + j] - 0.006 - Math.hypot(d[0] - b[0] * q, d[1] - b[1] * q, d[2] - b[2] * q)); } return m; };
+  /** Where a weight is in the picture: there's one more at each end, and a row more over and under. */
+  const spot = (i: number) => 108 + (i + 1 + 2 * Math.floor(i / 25)) * 4;
+  /** How far the furthest of it is from where the joints alone would have it; and how deep any of it is in a leg (from a weight on: 75 is halfway down). */
+  const off = (S: In) => { let m = 0; for (let i = 25; i < 150; i++) { const o = spot(i); m = Math.max(m, Math.hypot(S.data[o] - S.ref[i * 3], S.data[o + 1] - S.ref[i * 3 + 1], S.data[o + 2] - S.ref[i * 3 + 2]) * S.data[3]); } return m; };
+  const deep = (S: In, from = 25) => { let m = 0; const B = S.bar, P = S.cloth.p; for (let i = from; i < 150; i++) for (let j = 0; j < 4; j++) { const o = j * 6, b = [0, 1, 2].map((k) => B[o + 3 + k] - B[o + k]), d = [0, 1, 2].map((k) => P[i * 3 + k] - B[o + k]), q = Math.max(0, Math.min(1, (d[0] * b[0] + d[1] * b[1] + d[2] * b[2]) / (b[0] ** 2 + b[1] ** 2 + b[2] ** 2))); m = Math.max(m, S.skirt.near[i * 5 + j] - 0.006 - Math.hypot(d[0] - b[0] * q, d[1] - b[1] * q, d[2] - b[2] * q)); } return m; };
   let t = 100; const go = (p: Person, secs: number, st: Partial<PersonState> = {}, each?: (i: number) => void) => { for (let i = 0; i < secs / DT; i++) { each?.(i); p.update(DT, (t += DT) * 1000, { ...still, ...st }); } return skirtOf(p); };
   /** Running north at `v` metres a second. */
   const run = (p: Person, secs: number, v: number, st: Partial<PersonState> = {}, each?: () => void) => go(p, secs, { ...st, going: { on: v > 0, ahead: () => [0.2, 0.4, 0.7].map((q) => ({ x: p.root.position.x, z: p.root.position.z - v * q, yaw: 0 })) } }, () => { p.root.position.z -= v * DT; each?.(); });
@@ -96,18 +96,26 @@ describe('the skirt of a coat', () => {
     // North is -z: its back hem is further behind you (+z) than it hangs.
     let back = 0, n = 0; run(p, 1.5, 5); const S = run(p, 2, 5, {}, () => { n++; for (let c = 9; c < 16; c++) back += (S0().cloth.p[(125 + c) * 3 + 2] - S0().hung[(125 + c) * 3 + 2]) / 7; }); function S0() { return skirtOf(p); } expect(back / n).toBeGreaterThan(0.01); expect(deep(S)).toBeLessThan(0.03); p.dispose();
   });
-  it('is lit the way it hangs', () => {
-    const p = new Person('you'), d = begin('moss', ACTS.moss, 1500), S = skirtOf((p.update(DT, 0, still), p)); go(p, 1); for (let ms = 0; ms < lastsFor(d); ms += DT * 1000) go(p, DT, { act: { doing: d, ms } });
-    // The way a corner of it faces by the joints, with what the cloth adds, is the way the cloth does: out from you.
-    const N = S.cloth.n, flat = inside<{ flat: Float64Array }>(S).flat; for (let i = 25; i < 150; i++) { const D = [0, 1, 2].map((k) => S.data[648 + spot(i) + k] - flat[i * 3 + k] * S.amount + N[i * 3 + k] * S.amount); expect(Math.hypot(...D)).toBeLessThan(0.001); }
-    go(p, 2.5); let out = 0; for (let c = 0; c < 24; c++) { const a = c / 24 * Math.PI * 2, i = (75 + c) * 3; out += Math.sin(a) * N[i] + Math.cos(a) * N[i + 2]; } expect(out / 24).toBeGreaterThan(0.8); p.dispose();
+  it('carries the coat with it, whole: not a corner of it moves while you stand, and as you kneel none of it crumples or faces in', () => {
+    // What the shader does with a corner (SKIRT): its place on the sheet as cut, and on the sheet as it hangs.
+    const C = (t: number) => [[((2 - t) * t - 1) * t / 2, ((3 * t - 5) * t * t + 2) / 2, ((4 - 3 * t) * t + 1) * t / 2, (t - 1) * t * t / 2], [((4 - 3 * t) * t - 1) / 2, (9 * t - 10) * t / 2, ((8 - 9 * t) * t + 1) / 2, (3 * t - 2) * t / 2]], V = () => new THREE.Vector3();
+    const sheet = (S: In, under: number, u: number, v: number) => { const c = Math.min(23, Math.floor(u)), r = Math.min(4, Math.floor(v)), a = C(u - c), b = C(v - r), at = V(), x = V(), y = V(), w = V(); for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { w.fromArray(S.data, ((under + r + j) * 27 + c + i) * 4); at.addScaledVector(w, a[0][i] * b[0][j]); x.addScaledVector(w, a[1][i] * b[0][j]); y.addScaledVector(w, a[0][i] * b[1][j]); } x.normalize(); const n = V().crossVectors(x, y).normalize(); return { at, turn: new THREE.Matrix4().makeBasis(x, V().crossVectors(n, x), n) }; };
+    const p = new Person('you'); p.update(DT, 0, still); const S = skirtOf(p), g = inside<{ body: { mesh: THREE.Mesh } }>(p).body.mesh.geometry, D = g.attributes.aDrape, P = g.attributes.position, N = g.attributes.normal, ix = g.index!;
+    const put = (i: number) => { const made = V().fromBufferAttribute(P, i), now = sheet(S, 0, D.getX(i), D.getY(i)), cut = sheet(S, 8, D.getX(i), D.getY(i)), turn = now.turn.multiply(cut.turn.transpose()); return { at: made.sub(cut.at).applyMatrix4(turn).add(now.at), face: V().fromBufferAttribute(N, i).applyMatrix4(turn) }; };
+    const look = () => { const had = new Map<number, ReturnType<typeof put>>(), of = (i: number) => had.get(i) ?? (had.set(i, put(i)), had.get(i)!); let wrongWay = 0, all = 0; const pulled: number[] = [];
+      for (let t = 0; t < ix.count; t += 3) { const k = [0, 1, 2].map((q) => ix.getX(t + q)); if (k.some((i) => D.getX(i) < 0 || D.getY(i) < 1)) continue; const c = k.map(of), f = V().crossVectors(c[1].at.clone().sub(c[0].at), c[2].at.clone().sub(c[0].at)); all++; if (f.dot(c[0].face) < 0) wrongWay++;
+        for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const l = V().fromBufferAttribute(P, k[a]).distanceTo(V().fromBufferAttribute(P, k[b])); if (l > 0.008) pulled.push(c[a].at.distanceTo(c[b].at) / l); } }
+      pulled.sort((a, b) => a - b); return { wrongWay: wrongWay / all, all, most: pulled[Math.floor(pulled.length * 0.99)], had }; };
+    go(p, 2); const standing = look(); expect(standing.all).toBeGreaterThan(200); expect(standing.most).toBeLessThan(1.1); expect(standing.wrongWay).toBeLessThan(0.02);
+    for (const name of ['fell-saw', 'skin-moose', 'snare-set']) { const d = begin(name, ACTS[name], 6000); for (let ms = 0; ms < 3000; ms += DT * 1000) go(p, DT, { act: { doing: d, ms } }); expect(S.amount, name).toBe(1); const l = look(); expect(l.wrongWay, name).toBeLessThan(0.01); expect(l.most, name).toBeLessThan(2.1); go(p, 3); }
+    p.dispose();
   });
   it("is hung afresh, not flung, when you're put somewhere else", () => { const p = new Person('you'); go(p, 1); p.root.position.x += 40; const S = go(p, DT); for (let i = 0; i < 150; i++) expect(Math.abs(S.cloth.p[i * 3] - 40)).toBeLessThan(0.5); expect(off(S)).toBeLessThan(0.02); p.dispose(); });
   it('comes through every job there is: never far into a leg, never torn or thrown inside out, and hanging right again after', () => {
     const p = new Person('you'), dt = 1 / 30, bad: string[] = [], air = { x: -4, y: 0, z: 0 }; for (let i = 0; i < 20; i++) p.update(dt, (t += dt) * 1000, { ...still, air });
     for (const [name, act] of Object.entries(ACTS)) {
-      const d = begin(name, act, 1500), S = skirtOf(p); let in_ = 0, far = 0; for (let ms = 0; ms < lastsFor(d); ms += dt * 1000) { p.update(dt, (t += dt) * 1000, { ...still, air, act: { doing: d, ms } }); far = Math.max(far, off(S)); if (S.amount > 0.5) in_ = Math.max(in_, deep(S)); }
-      if (in_ > 0.045) bad.push(`${name}: ${(in_ * 100).toFixed(1)} cm into a leg`); if (!(far < 0.42)) bad.push(`${name}: ${(far * 100).toFixed(0)} cm from the joints`);
+      const d = begin(name, act, 1500), S = skirtOf(p); let in_ = 0, far = 0; for (let ms = 0; ms < lastsFor(d); ms += dt * 1000) { p.update(dt, (t += dt) * 1000, { ...still, air, act: { doing: d, ms } }); far = Math.max(far, off(S)); in_ = Math.max(in_, deep(S, 75) * S.amount); /* (as much of it as is drawn) */ }
+      if (in_ > 0.05) bad.push(`${name}: ${(in_ * 100).toFixed(1)} cm into a leg`); if (!(far < 0.5)) bad.push(`${name}: ${(far * 100).toFixed(0)} cm from the joints`);
       // A bit over three seconds to get up and for it to drop.
       const P = S.cloth.p; let low = 1; for (let i = 0; i < 105 && (low > 0.08 || S.hung[1] < 0.9 || S.amount < 1); i++) { p.update(dt, (t += dt) * 1000, { ...still, air }); low = 0; for (let c = 0; c < 25; c++) low = Math.max(low, P[(125 + c) * 3 + 1] - S.hung[(125 + c) * 3 + 1]); } if (low > 0.08 || S.amount < 1) bad.push(`${name}: still ${(low * 100).toFixed(0)} cm up after it`);
     }

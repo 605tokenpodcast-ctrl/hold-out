@@ -14,7 +14,7 @@ export interface Bed { x: number; z: number; deep: number; left?: number; born?:
 export interface Cut { half: number; rim: number; rough: number; worn: number }
 export interface Groove extends Cut { at: Bed[] }
 export const CUTS = {
-  plough: { half: 0.27, rim: 0.075, rough: 1, worn: 0 }, trough: { half: 0.33, rim: 0.05, rough: 0.6, worn: 0 }, sled: { half: 0.2, rim: 0.016, rough: 0, worn: 0 }, hare: { half: 0.09, rim: 0.022, rough: 0.5, worn: 0.2 },
+  plough: { half: 0.27, rim: 0.075, rough: 1, worn: 0 }, trough: { half: 0.33, rim: 0.05, rough: 0.6, worn: 0 }, sled: { half: 0.2, rim: 0.016, rough: 0, worn: 0 }, hare: { half: 0.09, rim: 0.022, rough: 0.5, worn: 0.2 }, knee: { half: 0.085, rim: 0.013, rough: 0.6, worn: 0 },
 } satisfies Record<string, Cut>;
 /** Metres between two rows of a strip's corners at the most, corners to a row, and how far it reaches past the groove's edge. */
 const ROW = 0.34, ACROSS = 5, PAST = 0.24;
