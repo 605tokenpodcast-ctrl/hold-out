@@ -102,6 +102,7 @@ describe('the Blender models', () => {
     for (const n of ['pot', 'potup', 'pan', 'quiver']) expect(Math.abs(box(n).min.y), n).toBeLessThan(0.006);
     for (const n of ['pot', 'potup']) { const q = box(n); expect(Math.max(q.max.x, -q.min.x, q.max.z, -q.min.z), n).toBeLessThan(0.12); } expect(box('pot').max.y).toBeLessThan(0.18);
     expect(box('potup').max.y).toBeCloseTo(0.245, 2); // (its wire is in the fist, 24.5 cm over its foot: acts/water.ts)
+    expect(-box('saw').min.y).toBeLessThan(0.079); // (its teeth stay inside the hose they're carried in: slung.ts)
     expect(box('pan').max.x).toBeGreaterThan(0.28); expect(box('mug').max.y - box('mug').min.y).toBeCloseTo(0.09, 2);
     // Each part of the bow reaches over the foot of the next (slung.ts, acts/gather.ts), and its tip stands where the string does.
     expect(-box('bowgrip').min.z).toBeGreaterThan(0.185); expect(-box('bowlimb').min.z).toBeGreaterThan(0.262); expect(-box('bowtip').min.z).toBeGreaterThan(0.248); expect(-box('bowstring').min.z).toBeCloseTo(0.5, 3);

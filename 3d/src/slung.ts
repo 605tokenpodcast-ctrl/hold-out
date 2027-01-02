@@ -57,8 +57,8 @@ const strap = (saw: boolean, axe: boolean) => (b: Build, mat: THREE.Material): B
 };
 /** What keeps the saw's teeth off all that while it's carried: a length of hose, slit and pushed on over the blade, tied in three places. */
 function sheath(b: Build, mat: THREE.Material) {
-  b.log(mat, [0, -0.0585, -0.022], [0, -0.0585, -0.694], 0.0082, '#22231e', 0.0082, 9).box(mat, [0, -0.0495, -0.358], [0.004, 0.004, 0.672], '#131410');
-  for (const z of [-0.09, -0.36, -0.63]) b.log(mat, [0, -0.0585, z + 0.006], [0, -0.0585, z - 0.006], 0.0092, '#75684d', 0.0092, 9);
+  b.log(mat, [0, -0.0695, 0.008], [0, -0.0695, -0.704], 0.0102, '#22231e', 0.0102, 10).box(mat, [0, -0.0592, -0.348], [0.0042, 0.004, 0.71], '#131410'); // (the teeth reach from -0.0705 to -0.0785: ../art/blender/tools)
+  for (const z of [-0.07, -0.35, -0.64]) b.log(mat, [0, -0.0695, z + 0.006], [0, -0.0695, z - 0.006], 0.0112, '#75684d', 0.0112, 10);
 }
 /** Flat webbing along a path that lies level, its face out: 2.8 cm broad and 3 mm thick, ribbed, its edges worn pale. */
 function band(path: THREE.Vector3[]): THREE.BufferGeometry {
