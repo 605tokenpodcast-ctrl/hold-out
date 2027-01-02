@@ -1478,6 +1478,8 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   };
   /** What the wind has banked up along its walls, each from corner to corner: out is away from the middle of it. */
   const banked = (high: number, ...at: [x: number, z: number, x2: number, z2: number][]) => { if (done) for (const [x, z, u, v] of at) b.walls.push(-(v - z) * ((x + u) / 2) + (u - x) * ((z + v) / 2 - zm) > 0 ? [x, z, u, v, high] : [u, v, x, z, high]); };
+  /** One wall after another, each from where the last one ends: the snow lies round the corners between them too (wells.ts). */
+  const round = (...at: [x: number, z: number][]) => at.slice(1).map((q, i): [number, number, number, number] => [...at[i], ...q]);
   /** Snow on a roof slope, thicker the longer it's been left. */
   const depth = [0, 0.07, 0.16, 0.28][done ? L.snow : 0];
   /** Bare earth inside, laid over the lie of the land. */
@@ -1536,7 +1538,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     return;
   }
   if (type === 'debris') {
-    const top = 1.25, R = done ? M.laid : null; for (const s of [-1, 1]) b.feet.push([s * 0.34, z0 + 0.04, 0.05]); banked(0.15, [-w * 1.08, z0 - 0.3, -w * 0.78, z1 + 0.25], [w * 1.08, z0 - 0.3, w * 0.78, z1 + 0.25], [-w * 0.7, z1 + 0.05, w * 0.7, z1 + 0.05]);
+    const top = 1.25, R = done ? M.laid : null; for (const s of [-1, 1]) b.feet.push([s * 0.34, z0 + 0.04, 0.05]); banked(0.24, ...round([0.46, z0 - 0.06], [w * 0.9, z0 - 0.16], [w * 1.0, z0 - 0.36], [w * 0.68, z1 + 0.3], [w * 0.48, z1 + 0.14], [-w * 0.48, z1 + 0.14], [-w * 0.68, z1 + 0.3], [-w * 1.0, z0 - 0.36], [-w * 0.9, z0 - 0.16], [-0.46, z0 - 0.06]));
     /** The heap's surface: `a` 0..1 over it from side to side, `t` 0..1 back from the door. `even`: without its lumps, this much out from its middle. */
     const heap = (a: number, t: number, even?: number): V => { const th = a * Math.PI, half = w * (1.08 - t * 0.38), h = (top + 0.16 - t * (top - 0.42)) * Math.pow(Math.max(0, 1 - Math.pow(Math.max(0, t - 0.8) / 0.2, 2) * 0.75), 0.5), lump = even ?? 1 + 0.05 * Math.sin(a * 23 + t * 17 + seed) + 0.04 * Math.sin(a * 11 - t * 29); return [-Math.cos(th) * half * lump, Math.pow(Math.sin(th), 0.8) * h * lump - 0.08, z0 - 0.12 - t * (len - 0.05)]; };
     /** Pulled tight over the heap and all that's laid on it, `up` from the leaves (metres). */
@@ -1595,7 +1597,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     b.tone((_, y, z) => (0.55 + 0.45 * clamp(y / 0.35 + 0.1)) * (!R && z < z0 - 0.02 && z > z0 - 0.5 && y < 0.7 && Math.abs(_) < 0.42 ? 0.35 : R && y < 0.3 && Math.abs(_) < 0.5 && z < z0 ? DAYIN(z0 - z) : 1));
     // Snow lying over its back, thin at first, so that boughs and sticks stand out of it, its edge wandering down among them. Under a tarp there's none.
     if (depth && !L.tarp) {
-      const nu = 34, nv = 30, g = new THREE.PlaneGeometry(1, 1, nu, nv), p = g.attributes.position, col = new Float32Array(p.count * 3), wide = 0.36 + 0.02 * L.snow;
+      const nu = 34, nv = 30, g = new THREE.PlaneGeometry(1, 1, nu, nv), p = g.attributes.position, col = new Float32Array(p.count * 3), wide = 0.34 + 0.04 * L.snow;
       for (let i = 0; i < p.count; i++) {
         const s = -p.getX(i), front = 0.02 + 0.7 * s * s, t = mix(front, 0.965, 0.5 - p.getY(i)), a = 0.5 + s * 2 * wide, [x, y, z] = heap(a, t, 1), n = sway(x * 1.3, z * 1.05, seed + 2), e = clamp((Math.min(0.5 - Math.abs(s), (t - front) * 2.2, (0.965 - t) * 1.6) - 0.05 - 0.05 * sway(x * 2.2 + y * 1.4, z * 2.5, seed + 6) - 0.035 * sway(x * 6.1 + y * 5.3, z * 7.7, seed + 7)) / 0.12);
         const up = e > 0 ? 0.02 + depth * Math.sqrt(e * (2 - e)) * (1 + 0.25 * n) + 0.045 * n : -0.22, th = a * Math.PI, ny = Math.sin(th) + 0.25, nx = -Math.cos(th), l = Math.hypot(nx, ny); p.setXYZ(i, x + nx / l * up, y + ny / l * up - 0.2 * clamp(1 - t / 0.1) ** 2, z);
