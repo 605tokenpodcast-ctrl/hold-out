@@ -122,6 +122,12 @@ def torn(B):
     for i in range(4 if lo else 44):                                                                         # fine ones, hanging in strands, most from under the rim
         a = q.uniform(-.5, 3.6); rr = q.uniform(.55, 1.0) ** .6; d = u * np.cos(a) + w * np.sin(a); e = c0 + d * R0 * rr * reach_(a) + ax * (.12 - .10 * rr); l2 = q.uniform(.14, .46); r = q.uniform(.010, .019); g_ = unit(ax * q.uniform(.3, .9) + d * q.uniform(-.1, .5) + q.normal(0, .25, 3))
         round_(B, [gr(e), gr(e + g_ * l2 * .28 - up_ * l2 * .15), gr(e + g_ * l2 * .36 - up_ * l2 * q.uniform(.6, 1.))], (r, r * .7, r * .15), 3, 3 if lo else 4, 60 + i, ROOT * q.uniform(.35, .7), .1, turns=.4, grain=1.3)
+    q2 = np.random.default_rng(77)
+    for i in range(0 if lo else 13):                                                                         # the trunk's side: thin roots that wind over the floor between the great ones, in and out of it
+        a = i * 2.4 + q2.normal(0, .25); d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); r = q2.uniform(.012, .024); tone = ROOT * q2.uniform(.55, .95); l = q2.uniform(.7, 1.05) * R0; b_ = c0 - ax * .085; wind = q2.normal(0, .09, 4)
+        root([b_ + d * .22, b_ - ax * .012 + d * .42 * l + s_ * wind[0], b_ + ax * .030 + d * .62 * l + s_ * (wind[0] + wind[1]), b_ + ax * .020 + d * .82 * l + s_ * (wind[0] + wind[1] + wind[2]), b_ + ax * .06 + d * 1.04 * l + s_ * wind.sum() - up_ * .04], (r * 1.4, r * 1.1, r, r * .7, r * .25), 4, tone)
+    for i in range(0 if lo else 8):                                                                          # and stones held in it
+        a = q2.uniform(0, 6.28); rr = q2.uniform(.35, .85); d = u * np.cos(a) + w * np.sin(a); z = q2.uniform(.035, .085); lump(gr(c0 + d * R0 * rr * reach_(a) - ax * (.055 - .02 * rr)), (z * .8, z * q2.uniform(.6, .9), z * q2.uniform(.9, 1.3)), q2.uniform(0, 3), q2.uniform(.30, .5), 130 + i)
     for i, (x, a, l, r, tw) in enumerate(((.34, .5, .52, .026, 1), (.42, -1.1, .30, .024, 0), (.50, -.25, .72, .028, 3), (.57, 1.35, .62, .024, 2), (.64, -1.5, .66, .026, 2), (.70, .35, .85, .024, 4), (.78, -.8, .50, .02, 2), (.84, 1.2, .56, .02, 2), (.90, .1, .62, .018, 3), (.95, -1.3, .42, .016, 1))):
         if lo and i in (1, 4, 6, 7, 9): continue
         p, w_, t = along(T, x, a); limb(B, p, w_ + t * .55, l, r, i, tw, .10)

@@ -5,10 +5,10 @@ game's own files; run it from anywhere.
 
 | Step | What it does |
 | --- | --- |
-| `spruces.py` | the four spruces (`spruce.bin` to `spruce4.bin`): a narrow spire, a full one from the open, an old one bare below, a thin ragged one. Each bough is a top with curtains on edge under it, so it shows from where you stand; the picture they're cut from is `../spruces.py`'s. `python spruces.py <folder>`, then `node ../models.mjs <folder> spruce spruce2 spruce3 spruce4` |
+| `spruces.py` | the four spruces (`spruce.bin` to `spruce4.bin`): a narrow spire, a full one from the open, an old one bare below, a thin ragged one; and a young one, chest high (`spruce.bin` too, its group `young`). Each bough is a top with curtains on edge under it, so it shows from where you stand; the picture they're cut from is `../spruces.py`'s. `python spruces.py <folder>`, then `node ../models.mjs <folder> spruce spruce2 spruce3 spruce4` |
 | `withered.py` | dead bracken and four kinds of dry grass, laid together from scans of real fronds, blades and seed heads: six of the squares of `flora.py`'s picture. No Blender needed |
 | `flora.py` | the birch's sprays in leaf, thin and bare, the twig-ends of a dwarf birch in leaf, with its last leaves and bare, a whole one for far off, bulrushes and moss, modelled leaf by leaf and photographed for cards, sixteen to a picture with `withered.py`'s |
-| `flora2.py` | what stands on that picture: two birches (one forked), their limbs, twigs and sprays, dwarf birch big and low built of its twig-ends, tufts, the rest of the undergrowth, and a young spruce on the spruce's needles |
+| `flora2.py` | what stands on that picture: two birches (one forked), their limbs, twigs and sprays, dwarf birch big and low built of its twig-ends, tufts and the rest of the undergrowth |
 | `heath.py` | the low carpet of the forest floor and of open ground: reindeer lichen forked thread by thread, bearberry and blueberry turned red, feather moss, crowberry, and a fern's frond, eight squares (`heath.webp`). No shapes come from it: `cushion()` and `ferns()` in `../../src/flora.ts` bend the pictures into mats, heads of moss and arching fronds |
 | `rocks.py` | boulders and loose stones from Poly Haven's scans (`python rocks.py <folder with m/ in it>`; which ones: `../CREDITS.md`): stood up, sunk, given moss where it would gather, cut down, and their own light and dark, relief and moss baked on to one picture that only the game's stone reads (`rockMat` in `../../src/scans.ts`) |
 | `wild_forms.py`, `wild.py` | a moss cushion, mushrooms, a dead tree and a felled one's stump, sculpted and baked on to one picture |
@@ -123,7 +123,7 @@ The winter ptarmigan has no model: it's the grouse's, reshaped and painted as it
 
 The fire's film, `flame.webp`, is from Blender's gas solver: `../fire/logfire.py -- 112 60 5 1.2 0.9 .10`, then `../fire/logfilm.py work/fire/film112_5_1.2_0.9.npy flame.webp 0.28 1.10 24 0.125`. The one before it came from `../fire/gas.py` and `../fire/film.py`, without Blender.
 
-Nor are the spruce's needles: `../boughs.py` (roofs, beds, young spruce) and `../spruces.py` (grown ones) lay boughs from photographs of real twigs, and the snow on them, twig by twig: how light it is and how deep, so it can build up in the game.
+Nor are the spruce's needles: `../boughs.py` (roofs, beds) and `../spruces.py` (the spruces) lay boughs from photographs of real twigs, and the snow on them, twig by twig: how light it is and how deep, so it can build up in the game.
 
 Nor is the ground: `../ground.py` lays the forest floor, the moss and the meadow from photographs and scans, `../prints.py` presses the prints in the snow, and `../sky.py snow` makes the snow's crust. `../shore.py` adds the height of the shore's gravel.
 
