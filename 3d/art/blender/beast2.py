@@ -19,6 +19,7 @@ bones = [(q[0], q[1], q[2]) for q in S['bones']]; names = [q[0] for q in bones];
 def hang(o, W, J):
     """On its joints; or, for one that's down for good, laid out as it lies and joints done with."""
     if rig: bind(o, rig, names, W, J); return
+    o.data.attributes.new('stood', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', b(g(tris_of(o)[0])).astype(np.float32).ravel())       # as it was sculpted, for groom.py, which combs it standing
     v = g(tris_of(o)[0]); v, _ = lay.lain(down_, S['bones'], v, W, J, v * 0); v[:, 1] = np.maximum(v[:, 1], 0); o.data.vertices.foreach_set('co', b(v).astype(np.float32).ravel()); o.data.update()
 def heads(W, J, V):
     """All of the face moves with the head, or the eyes, which do, stand out of it when it's bent to feed: `skull` says how much each place is face."""

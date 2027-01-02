@@ -9,6 +9,9 @@ import pickle, sys, time; from common import *; from PIL import Image; from scip
 from groom_forms import groom_of
 name = sys.argv[1]; T0 = time.time(); tick = lambda s: print(name, s, round(time.time() - T0, 1), flush=True); T = f'{WORK}/tex/'; r = np.random.default_rng(11); lin = lambda c: np.clip(c, 0, 1) ** 2.2; unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 H = pickle.load(open(f'{WORK}/{name}_hi.pkl', 'rb')); G = groom_of(name, H); bpy.ops.wm.open_mainfile(filepath=f'{OUT}/{name}.blend'); s = bpy.context.scene
+for o in s.objects:
+    if o.type == 'MESH' and 'stood' in o.data.attributes:              # one that's down for good is combed as it stood
+        q = np.empty(len(o.data.vertices) * 3, np.float32); o.data.attributes['stood'].data.foreach_get('vector', q); o.data.vertices.foreach_set('co', q); o.data.update()
 V = np.concatenate([H[n][0] for n in G['on']]); N = np.concatenate([H[n][2] for n in G['on']]); C = np.concatenate([H[n][3] for n in G['on']]); part = np.concatenate([np.full(len(H[n][0]), i) for i, n in enumerate(G['on'])]); F = []; at = 0
 for n in G['on']: F.append(H[n][1] + at); at += len(H[n][0])
 F = np.concatenate(F); tree = cKDTree(V)
