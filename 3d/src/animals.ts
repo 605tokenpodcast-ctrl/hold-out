@@ -50,6 +50,8 @@ interface Bird { m: Creature; x: number; y: number; h: number; tx: number; ty: n
 export interface Around {
   /** Height of the ground, ice or water (metres) at a point in tiles. */
   floor(x: number, y: number): number;
+  /** Where a hoof comes down: on the bottom, where water stands in a bog (`Land.pooled`). */
+  bed?(x: number, y: number): number;
   /** How much higher than that a body goes near a step in rock (`Land.eased`). */
   eased?(x: number, y: number): number;
   /** A standing tree on a tile, and how tall it is (metres). */
@@ -80,6 +82,7 @@ export class Animals {
   private bearWaited = 0; private bearFor = -1; private bearDone = -1;
 
   private ground = (x: number, z: number) => this.at.floor(x / S, z / S);
+  private bed = (x: number, z: number) => (this.at.bed ?? this.at.floor)(x / S, z / S);
 
   /** How high the lake's waves stand at a place (metres), if it has any. */
   water: ((x: number, z: number) => number) | null = null;
@@ -136,7 +139,7 @@ export class Animals {
       let best = 1e9;
       for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) { const l = Math.hypot(x, y); if (l && l < best && isWet(g.world, spot.x + x, spot.y + y)) { best = l; dx = x / l; dy = y / l; } }
     }
-    this.group.add(m.root); if (HABITAT[kind] === 'land') m.ground = this.ground;
+    this.group.add(m.root); if (HABITAT[kind] === 'land') m.ground = kind === 'moose' ? this.bed : this.ground;
     this.list.push({ kind, m, x: hx, y: hy, hx, hy, dx, dy, phase: 'in', t: 0, next: 2, look: 0, perch, yaw: facing(-dx, -dy), head: 0, v: 0, probe: 0, doing: { for: 0, yaw: 0, nod: 0, down: 0 }, tilt: 0 });
     if (HABITAT[kind] !== 'water') m.look.show.value = 0;
   }
@@ -185,7 +188,7 @@ export class Animals {
         a.dx = -Math.sin(a.yaw); a.dy = -Math.cos(a.yaw);
       } else a.yaw = turnTo(a.yaw, lookYaw + (a.kind === 'moose' ? 0.9 : 0.6), Math.min(1, dt * 0.35));
       went = Math.hypot(a.x - x0, a.y - y0) * S;
-      const on = (u: number, v: number) => this.at.floor(u, v) + (this.at.eased?.(u, v) ?? 0); y = on(a.x, a.y);
+      const on = (u: number, v: number) => (a.kind === 'moose' && this.at.bed ? this.at.bed(u, v) : this.at.floor(u, v)) + (this.at.eased?.(u, v) ?? 0); y = on(a.x, a.y);
       // It stands along the slope it's on.
       const l = a.kind === 'moose' ? 0.32 : 0.12, sy = Math.sin(a.yaw) * l, cy = Math.cos(a.yaw) * l, front = on(a.x - sy, a.y - cy), back = on(a.x + sy, a.y + cy);
       y = Math.min(y, (front + back) / 2) - 0.02; a.tilt += (clamp(Math.atan2(front - back, l * 2 * S), -0.45, 0.45) - a.tilt) * Math.min(1, dt * 6); m.root.rotation.x = a.tilt;
@@ -315,7 +318,7 @@ export class Animals {
     const f = camp.find((st) => st.type === 'campfire' && st.fuel > 0) ?? camp[0];
     const spot = bearSpot(g.world, f.x + 0.5, f.y + 0.5, 5.5, s.x, s.y, s.seed, night, { hasTree: (x, y) => !!this.at.tree(x, y), blocked: (x, y) => s.structures.some((st) => st.x === x && st.y === y) });
     if (!spot) return;
-    const m = new Creature('bear'), x = spot.x + 0.5, y = spot.y + 0.5; m.ground = this.ground;
+    const m = new Creature('bear'), x = spot.x + 0.5, y = spot.y + 0.5; m.ground = this.bed;
     m.look.show.value = 0; m.root.rotation.y = facing(s.x - x, s.y - y); this.group.add(m.root);
     this.bear = { m, t: 0, hold: 2 + bearHold(s.seed, night), from: Math.hypot(x - s.x, y - s.y), x, y, flee: false, v: 0 };
     this.at.heard('huff', x, y, 0.8);
