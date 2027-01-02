@@ -351,7 +351,7 @@ export function pressureRidges(R: Relief): { near: Float32Array; lines: [number,
 }
 
 const COL = {
-  sand: '#8b8174', rock: '#7d7a74', bog: '#5a5230', forest: '#5d5136', creek: '#6b6452', bed: '#5c5a45', deep: '#1d2f33',
+  sand: '#87837b', rock: '#7d7a74', bog: '#5a5230', forest: '#5d5136', creek: '#6b6452', bed: '#5c5a45', deep: '#1d2f33',
   meadow: ['#7c6a42', '#7d6b48', '#827560'],
 };
 /** Which of the four painted covers a tile wears: litter, turf, stone, gravel. */
@@ -555,12 +555,12 @@ export class Land {
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.146, 0.152, 0.158), steep * 0.85);
         // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
-        vec3 even = vec3(dot(t, vec3(0.33))); diffuseColor.rgb *= mix(even, t, 0.85) * mix(even, t, 0.2) * mix(vec3(5.2), vec3(5.35, 5.0, 5.9), (w.x + w.y) * (1.0 - off)) * (0.55 + g2 * 0.95);
+        vec3 even = vec3(dot(t, vec3(0.33))); diffuseColor.rgb *= mix(even, t, 0.85) * mix(even, t, 0.2 + 1.5 * w.w) * mix(vec3(5.2), vec3(5.35, 5.0, 5.9), (w.x + w.y) * (1.0 - off)) * (0.55 + g2 * 0.95);
         diffuseColor.rgb *= max(0.12, 1.0 + 2.6 * (tuft.r - 0.5) * off); if (off > 0.01) gLie += (texture(uLean, vec3(vWP.xz * 0.13, 1.0)).rg - 0.502) * off * 1.2;
         // Under the birches and round them lie their leaves, over each other: the last to fall yellow yet, those under them brown, and whole ones left out where there are fewer.
         float tips = gH;
         if (dist < 90.0 && uSnow < 0.9) {
-          float lie = texture(uLean, vec3((vWP.xz - uHeath.xy) / uHeath.zw, 8.0)).r * mix(0.72, 1.1, uLate) + (g1 - 0.5) * 0.85 + (g2 - 0.5) * 1.5 - 0.1 - 0.45 * w.w, soft = 0.04 + 0.4 * smoothstep(8.0, 45.0, dist);
+          float lie = texture(uLean, vec3((vWP.xz - uHeath.xy) / uHeath.zw, 8.0)).r * mix(0.72, 1.1, uLate) + (g1 - 0.5) * 0.85 + (g2 - 0.5) * 1.5 - 0.1 - 0.45 * w.w - 0.62 * w.y, soft = 0.04 + 0.4 * smoothstep(8.0, 45.0, dist);
           if (lie > 0.02 - soft && steep < 0.9) {
             vec2 lf = texture(uLean, vec3(turned * ${(1 / 0.52 / CARPET).toFixed(4)}, 7.0)).rg; float on = smoothstep(-soft, soft, min(lie, 0.94) - lf.g) * smoothstep(0.0, 0.1, lie) * (1.0 - steep) * (1.0 - 0.7 * mk.b) * smoothstep(0.02, 0.10, vWP.y);
             diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.46, 0.25, 0.035), vec3(0.15, 0.078, 0.034), smoothstep(0.02, 0.42, lf.g + 0.35 * uLate + (g1 - 0.5) * 0.3 - (g2 - 0.5) * 0.5)) * lf.r * 2.0, on); gLie *= 1.0 - 0.6 * on; tips = mix(tips, 0.95 - 0.9 * lf.g, on);
@@ -585,7 +585,7 @@ export class Land {
         snow = vec3(0.92, 0.94, 0.975) * (0.90 + 0.10 * g2 + 0.12 * (fr.a - 0.5) + 0.12 * (fr.r - 0.5));
         // The light falls on one side of the drifts and ripples and not the other: at their own size, again smaller and lying another way, and finest by
         // your feet. Under the trees there are fewer ripples, but clods have dropped from the boughs.
-        gDrift = fr.gb * (1.0 - 0.3 * gShade); float hang = sum > 1.5 && sum < 3.5 ? smoothstep(0.66, 0.84, n.y) : 1.0; // (down the side of a cap they'd be drawn out in streaks)
+        gDrift = fr.gb * (1.0 - 0.3 * gShade); vec3 face = cross(dFdx(vWP), dFdy(vWP)); float hang = sum > 1.5 && sum < 3.5 ? smoothstep(0.80, 0.92, n.y) * smoothstep(0.32, 0.62, abs(face.y) / max(length(face), 1e-9)) : 0.12 + 0.88 * smoothstep(0.66, 0.86, n.y); // (down the side of a cap or a bank they'd be drawn out in streaks: what lies so steep has slumped smooth)
         if (uSheen > 0.5 && dist < 45.0) {
           const mat2 turn = mat2(0.80, 0.60, -0.60, 0.80);
           vec4 f2 = texture2D(uDrift, turn * vWP.xz * 0.31);
