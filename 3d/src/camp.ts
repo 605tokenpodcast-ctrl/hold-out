@@ -1276,11 +1276,6 @@ function snowOn(b: Build, M: CampMats, o: V, u: V, v: V, up: V, depth: number, s
   g.setIndex(ix); g.computeVertexNormals(); const nm = g.attributes.normal; for (let r = 0; r < R; r++) { const i = r * (N + 1), l = i + N, c = [0, 1, 2].map((d) => nm.getComponent(i, d) + nm.getComponent(l, d)), q = Math.hypot(...c) || 1; nm.setXYZ(i, c[0] / q, c[1] / q, c[2] / q); nm.setXYZ(l, c[0] / q, c[1] / q, c[2] / q); }
   b.add(M.snow, g, SNOW);
 }
-/** How near a place is to the middle of the cushion it's on, 1 to 0: one to each square of a grid, more or less. */
-function cushions(x: number, y: number, k: number): number {
-  const i = Math.floor(x), j = Math.floor(y), dice = (a: number, b: number) => { const v = Math.sin(a * 127.1 + b * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); }; let far = 9;
-  for (let q = -1; q < 2; q++) for (let p = -1; p < 2; p++) far = Math.min(far, Math.hypot(i + p + 0.2 + 0.6 * dice(i + p, j + q) - x, j + q + 0.2 + 0.6 * dice(j + q + 31, i + p) - y) / (0.8 + 0.4 * dice(i + p + 7, j + q + 5))); return clamp(1 - far);
-}
 /**
  * Snow clinging to an A-frame's boughs, over its ridge and down both sides in one: deepest along the ridge, thin and lumpy further down, where it has let go in places and slid, and broken off ragged
  * before the eaves. Where there's none the sheet runs under the boughs, so that they are its edge. `w` and `top`: half the width of the roof and its height; `full`: 1 to 3, how long it has snowed.
@@ -1289,12 +1284,11 @@ function clung(b: Build, M: CampMats, w: number, top: number, z0: number, z1: nu
   const W = Math.hypot(w, top), sx = w / W, sy = top / W, nt = 34, nz = 64, A = nt * 2 + 1, L = z0 - z1, pos: number[] = [], col: number[] = [], on: boolean[] = [], ix: number[] = [];
   for (let j = 0; j <= nz; j++) for (let i = 0; i < A; i++) {
     const a = (i - nt) / nt, y = Math.abs(a) ** 1.25 * W * 0.98, s = Math.sign(a), x = j / nz * L, k = seed + s * 5, far = y / W;
-    // It lies in cushions, each on a bough or two and longer down the slope than across; up by the ridge they've run together into one. Between those lower down the boughs show.
-    const on_ = cushions(x / 0.25, y / 0.38, k), low = (W * (0.34 + 0.16 * full) + 0.3 * sway(x * 1.3, 0, k) + 0.16 * sway(x * 3.9, 2, k + 1) - y) / 0.6, slid = 0.62 * sway(x * 1.5, y * 0.8, k + 2) + 0.38 * sway(x * 4.4, y * 2.6, k + 3) + 0.5 + 0.12 * full - 0.75 * far, near = Math.min(x, L - x) + 0.02 + 0.07 * sway(y * 3.3, x > L / 2 ? 1 : 0, k + 4);
-    const e = clamp(Math.min(0.9 * Math.min(low, slid * 1.6) + 1.5 * (on_ - 0.45), near / 0.16) / 0.9), n = sway(x * 2.3, y * 2.1, k + 6), m = sway(x * 6.7, y * 5.9, k + 7);
-    const up = e > 0 ? 0.08 + (0.06 + depth * (1.15 - 0.7 * far)) * Math.sqrt(e * (2 - e)) * (0.72 + 0.5 * on_ + 0.3 * n + 0.15 * m) : -0.06, g = a * W / Math.hypot(a * W, 0.16), o = Math.hypot(g * sy, sx + (1 - Math.abs(g)) * (1 - sx)), crest = 0.1 * Math.exp(-((y / 0.22) ** 2));
+    const low = W * (0.5 + 0.14 * full) + 0.3 * sway(x * 1.3, 0, k) + 0.16 * sway(x * 3.9, 2, k + 1), slid = 0.62 * sway(x * 1.5, y * 0.8, k + 2) + 0.38 * sway(x * 4.4, y * 2.6, k + 3) + 0.07 * sway(x * 11, y * 8, k + 8) + 0.66 + 0.1 * full - 0.95 * far;
+    const e = clamp(Math.min((low - y) / 0.5, slid / 0.42, (Math.min(x, L - x) + 0.02 + 0.07 * sway(y * 3.3, x > L / 2 ? 1 : 0, k + 4)) / 0.16)), n = sway(x * 2.3, y * 2.1, k + 6), m = sway(x * 6.7, y * 5.9, k + 7);
+    const up = e > 0 ? 0.1 + (0.05 + depth * (1.15 - 0.7 * far)) * Math.sqrt(e * (2 - e)) * (1 + 0.42 * n + 0.22 * m) : -0.06, g = a * W / Math.hypot(a * W, 0.16), o = Math.hypot(g * sy, sx + (1 - Math.abs(g)) * (1 - sx)), crest = 0.1 * Math.exp(-((y / 0.22) ** 2));
     pos.push(s * y * sx + g * sy / o * up, top - y * sy + (sx + (1 - Math.abs(g)) * (1 - sx)) / o * up + crest, z0 - x);
-    const old = 0.95 * (1 - e) ** 1.4 + 0.3 * clamp(-n) + 0.35 * clamp(0.7 - on_); on.push(e > 0); col.push(0.72 * (1 - 0.3 * old), 0.77 * (1 - 0.26 * old), 0.85 * (1 - 0.2 * old)); // (its edge is in its own shade)
+    const old = 0.75 * (1 - e) ** 1.4 + 0.3 * clamp(-n) + 0.3 * clamp(-m); on.push(e > 0); col.push(0.72 * (1 - 0.3 * old), 0.77 * (1 - 0.26 * old), 0.85 * (1 - 0.2 * old)); // (its edge is in its own shade)
     if (i && j) { const q = j * A + i; if (on[q] || on[q - 1] || on[q - A] || on[q - A - 1]) ix.push(q - A - 1, q - A, q - 1, q - A, q, q - 1); }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));

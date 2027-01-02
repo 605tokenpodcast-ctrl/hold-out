@@ -89,11 +89,13 @@ export function onCloth(g: THREE.BufferGeometry, deep: number): THREE.BufferGeom
       S = { ...spot(clamp(i + u / m, 0, W), clamp(j + v / m, 0, H)), lies: 0 };
     }
     // It broke off above with an edge as high as it's deep, and has crept down since, so it's thickest low down, and wrinkled across.
-    const { x, y } = S, e = clamp(S.lies / 0.4), w = sway(x * 1.9 + y * 0.7, 3) * 0.6 + sway(y * 2.3 - x * 1.1, 8) * 0.5, m = sway(x * 5.3 + y * 2.1, 5) * sway(y * 4.1 - x * 1.7, 2) + 0.3 * sway(y * 5.5 + 0.9 * Math.sin(x * 2.3 + y), 6), h = e > 0 ? 0.004 + deep * (0.55 + 0.75 * S.down) * Math.sqrt(e * (2 - e)) * (1 + 0.4 * w + 0.7 * m) : -0.006, d: V = [S.n[0], S.n[1] + 0.25, S.n[2]], l = h / Math.hypot(...d);
+    const { x, y } = S, e = clamp(S.lies / 0.4), w = sway(x * 1.9 + y * 0.7, 3) * 0.6 + sway(y * 2.3 - x * 1.1, 8) * 0.5, m = sway(x * 5.3 + y * 2.1, 5) * sway(y * 4.1 - x * 1.7, 2) + 0.3 * sway(y * 5.5 + 0.9 * Math.sin(x * 2.3 + y), 6), h = e > 0 ? 0.004 + deep * (0.55 + 0.75 * S.down) * Math.sqrt(e * (2 - e)) * (1 + 0.4 * w + 0.7 * m) : 0.004 /* (on it, not in it: a tarp's seen from beneath too) */, d: V = [S.n[0], S.n[1] + 0.25, S.n[2]], l = h / Math.hypot(...d);
     const n = pos.length / 3; pos.push(S.at[0] + d[0] * l, S.at[1] + d[1] * l, S.at[2] + d[2] * l); const low = 0.18 * (1 - e) ** 1.4 + 0.09 * clamp(-w - m); col.push(0.86 * (1 - low), 0.88 * (1 - 0.87 * low), 0.91 * (1 - 0.67 * low)) /* (the ground's own white: steep as it lies, it has the snow before it to light it as well as the sky) */; seen.set(q, n); return n;
   };
   const on = (i: number, j: number) => all[j * (W + 1) + i].lies > 0;
   for (let j = 1; j <= H; j++) for (let i = 1; i <= W; i++) if (on(i, j) || on(i - 1, j) || on(i, j - 1) || on(i - 1, j - 1)) { const a = own(i - 1, j - 1), b = own(i, j - 1), c = own(i - 1, j), d = own(i, j); ix.push(a, b, c, b, d, c); }
-  for (let i = 0; i < F.count; i++) F.setXY(i, clamp(all[Math.floor(i / (nx + 1)) * K * (W + 1) + i % (nx + 1) * K].lies, -1, 1), F.getY(i) + 2); // (so the cloth's shader knows that it's here, and where)
+  // So that the cloth's shader knows that it's here, and where; and it lies still under it (./pitched.ts), freer the further from it: what's built on it doesn't go with it.
+  const { inn, out } = g.userData.hangs as { inn: Float32Array; out: Float32Array };
+  for (let i = 0; i < F.count; i++) { const { lies } = all[Math.floor(i / (nx + 1)) * K * (W + 1) + i % (nx + 1) * K], free = 0.003 + 0.3 * clamp(-0.1 - lies); F.setXY(i, clamp(lies, -1, 1), F.getY(i) + 2); inn[i] = Math.min(inn[i], free); out[i] = Math.min(out[i], free); }
   return ix.length ? made(pos, col, ix) : null;
 }

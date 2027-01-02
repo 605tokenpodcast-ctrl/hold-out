@@ -67,6 +67,11 @@ describe('a tarp', () => {
     for (const w of [calm, gale, tied]) expect(w.lo, 'through the roof').toBeGreaterThan(-0.008); expect(calm.hi).toBeLessThan(0.07); expect(calm.sway).toBeLessThan(0.006); expect(gale.hi).toBeGreaterThan(calm.hi + 0.03); expect(gale.mean).toBeGreaterThan(0.05); expect(tied.mean).toBeLessThan(gale.mean * 0.6);
   });
   it('lies still under the snow on a roof, however it blows', () => { const w = watch('aframe', 1, { tarped: true }, 2, 0, 60); expect(Math.max(w.hi, -w.lo)).toBeLessThan(0.006); expect(w.sway).toBeLessThan(0.003); });
+  it.each([['leanto', {}], ['debris', { tarped: true }]] as const)('lies still under the snow that is built on it, however it blows (%s)', (type, more) => {
+    const { q } = watch(type, 1, more, 2, 0, 60), { rest, face } = inside<{ rest: Float64Array; face: Float64Array }>(q), P = q.mesh.geometry.attributes.position, { nx, ny, at, out } = q.how, k = nx / inside<{ px: number }>(q).px; let held = 0, far = 0;
+    for (let y = 0; y <= ny; y += k) for (let x = 0; x <= nx; x += k) { const i = y * (nx + 1) + x, j = (y / k * (nx / k + 1) + x / k) * 3; if (out[i] > 0.0031) continue; held++; far = Math.max(far, Math.abs([P.getX(at + i), P.getY(at + i), P.getZ(at + i)].reduce((n, v, c) => n + (v - rest[j + c]) * face[j + c], 0))); }
+    expect(held).toBeGreaterThan(q.cloth.count * 0.3); expect(far, 'metres, where there is snow').toBeLessThan(0.006);
+  });
   it('writes the cloth into the shape that is drawn, coarse or fine, with nothing left where it was', () => {
     const { q } = watch('leanto', 1, {}, 0), { mesh, how } = q, fine = mesh.geometry.attributes.position.array.slice(how.at * 3, (how.at + (how.nx + 1) * (how.ny + 1)) * 3) as Float32Array;
     expect(fine.length).toBe(q.cloth.p.length); fine.forEach((v, i) => { expect(Math.abs(v - q.cloth.p[i])).toBeLessThan(1e-5); });
