@@ -162,8 +162,8 @@ export class Plants {
     onGround(land.relief);
     this.mats = {
       bark: lam({ map: tex.bark }, { key: 'bark', sway: TRUNK, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color!.replace('* (1.0 - 0.75 * uShed);', '* (1.0 - 0.75 * uShed) * smoothstep(0.30, 0.46, vColor.g); // (up in the crown the boughs have caught it)')}`, bump: CARVED_FINE }),
-      fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } }, pars: 'uniform sampler2D uMoss, uLitter; float gHigh = 0.5, gRim = 0.0;', bump: `${CARVED}\n${CAPPED}`, color: LYING }),
-      standing: lam({ map: tex.bark }, { key: 'standing', sway: SNAGS, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, pars: `${FOOT.pars} float gRelief = 0.5;`, color: `${STANDING}\n${FOOT.color}\n${STANDING_SNOW}`, bump: CARVED }),
+      fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } }, pars: 'uniform sampler2D uMoss, uLitter; float gHigh = 0.5, gKept = 0.0, gRim = 0.0;', bump: `${CARVED_PART}\n${CAPPED}`, color: LYING }),
+      standing: lam({ map: tex.bark }, { key: 'standing', sway: SNAGS, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, pars: `${FOOT.pars} float gRelief = 0.5, gKept = 0.0;`, color: `${STANDING}\n${FOOT.color}\n${STANDING_SNOW}`, bump: CARVED_PART }),
       birch: lam({ map: tex.birch }, BIRCHBARK), stub: lam({ map: tex.birch }, { ...BIRCHBARK, uniforms: { ...FOOT.uniforms, uRoots: { value: 0 } } }), // one shader for both
       // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
       bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: SPRUCES, cut: true, tree: 0, soft: true, through: 0.5, color: BOUGH_SNOW, ...bitten(0) }),
@@ -963,13 +963,15 @@ const CARVED = `{ float deep = 0.022 * (1.0 - smoothstep(5.0, 13.0, length(vView
   } }`;
 /** The same where that height is the picture's own: two more looks at it, a dot over and a dot up. What the card works out for itself is one slope for every four dots, and bark seen close came out in little blocks. */
 const CARVED_FINE = CARVED.replace('dFdx(gHigh) * r1 + dFdy(gHigh) * r2', '(texture2D(map, vMapUv + dFdx(vMapUv)).a - texture2D(map, vMapUv).a) * r1 + (texture2D(map, vMapUv + dFdy(vMapUv)).a - texture2D(map, vMapUv).a) * r2');
+/** And where only some of that height is still the picture's (`gKept`), with moss, snow or bare wood over the rest: the picture's share is looked at again, and the rest, which is smooth, is as the card has it. */
+const CARVED_PART = CARVED.replace('normal = normalize(', 'float a = texture2D(map, vMapUv).a, rest = gHigh - gKept * a; normal = normalize(').replace('dFdx(gHigh) * r1 + dFdy(gHigh) * r2', '(dFdx(rest) + gKept * (texture2D(map, vMapUv + dFdx(vMapUv)).a - a)) * r1 + (dFdy(rest) + gKept * (texture2D(map, vMapUv + dFdy(vMapUv)).a - a)) * r2');
 /**
  * A log long down: moss and rot on top of it where it's damp, snow lying along it in winter.
  * The snow is a cap: it ends along a line that wanders slowly down the log's side, rounds over there (`gRim`: how far its face is turned down the
  * side, for CAPPED), and the bark just under it is in its shade. (Its edge was broken up by fine noise and stood up as one step, which close to the
  * camera came out in blocks.)
  */
-const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
+const LYING = `{ gHigh = diffuseColor.a; gKept = vColor.b < 0.0 ? 0.0 : 1.0; float turf = 0.0;
   // The ground that came up in its roots (fallen() in logs.ts): the forest's own floor, seen from below: dark, damp and lumpy. Little stays lying on it but along its top.
   // The side it shows the trunk was the floor of the forest, and still is: litter and moss (turf).
   if (vColor.b < 0.0) {
@@ -984,7 +986,7 @@ const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
   // line along the far edge of the snow. What lies on it goes by the side that's there to see.
   vec3 wn = normalize(vWN), eye = normalize(uEye - vWP); wn = normalize(wn - eye * min(0.0, dot(wn, eye)));
   float up = vColor.b < 0.0 ? wn.y - 0.3 * smoothstep(0.85, 0.5, wn.y) : wn.y, slow = vnoise(vWP.xz * 3.1), n = slow * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06 + 0.24 * turf);
-  if (m > 0.01) { vec4 c = texture2D(uMoss, vWP.xz * 1.2 + vWP.y * 0.5); m *= smoothstep(0.2, 0.5, c.a + m * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26), m); gHigh = mix(gHigh, c.a + 0.4, m); }
+  if (m > 0.01) { vec4 c = texture2D(uMoss, vWP.xz * 1.2 + vWP.y * 0.5); m *= smoothstep(0.2, 0.5, c.a + m * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26), m); gHigh = mix(gHigh, c.a + 0.4, m); gKept *= 1.0 - m; }
   if (uSnow > 0.25 || uRime > 0.0) {
     // Its edge is never a harder line than the screen can draw: on one drawn coarsely, as most phones' are, a hard line comes out in steps.
     float deep = smoothstep(0.25, 0.6, uSnow), lie = smoothstep(0.26, 0.66, up + (slow - 0.5) * 0.36) * deep, soft = clamp(fwidth(lie) * 1.5, 0.13, 0.45), cap = smoothstep(0.5 - soft, 0.5 + soft, lie);
@@ -994,7 +996,7 @@ const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
     diffuseColor.rgb *= 1.0 - 0.38 * smoothstep(0.04, 0.42, lie) * (1.0 - cap) * set;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96), max(cap, lie * (1.0 - set)));
     // Smooth where the bark was rough, but for the soft lumps snow lies in (close by, on devices with time for it).
-    gHigh = mix(gHigh, uSheen > 0.5 && length(vViewPosition) < 13.0 ? 0.5 + 0.9 * (vnoise(vWP.xz * 6.0 + 11.0) - 0.5) : 0.5, cap); gRim = cap * smoothstep(1.0, 0.5, lie) * deep;
+    gHigh = mix(gHigh, uSheen > 0.5 && length(vViewPosition) < 13.0 ? 0.5 + 0.9 * (vnoise(vWP.xz * 6.0 + 11.0) - 0.5) : 0.5, cap); gKept *= 1.0 - cap; gRim = cap * smoothstep(1.0, 0.5, lie) * deep;
   }
 }`;
 /**
@@ -1009,10 +1011,10 @@ const STANDING = `{ vec3 skin = texture2D(map, vMapUv).rgb; gHigh = diffuseColor
   // Scales of bark, grey with crusts of lichen; and the shade under its edge, where it stands off the wood.
   vec3 rind = skin * mix(vec3(0.46, 0.41, 0.37), vec3(0.50, 0.55, 0.42), smoothstep(0.55, 0.8, vnoise(vMapUv * vec2(7.0, 5.0) + 40.0)));
   diffuseColor.rgb = mix(rind, wood * (1.0 - 0.55 * smoothstep(0.66, 0.56, off)), bare) * tone;
-  gRelief = mix(gHigh + 0.7, 0.35 * grain - 0.6 * split, bare); gHigh = mix(gHigh - 0.1, 0.2, bare);
+  gRelief = mix(gHigh + 0.7, 0.35 * grain - 0.6 * split, bare); gKept = 1.0 - bare; gHigh = mix(gHigh - 0.1, 0.2, bare);
 }`;
 /** And what snow its limbs and the stubs of them hold. */
-const STANDING_SNOW = `{ float lie = smoothstep(0.42, 0.78, normalize(vWN).y + 0.25 * (vnoise(vWP.xz * 9.0) - 0.5)) * smoothstep(0.3, 0.7, uSnow) * (1.0 - 0.75 * uShed); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.86, 0.94), lie); gHigh = mix(gRelief, 0.5, lie); }`;
+const STANDING_SNOW = `{ float lie = smoothstep(0.42, 0.78, normalize(vWN).y + 0.25 * (vnoise(vWP.xz * 9.0) - 0.5)) * smoothstep(0.3, 0.7, uSnow) * (1.0 - 0.75 * uShed); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.86, 0.94), lie); gHigh = mix(gRelief, 0.5, lie); gKept *= 1.0 - lie; }`;
 /** The edge of the snow on a log, turned down the log's side as a cap's edge is: it takes the light on the sunny side and is dull on the other. */
 const CAPPED = `if (gRim > 0.005) { vec3 wn = normalize(vWN), down = vec3(0.0, -1.0, 0.0) + wn * wn.y; normal = normalize(normal + (viewMatrix * vec4(down, 0.0)).xyz * (faceDirection * 0.85 * gRim)); }`;
 /** Round a trunk's foot: moss in the damp months, snow drifted against it in winter, and shade where it meets the ground. */

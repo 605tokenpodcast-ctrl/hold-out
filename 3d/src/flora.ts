@@ -202,7 +202,12 @@ const COLLARED: Partial<Patch> = {
             vUp *= length(instanceMatrix[1].xyz);
           #endif`, pars: 'varying float vUp;',
   // Out of snow each blade comes at a height of its own, the outer ones further up, where the snow lies banked against them: it's cut off where it's under (`SINKS`), and level that was a ruled line.
-  color: `if (uSnow > 0.02) {
+  // In among the blades it's dim: a tuft is darkest at its foot, where least of the sky gets in, and none of it is as white as its picture's palest blades.
+  color: `{
+    float foot = smoothstep(-0.04, 0.34, vUp - 0.10 * vnoise(vec2(vMapUv.x * 60.0, 3.0))), pale = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+    diffuseColor.rgb *= mix((0.42 + 0.58 * foot) * (1.0 - 0.34 * smoothstep(0.30, 0.75, pale)), 1.0, smoothstep(0.1, 0.5, uSnow));
+  }
+if (uSnow > 0.02) {
   float off = abs(fract(vMapUv.x * 4.0) - 0.5) * 2.0;
   if (vUp < ${SINKS.bare} + ${SINKS.snow} * uSnow + smoothstep(0.02, 0.3, uSnow) * (0.02 + 0.26 * off * sqrt(off)) * vnoise(vec2(vMapUv.x * 90.0, vMapUv.y * 9.0))) discard;
 }
