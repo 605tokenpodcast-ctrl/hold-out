@@ -7,12 +7,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import file from './art/figure.bin?url';
 import rig from './art/figure.json';
 import { spread } from './fingers';
+import { finer } from './finer';
 import { patch, strands, type Build } from './kit';
 import { loadLods } from './lods';
 import { DETAIL, JOINTED, groupShape, model as built, modelReady, picture, relief, ranged, seat } from './models';
 import { packed } from './packed';
 import { fabric } from './paint';
-import { SKIRT, Skirted, cut, loosen, skirtShade, type Legs, type Skirt } from './skirt';
+import { HUNG, SKIRT, Skirted, cut, loosen, skirtShade, type Legs, type Skirt } from './skirt';
 import { GAPE, GAPE_VMAIN, RUFF_COLOR, RUFF_VMAIN, gapeColor, sweater } from './undone';
 import { KNEES, WORN_COLOR, WORN_PARS, WORN_VMAIN, WORN_VPARS, garbU, type GarbU } from './worn';
 
@@ -175,6 +176,8 @@ const MADE: Record<string, Made> = {
 const WORN: Record<string, string> = { coat: '#3a251b', hood: '#241812', trousers: '#3d382d', boot: '#3b2b20', sock: '#2b2721', glove: '#33271c', hat: '#2b2725', band: '#211e1d', pack: '#433c2c', lid: '#2f2a1f', bedroll: '#2e3126' };
 /** How much of the picture's own colouring is left under a dye of yours. */
 const OWN = 0.05;
+/** What's flat or hard-edged, and looks no better for more corners (finer.ts). */
+const FLAT = new Set(['sole', 'laces', 'band', 'headlamp', 'lens', 'harness', 'buckles', 'packstraps']);
 const made = new Map<string, THREE.BufferGeometry>();
 const side = (n: string) => [BONE[n + 'L'], BONE[n + 'R']] as const, LEGS: Legs = { pelvis: BONE.pelvis, thigh: side('thigh'), shin: side('shin'), foot: side('foot') }, ARMS = new Set(['upper', 'fore', 'hand'].flatMap(side));
 function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
@@ -194,6 +197,7 @@ function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
     }
     geo.setAttribute('aStuff', new THREE.BufferAttribute(stuff, 4, true)); geo.setAttribute('aDye', new THREE.BufferAttribute(dye, 4)); geo.setAttribute('aWeave', new THREE.BufferAttribute(weave, 4, true));
     const coat = g.parts.find((p) => p.name === 'coat')!; loosen(g, coat.at, coat.corners, ARMS); geo.userData.skirt = cut(geo, coat.at, coat.corners, BONES, LEGS);
+    const flat = g.parts.filter((p) => FLAT.has(p.name)); if (!DETAIL.least) finer(geo, { leave: (i) => flat.some((p) => i >= p.at && i < p.at + p.corners), bends: HUNG.bends(geo), mend: HUNG.mend });
   }
   made.set(key, geo);
   return geo;
@@ -309,14 +313,24 @@ const madeNeeds = (k: Skin, plain: { value: number }) => patch(new THREE.MeshLam
       float l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * (vOP.y > 1.64 && vOP.z < -0.03 ? vec3(1.45, 0.95, 0.7) : vec3(0.72, 0.5, 0.38)), 0.9 * smoothstep(0.13, 0.05, l)); // what shows between the hairs of the beard: as brown, and in their shade
       c = mix(c, l * vec3(1.28, 1.12, 1.02) + 0.03, uPale * 0.6 * (1.0 - 0.7 * lip)); c = mix(c, l * vec3(1.0, 1.06, 0.6), uGreen * 0.6);
       c *= mix(vec3(1.0), vec3(0.5, 0.36, 0.44), a.r); c *= mix(vec3(1.0), vec3(0.46, 0.38, 0.38), b.r);
-      c = mix(c, l * vec3(2.0, 0.68, 0.6), a.g * 0.6); c = mix(c, l * vec3(0.72, 0.72, 1.35), b.g * 0.75);
-      c = mix(c, vec3(0.6, 0.45, 0.37), a.b * 0.5); c = mix(c, vec3(0.2, 0.03, 0.025), split * uSkinA.z * lip);
+      c = mix(c, l * vec3(2.0, 0.68, 0.6), a.g * 0.6); c = mix(c, l * vec3(0.98, 0.76, 1.06), b.g * 0.7); // dusky, as cold lips are, not violet
+      c = mix(c, vec3(0.4, 0.27, 0.21), a.b * 0.5); c = mix(c, vec3(0.2, 0.03, 0.025), split * uSkinA.z * lip);
       c += b.b * 0.12; gBead = b.b * 0.95 + uSkinB.z * 0.12; diffuseColor.rgb = c; }`,
 });
+/**
+ * An eye, painted by how far it is from where it looks (`t`: 0 the middle of the pupil, 1 the edge of the iris): grey-blue threads and a warmer ring round the pupil,
+ * the dark rim melting into the white, and the white itself no brighter than skin, pinker to the corners, in the shade of the lid.
+ */
+const EYE = `vec3 ball = vec3(sign(vOP.x) * 0.02932, 1.6499, -0.07404), d = normalize(vOP - ball), gaze = vec3(sign(vOP.x) * 0.0003, -0.1722, -0.9851); float turned = acos(clamp(dot(d, gaze), -1.0, 1.0)), t = turned / 0.375, px = max(fwidth(t), 0.02);
+      vec3 side = d - gaze * dot(d, gaze); float way = atan(side.y, side.x), thread = vnoise(vec2(way * 9.0 + 40.0, t * 1.6)) * 0.6 + vnoise(vec2(way * 21.0 + 90.0, t * 3.0)) * 0.4, lid = mix(0.28, 1.0, smoothstep(1.6595, 1.6515, vOP.y));
+      vec3 iris = mix(vec3(0.045, 0.075, 0.095), vec3(0.15, 0.2, 0.215), smoothstep(0.25, 0.8, thread)); iris = mix(iris, vec3(0.15, 0.105, 0.055), 0.6 * smoothstep(0.68, 0.42, t + 0.2 * (thread - 0.5))); iris *= 1.0 - 0.8 * smoothstep(0.74, 1.0, t);
+      vec3 white = mix(vec3(0.33, 0.285, 0.255), vec3(0.24, 0.13, 0.105), smoothstep(0.62, 0.95, turned + 0.12 * vnoise(vOP.xy * 900.0))); white = mix(white, vec3(0.4, 0.15, 0.13), uRed * 0.6);
+      diffuseColor.rgb = mix(mix(vec3(0.003), iris, smoothstep(0.34 - px, 0.34 + px, t)), white, smoothstep(0.93, 1.08 + px, t)) * lid;`;
 /** The eyes and the inside of the mouth, and the rag round a cut hand (all the way down at the wrist: `vOP.y`). */
 const madeEyes = (k: Skin) => patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
   key: 'made-eyes', shine: { gloss: 'vOP.y > 1.62 ? 0.95 : vOP.y > 1.4 ? 0.45 : 0.0' }, uniforms: { uRed: k.red, uRag: k.rag }, vpars: 'varying vec3 vOP;', vmain: `vOP = position; ${JOINTED}`, pars: 'varying vec3 vOP; uniform float uRed, uRag;',
-  color: `if (vOP.y < 1.4 && uRag < 0.5) discard; if (vOP.y > 1.62) diffuseColor.rgb *= vec3(0.78, 0.72, 0.68) * mix(0.3, 1.0, smoothstep(1.6595, 1.6525, vOP.y)) * mix(vec3(1.0), vec3(1.0, 0.5, 0.46), uRed * smoothstep(0.25, 0.5, diffuseColor.r) * 0.8);`,
+  color: `if (vOP.y < 1.4 && uRag < 0.5) discard; if (vOP.y > 1.62) { ${EYE} }
+    else if (vOP.y > 1.4) diffuseColor.rgb *= mix(0.16, 0.8, smoothstep(0.0235, 0.009, abs(vOP.x))) * smoothstep(-0.066, -0.084, vOP.z); // teeth go back into the dark of the mouth`,
   // The sky in a wet eye, whichever way the sun is.
   glow: 'if (vOP.y > 1.62 && uSheen > 0.5) { vec3 to = normalize(uEye - vWP), up = reflect(-to, normalize(vWN)); outgoingLight += (uSkyC + 0.03) * (0.12 * smoothstep(0.0, 0.6, up.y) + 1.3 * pow(max(0.0, dot(up, normalize(vec3(0.35, 0.75, 0.0) + to * 0.6))), 60.0)); }',
 });

@@ -39,7 +39,7 @@ describe('boughs on the shelters, on a slow connection', () => {
     const { boughs, bracken } = c.M.laid!;
     for (const m of [boughs, bracken]) { expect(c.M.all, 'made ahead of being seen').toContain(m); expect(isHomely(m), "a shelter's drawn whole, so what's on it is too").toBe(true); }
     expect(c.count(c.M.eaves)).toBe(0); expect(c.count(boughs)).toBe(corners('aframe', 'aframemore') + (c.count(c.M.thatch) && corners('bed')) + 12 * corners('bed')); // (and those seen from inside: three lengths a side, one lapped over the other) c.camp.dispose();
-    const d = camp('debris'); expect(d.count(d.M.duff)).toBe(corners('debris')); expect(d.count(d.M.laid!.bracken)).toBe(corners('debrisleaves')); d.camp.dispose();
+    const d = camp('debris'); expect(d.count(d.M.duff)).toBe(corners('debris')); expect(d.count(d.M.laid!.bracken)).toBe(corners('debrisleaves', 'debrisbrush')); d.camp.dispose();
     // One going up is still laid by hand.
     const half = camp('debris', { built: false, progress: 60 }); expect(half.count(half.M.laid!.boughs)).toBe(0); expect(half.at(half.M.bark.mat).length).toBeGreaterThan(0); half.camp.dispose();
   });
@@ -54,6 +54,13 @@ describe('boughs laid on the shelters', () => {
       for (const p of c.at(c.M.laid!.boughs, c.M.laid!.bracken)) if (p.y > 0.6) { n++; if (!hull.solid(p.x, -p.z, p.y, 0.25)) out++; }
       expect(n, type).toBeGreaterThan(300); expect(out / n, type).toBeLessThan(0.01); c.camp.dispose();
     }
+  });
+
+  it('so does the snow shelter, whose black is only down its crawl hole, and whose foot goes down with falling ground', () => {
+    const c = camp('quinzhee', { day: 50 }), hull = hullOf('quinzhee', 3, 0, 0, 0, 0, -1)!, heap = c.of(c.M.heap)[0].geometry, p = heap.attributes.position, col = heap.attributes.color; let high = 0, out = 0;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); if (y > 0.6) { high++; if (!hull.solid(x, -z, y, 0.25)) out++; } if (col.getY(i) < 0.08) expect(Math.abs(x) < 0.6 && z > -2.1, `black at ${x}, ${y}, ${z}`).toBe(true); }
+    expect(high).toBeGreaterThan(1000); expect(out / high).toBeLessThan(0.01); c.camp.dispose();
+    const low = (c: ReturnType<typeof camp>) => Math.min(...c.at(c.M.heap).filter((q) => q.z < -4).map((q) => q.y)), flat = camp('quinzhee'), steep = camp('quinzhee', { slope: (x: number, y: number) => 0.4 * x - 0.3 * y }); expect(low(steep)).toBeLessThan(low(flat) - 0.3); flat.camp.dispose(); steep.camp.dispose();
   });
 
   it("a cabin has a roof of moss over its poles, not boughs, and the moss keeps to that shape too", () => {
@@ -96,7 +103,7 @@ describe('boughs laid on the shelters', () => {
     const M = camp('aframe').M, make = (...more: [number?, number?, ((x: number, z: number) => number)?, number?]) => { const b = new Build(); boughBed(b, M, more[0] ?? 0.86, more[1] ?? 2.02, 3, 0.11, [0, 0, 0], more[2], more[3]); return b.geo(M.laid!.boughs); };
     const box = (g: THREE.BufferGeometry) => new THREE.Box3().setFromBufferAttribute(g.attributes.position as THREE.BufferAttribute), g = make(), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) expect(uv.getX(i)).toBeGreaterThanOrEqual(1.9);
     // The snow's switched off past 1.5 across the picture (../src/needles.ts); on a roof none of them is.
-    const roof = laid('cabin').attributes.uv; for (let i = 0; i < roof.count; i++) if (roof.getX(i) >= 1.5) throw new Error('a dry bough on a roof');
+    const roof = laid('aframe').attributes.uv; for (let i = 0; i < roof.count; i++) if (roof.getX(i) >= 1.5) throw new Error('a dry bough on a roof');
     const free = box(g), down = box(make(0.86, 2.02, undefined, 0.1)), size = free.getSize(new THREE.Vector3()); expect(free.max.y).toBeGreaterThan(0.11); expect(down.max.y).toBeLessThan(0.1); expect(size.x).toBeGreaterThan(0.75); expect(size.x).toBeLessThan(1.3); expect(size.z).toBeGreaterThan(1.8); expect(size.z).toBeLessThan(2.5);
     const wide = box(make(2.2, 1.1)).getSize(new THREE.Vector3()); expect(wide.x, 'turned, if it is wider than it is long').toBeGreaterThan(wide.z);
     const lie = (x: number, z: number) => 0.3 * x - 0.2 * z, tilted = make(0.86, 2.02, lie).attributes.position; for (let i = 0; i < tilted.count; i++) expect(tilted.getY(i) - lie(tilted.getX(i), tilted.getZ(i))).toBeCloseTo(g.attributes.position.getY(i), 4);

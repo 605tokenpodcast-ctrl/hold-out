@@ -58,7 +58,7 @@ export function shouldered(M: Barks, logs: readonly string[]): Build {
   const b = new Build(), lay = [[-0.225, 0.262], [-0.345, 0.235], [-0.285, 0.365], [-0.165, 0.375]], r = [0.062, 0.054, 0.056, 0.05];
   logs.slice(0, MOST).forEach((k, i) => {
     if (!k) return; // (not that one: an act moves each on its own)
-    const long = 1.32 - (i * 0.37 % 0.3), at = trs([lay[i][0], lay[i][1], 0.06 + (i * 0.31 % 0.2)], [(i % 3 - 1) * 0.02, -0.115 + i % 2 * 0.035, i * 2.1]);
+    const long = 1.14 - (i * 0.37 % 0.16), at = trs([lay[i][0], lay[i][1], 0.06 + (i * 0.31 % 0.2)], [(i % 3 - 1) * 0.02, -0.115 + i % 2 * 0.035, i * 2.1]);
     b.add(M[BARK[k][0]], stem(M, k, r[i], long, 31 + i * 7), 0xffffff, at);
   });
   return b;

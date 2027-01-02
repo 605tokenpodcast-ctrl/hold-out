@@ -52,7 +52,9 @@ moose, the deer, the grouse and the jay come with the run, as do the bow and the
 sends for none of them); every other animal, and what's left of a kill (`kill.ts`), is sent for the first time it's wanted (`beastsReady`).
 Loose boughs lie on the shelters and the bed, and fallen trees in the woods (`src/logs.ts`): `src/needles.ts` is what spruce boughs are drawn with, on the trees and off them, and says which lie in the dry (`DRY`).
 The woodpile and the wood by the hearth are split pieces laid one on another (`src/firewood.ts`): any number of them from the first stands, green ones on top, and what lies under other wood takes no snow. There's a chopping block by it once you have an axe or hatchet, where there's room.
-The beavers' lodge (`src/lodge.ts`) is a heap of mud and 420 sticks laid on it, under snow in winter. A tarp (`src/cloth.ts`) is drawn from where each part of it is on the cloth, which its corners carry in their colours: put one up with `sheet` in `src/camp.ts`, or it comes out wrong. Its snow lies on the outside only.
+The beavers' lodge (`src/lodge.ts`) is a heap of mud and 420 sticks laid on it, under snow in winter. A tarp (`src/cloth.ts`) is drawn from where each part of it is on the cloth, which its corners carry in their colours: put one up with `sheet` in `src/camp.ts`, or it comes out wrong. Its snow lies on the outside only. It asks whether it's in the sun from a little way toward the sun (`ownShadowOff`), or its own shadow lies across it in stripes.
+A campfire (`src/firebed.ts`) is a ring of the scanned stones with ash, coals and burnt logs in it; its coals' corner colours aren't colours but how hot they are, how much ash lies on them and which piece each is, so never tint them. What lies that close to a fire's light is held to so many times its own colour (`held`), or it turns to white glass.
+A snow shelter is a heap from `art/blender/boughs/4_snowheap.py` with the shovel's lumps drawn on it by `heapMat` in `src/camp.ts`. Anything that cuts a picture's light and dark in as relief must look at the picture three times (`duffMat`): the differences a graphics card gives for nothing (`dFdx`) are one for every four pixels, and show as hard dark dots.
 
 The boat, the plane and the helicopter (`src/rides.ts`) go by the 2D game's plan (`../src/game/pickup.ts`), which was made for its little ones. Here they're their real size, so `src/depart.ts` finds the
 day-1 plane water to take off from and the medics' plane and helicopter somewhere to come down with their wings and blades clear of the trees: change where they go there. A tree that stands between you and the camera goes
@@ -209,6 +211,8 @@ how bright it is over all is `BRIGHT`. It's drawn in sheets one behind another (
 ground end it softly. It only reads where `World3D.lamp` is and points, so change the lamp there.
 `shine` in a material's `patch()` gives it a gleam, wetness from rain (`dampNow` in `sky.ts`) and relief read from its own photo;
 all but the darkening is dropped from the fifth pace step down (`U.shine`).
+`finer.ts` parts the edges of the survivor's nearest triangles as they're loaded (at the title, on pace steps 0 and 1), so the outline is round close to and the download no bigger; straps, soles and buckles are left as they are. `fingers.ts` shuts and opens the gloves,
+which are modelled with the hand flat.
 
 Whatever is built of wood is made of a `Grain` (`kit.ts`): a strip of `src/art/timber.webp`, bark or peeled, with rings on the
 sawn ends, so a whole camp's wood is one mesh. `CampMats.bark` and `.wood` go wherever `Build` takes a material.

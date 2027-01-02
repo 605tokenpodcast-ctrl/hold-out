@@ -18,7 +18,7 @@ export const PLANS: Record<Kind, Plan> = {
   // In an A-frame there's nowhere to sit but the bed, and that lies by the fire: you see to it from there, with the way in beyond it. A debris hut is only to lie down and sit in: its fire's
   // before its mouth, and whatever's done there, or on your feet, has you out of it (`outOf`).
   aframe: { w: 3.2, d: 3.6, h: 2.3, fire: [0, 0, 0.55], round: Math.PI, bed: [0.1, 0, -1.0], along: Math.PI / 2, wood: [-0.98, 0, 0.8], food: [0, 1.46, -1.52], tools: [1.02, 0, 0.4], comfort: [0.72, 0, 1.0], pan: [-0.56, 0, 1.24], sacks: [1.27, 0, -1.3], seat: [0, -0.8, Math.PI], floor: [0, -0.62, Math.PI], lamp: Math.PI / 2 },
-  debris: { w: 2.3, d: 3.0, h: 1.2, fire: [0, 0, 1.75], round: Math.PI, bed: [0.1, 0, -0.4], along: 0, wood: [-0.72, 0, 0.75], food: [0, 0.85, 0.1], tools: [0.75, 0, 0.7], comfort: [0.82, 0, -0.25], pan: [-0.62, 0, 1.3], sacks: [-0.72, 0, -0.95], seat: [0.1, 0.02, Math.PI], floor: [0.1, 0.3, Math.PI], lamp: 0.24 },
+  debris: { w: 2.3, d: 3.0, h: 1.24, fire: [0, 0, 1.75], round: Math.PI, bed: [0.1, 0, -0.4], along: 0, wood: [-0.72, 0, 0.75], food: [-0.42, 0.68, 1.2], tools: [0.75, 0, 0.7], comfort: [0.82, 0, -0.25], pan: [-0.62, 0, 1.3], sacks: [-0.72, 0, -0.95], seat: [0.1, 0.02, Math.PI], floor: [0.1, 0.3, Math.PI], lamp: 0.24 },
 };
 
 /** Somewhere to do something: where you stand (or kneel, or sit), which way you face, and how much higher your feet are than what's under them. */

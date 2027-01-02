@@ -25,7 +25,7 @@ const PLAN = {
   moose: [{ name: 'hide', tone: 'moose', keep: [0.45, 0.16], parts: ['body', 'ear', 'hoof'] }, { name: 'antler', tone: 'moose', keep: [0.45, 0.16], parts: ['antler'] }, { name: 'eyes', keep: [0.5, 0.2], parts: ['eye'] }, { name: 'coat', keep: [0.42, 0.13], parts: [['coat', 4]] }],
   ...Object.fromEntries(['moosecut', 'moosebare', 'deercut', 'deerbare'].map((n) => [n, [{ name: 'hide', tone: n, keep: [0.42, 0.15], parts: ['body', 'ear', 'hoof', ...(n[0] === 'm' ? ['antler'] : [])] }, { name: 'eye', keep: [0.5, 0.2], parts: ['eye'] }, { name: 'coat', keep: [0.42, 0.13], parts: [['coat', 4]] }]])),
   bear: beast('bear', ['body', 'ear', 'claw'], ['eye', 'nose']), deer: beast('deer', ['body', 'ear', 'hoof'], ['eye']), wolf: beast('wolf', ['body', 'ear', 'claw'], ['eye', 'nose']),
-  camp: ['ring', 'coals', 'brand', 'bag', 'blanket', 'pad', 'sack', 'snowshoe', 'fishdry', 'strip', 'strip2', 'fishraw', 'joint', 'hide', 'hearth', 'chimney', 'quinzhee'].map((name) => ({ name, parts: [name] })),
+  camp: ['bag', 'blanket', 'pad', 'sack', 'snowshoe', 'fishdry', 'strip', 'strip2', 'fishraw', 'joint', 'hide', 'hearth', 'chimney'].map((name) => ({ name, parts: [name] })),
   fox: beast('fox', ['body', 'ear', 'claw'], ['eye', 'nose'], [0.62, 0.24]), hare: beast('hare', ['body', 'ear'], ['eye'], [0.62, 0.24]), otter: beast('otter', ['body', 'ear'], ['eye', 'nose'], [0.62, 0.24]),
   ...Object.fromEntries(['owl', 'grouse', 'jay', 'loon'].map((n) => [n, [{ name: 'hide', tone: n, keep: [0.45, 0.16], parts: ['body', 'beak', ...(n === 'loon' ? [] : ['feet'])] }, { name: 'wing', tone: n, keep: [0.5, 0.2], parts: ['folded'] }, ...['eye', ...(n === 'owl' ? ['pupil'] : [])].map((name) => ({ name, keep: [0.5, 0.2], parts: [name] })), { name: 'coat', keep: [0.6, 0.3], parts: [['coat', 4]] }, { name: 'wingcoat', keep: [0.6, 0.35], parts: [['wingcoat', 4]] }, { name: 'tail', parts: ['tail'] }, ...(n === 'loon' ? [] : [{ name: 'spread', parts: ['spread'] }])]])),
   // Only ever seen on the wing, so it has no folded ones.
@@ -42,7 +42,7 @@ const PLAN = {
   sled: ['sled', 'load'].map((name) => ({ name, weighed: name === 'sled', parts: [name] })),
   fishing: ['rim', 'water', 'skin', 'sticks', 'set', 'up', 'net', 'netice', 'weed1', 'weed2', 'weed3'].map((name) => ({ name, parts: [name] })),
   stores: ['rack', 'rackcord', 'cachelow', 'cachelowcord', 'cachetop', 'cachetopcord', 'snare', 'snarecord', 'snarebough', 'wire', 'wirelost', 'noose', 'nooselost', 'bait', 'cairnsnow1', 'cairnsnow2', 'cairnsnow3'].map((name) => ({ name, parts: [name] })),
-  roofs: ['aframe', 'aframemore', 'aframepoles', 'cabin', 'debris', 'debrisboughs', 'debrissticks', 'debrisleaves', 'bed'].map((name) => ({ name, parts: [name] })),
+  roofs: ['aframe', 'aframemore', 'aframepoles', 'debris', 'debrisboughs', 'debrissticks', 'debrisleaves', 'debrispokes', 'debrisbrush', 'debrisproud', 'bed', 'snowheap', 'coals', 'brand1', 'brand2', 'ashbed'].map((name) => ({ name, parts: [name] })),
   fallen: ['torn', 'snapped', 'sunk', 'standing', 'lichen'].map((name) => ({ name, parts: [name, name + '_low'] })),
   shrooms: [{ name: 'shrooms', parts: ['shrooms'] }],
   logsnow: ['torn', 'snapped', 'sunk'].map((name) => ({ name, bare: true, parts: [name] })),

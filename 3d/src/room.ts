@@ -31,6 +31,7 @@ import { aframeWithin, debrisWithin, type DenKit, floorWithin, MOUTH, outMat, ou
 import { Flame, PUFF, Puffs } from './fx';
 import { cutReady, gear, gearReady, type Gear, held, heldReady, laidReady, tool, toolsReady } from './gear';
 import { shorter, stacked } from './firewood';
+import { NARROW } from './firebed';
 import { hungClothes, hungFar, hungKey, hungNow, hungSteam, hungWisps } from './hung';
 import { steamTone } from './drying';
 import { DOORWAY, curtain, robe, swayOf } from './hides3d';
@@ -135,7 +136,7 @@ export class RoomMats {
         float much = clamp((1.5 * f + 3.1 * f * f * f - near) / (0.4 + 0.5 * f), 0.0, 1.0), rim = 1.0 - 1.6 * much;
         return smoothstep(rim, rim + 0.6, feather * 0.6 + c * 0.4) * mix(0.45, 1.0, much) * smoothstep(0.0, 0.12, f) * (bloom + core * (0.06 + 0.5 * max(0.0, 0.32 - bloom)));
       }` };
-    const frosted = 'if (uFrost > 0.0) { vec3 an = abs(normalize(vWN)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.82, 0.92), hoar(an.y > 0.75 ? vWP.xz : an.x > an.z ? vWP.zy : vWP.xy)); }';
+    const frosted = 'if (uFrost > 0.0) { vec3 an = abs(normalize(vWN)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.82, 0.92), hoar(an.y > 0.75 ? vWP.xz : an.x > an.z ? vWP.zy : vWP.xy) * (uLie.x > 0.0 ? 1.0 : 0.4)); }'; // (in a hut of boughs it's on the needles more than on what's behind them, and white wood hid how it's built)
     /**
      * A cabin's floor (#275) wasn't sawn: the wood let go along its grain in long slivers, one layer standing over the next, and here and there the axe has left a nick. It goes by
      * the pole's own place in the grain, so none runs on from one pole to the next. In the walls' own shader: a cabin's logs all lie higher.
@@ -349,7 +350,7 @@ export class Room {
   refresh() {
     const g = this.g, s = g.s, inv = s.inv, f = this.fireOf(), has = (k: string) => s.kit.includes(k);
     const food = ['berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars'].map((k) => Math.min(3, Math.ceil(inv[k] ?? 0)));
-    const come = `${gearReady()}${toolsReady()}${laidReady()}${cutReady()}${heldReady()}${this.walled && `${shelterLook(this.st, 0).gaps}${this.black()},${tarStep(this.st)}`}`, green = Math.min(12, greenLogs(g)), birch = Math.min(green, Math.round(green * g.count('green_birch') / Math.max(1, greenLogs(g))));
+    const come = `${!!this.mats.fire}${gearReady()}${toolsReady()}${laidReady()}${cutReady()}${heldReady()}${this.walled && `${shelterLook(this.st, 0).gaps}${this.black()},${tarStep(this.st)}`}`, green = Math.min(12, greenLogs(g)), birch = Math.min(green, Math.round(green * g.count('green_birch') / Math.max(1, greenLogs(g))));
     const key = [f ? fireKey(f.fuel, f.coals) + woodKey(f) : '-', Math.min(12, timber(g)), green, birch, Math.min(8, g.count('stick')), food.join(''), hung(inv).map((x) => x.what).join(), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('robe') > 0, !!this.st.curtain, g.count('cordage') > 0, g.count('firstaid') > 0, lampOwned(g), (s.carved ?? []).join(), this.soot(), come, hungKey(f && hungNow(g))].join('|');
     if (key === this.key) return;
     if (this.come !== come && this.key) { dispose(this.shell); this.shell = this.build(); this.scene.add(this.shell); } // the shapes came, the chinking went or was seen to, or the hearth got sootier, while you were in here
@@ -358,7 +359,7 @@ export class Room {
     for (const c of [...this.stuff.children]) dispose(c);
     const M = this.mats, P = this.plan, b = new Build(), r = rand(this.st.id + 11), [bx, , bz] = P.bed, G = M.gear?.cool;
     if (f) {
-      const fb = new Build(); campfire(fb, M, f, true); const o = fb.group(false); o.position.set(P.fire[0], 0.02, P.fire[2]); o.scale.setScalar(0.92); this.stuff.add(o);
+      const fb = new Build(); campfire(fb, M, f, true, undefined, NARROW - 0.451 + P.round); const o = fb.group(false); o.position.set(P.fire[0], 0.02, P.fire[2]); o.scale.setScalar(0.92); this.stuff.add(o);
       if (f.fuel > 0) for (let i = 0; i < (this.film ? 2 : 3); i++) { const x = this.own.flame(i); x.mesh.position.set(P.fire[0] + [0, 0.13, -0.12][i], this.film ? 0.02 : 0.1, P.fire[2] + [0, 0.07, 0.05][i]); this.stuff.add(x.mesh); this.flames.push(x); }
     }
     // #292: your wet things on sticks by the hearth, clear of where you see to it from.
@@ -395,9 +396,9 @@ export class Room {
     if (cutReady()) for (const p of stacked(logs, Math.min(green, logs), birch)) b.add(M.bark.mat, shorter(p, 0.36, 0.76), 0xffffff, trs([wx + 0.05, 0.015, wz - 0.06], [0, Math.PI / 2, 0]));
     else for (let i = 0; i < logs; i++) { const row = i < 5 ? 0 : i < 9 ? 1 : 2, k = i - [0, 5, 9][row], left = logs - 1 - i, kind = left < Math.min(green, logs) ? (left < birch ? M.birch : M.spruce) : null; b.log(kind ?? M.bark, [wx - 0.18, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], [wx + 0.28, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], 0.085, kind ? (kind === M.birch ? '#c9c2b6' : ['#5c4637', '#6a5140', '#513e32'][i % 3]) : '#a08b75', 0.08, 9); }
     for (let i = 0; i < Math.min(8, g.count('stick')); i++) b.log(M.bark, [wx - 0.1 + i * 0.03, 0.02, wz + 0.62 + (i % 3) * 0.04], [wx + 0.05 + i * 0.03, 0.55 + (i % 4) * 0.08, wz + 0.5], 0.014, '#7d6650', 0.01, 5);
-    // Food on a line under the roof.
-    const [fx, fy, fz] = P.food, items = hung(inv), far = this.kind === 'aframe' ? 0.72 : 1;
-    if (items.length) { b.log(M.plain, [fx - 0.75 * far, fy, fz], [fx + 0.75 * far, fy, fz], 0.006, '#d5bb86', 0.006, 4); items.forEach(({ color, size, what }, i, a) => G ? b.add(M.gear!.food, gear(what), 0xffffff, trs([fx + (-0.62 + (i + 0.5) * 1.24 / a.length) * far, fy, fz], [0, what === 'joint' || what === 'fishraw' ? i * 1.3 : 0, 0])) : b.ball(M.plain, [fx + (-0.62 + (i + 0.5) * 1.24 / a.length) * far, fy - 0.17, fz], size, color, [0, i, 0], 8)); }
+    // Food on a line under the roof: across the room, or in a debris hut, where there's no height for that, along the slope over the wood.
+    const [fx, fy, fz] = P.food, items = hung(inv), low = this.kind === 'debris', far = this.kind === 'aframe' ? 0.72 : 1, on = (t: number): V => (low ? [fx, fy - 0.16 * t, fz - 0.9 * t] : [fx + (t * 1.5 - 0.75) * far, fy, fz]);
+    if (items.length) { b.log(M.plain, on(0), on(1), 0.006, '#d5bb86', 0.006, 4); items.forEach(({ color, size, what }, i, a) => { const at = on(0.087 + (i + 0.5) * 0.826 / a.length); if (G) b.add(M.gear!.food, gear(what), 0xffffff, trs(at, [0, (low ? Math.PI / 2 : 0) + (what === 'joint' || what === 'fishraw' ? i * 1.3 : 0), 0])); else b.ball(M.plain, [at[0], at[1] - 0.17, at[2]], size, color, [0, i, 0], 8); }); }
     // Tools lean by the wall.
     const [tx, , tz] = P.tools, lean = -Math.sign(tx) * 0.14; let k = 0;
     const slot = () => tz - 0.45 + k++ * 0.17;

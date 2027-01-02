@@ -231,7 +231,7 @@ export class Flame {
         const vec2 N = vec2(${FILM.across}.0, ${FILM.down}.0);
         float cell(float n) { vec2 c = vec2(mod(n, N.x), N.y - 1.0 - floor(n / N.x)); return texture2D(film, (c + clamp(vec2(q.x * (mod(floor(seed), 2.0) * 2.0 - 1.0) * 0.5 + 0.5, q.y), vec2(0.01), vec2(0.99))) / N).r; }
         void main() {
-          float t = mod(uTime * ${FILM.rate}.0 + seed * 17.0, N.x * N.y), n = floor(t), e = mix(cell(n), cell(mod(n + 1.0, N.x * N.y)), t - n); e *= e * 3.2 * smoothstep(0.0, 0.05, q.y);
+          float t = mod(uTime * ${FILM.rate}.0 + seed * 17.0, N.x * N.y), n = floor(t), e = mix(cell(n), cell(mod(n + 1.0, N.x * N.y)), t - n); e *= e * 3.2 * smoothstep(-0.02, 0.17, q.y); // (thin where it leaves the wood, so the coals show through it)
           // Off green wood there's less of it: holes open and close in it, and what's left is a dim red.
           if (dull > 0.0) e = max(0.0, e * (1.0 - 0.25 * dull) - dull * 0.42 * smoothstep(-0.35, 0.5, sin(q.x * 3.7 + uTime * 1.7 + seed) * sin(q.y * 5.3 - uTime * 3.1 + seed * 1.7) + 0.4 * sin(q.x * 8.0 - uTime * 2.3)));
           if (e < 0.004) discard;

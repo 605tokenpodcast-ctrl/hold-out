@@ -116,10 +116,10 @@ export const CRYSTALS = `float crystals(vec2 p, float far) {
  * lie up against it, and in winter a drift; and snow is heaped on what faces the sky.
  * `small`: loose stones, gone between these distances. `moss`: out in the woods. `brook`: in a creek (stones.ts), each corner knowing how far it stands over the water (`aOver`).
  */
-export function rockMat(tex: Textures, key: string, moss: boolean, small?: [number, number], brook = false): THREE.MeshLambertMaterial {
-  const fine = small ? '0.8' : '0.42', per = small ? '1.125' : '2.143'; scanned(); // `per`: the moss's picture is 1.1 m across, whatever the stone's
+export function rockMat(tex: Textures, key: string, moss: boolean, small?: [number, number], brook = false, more: { lies?: string; before?: string; glow?: string; pars?: string; uniforms?: Record<string, THREE.IUniform> } = {}): THREE.MeshLambertMaterial {
+  const fine = small ? '0.8' : '0.42', per = small ? '1.125' : '2.143', lies = more.lies ? ` * ${more.lies}` : ''; scanned(); // `per`: the moss's picture is 1.1 m across, whatever the stone's
   return patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
-    key, cut: !small, fade: small, shine: brook ? { wet: 1, gloss: '0.4 * gDamp' } : { wet: 1 }, uniforms: { uStone: { value: tex.stone }, uForm: FORM, uGround: GROUND, ...(moss ? { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } } : {}) },
+    key, cut: !small, fade: small, shine: brook ? { wet: 1, gloss: '0.4 * gDamp' } : { wet: 1 }, uniforms: { uStone: { value: tex.stone }, uForm: FORM, uGround: GROUND, ...(moss ? { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } } : {}), ...more.uniforms }, glow: more.glow,
     vpars: (brook ? 'attribute float aOver; ' : '') + 'attribute vec3 tangent; uniform highp sampler2D uGround; varying vec3 vLean; varying vec2 vAt; varying float vFoot; varying float vShingle;',
     vmain: `vAt = uv; vLean = tangent;
           #ifdef USE_INSTANCING
@@ -129,8 +129,8 @@ export function rockMat(tex: Textures, key: string, moss: boolean, small?: [numb
           ${brook ? 'vFoot = aOver; vShingle = 0.0;' : `// The same two triangles to a square of the grid that the ground is drawn with.
           vec3 at = (modelMatrix * wpp).xyz; ivec2 q = ivec2(floor(at.xz)); vec2 b = at.xz - vec2(q); bool far = b.x + b.y > 1.0; if (far) b = 1.0 - b.yx;
           vec2 gs = texelFetch(uGround, far ? q + 1 : q, 0).rg; float g = gs.r; vShingle = gs.g; vFoot = at.y - g - (texelFetch(uGround, q + ivec2(1, 0), 0).r - g) * b.x - (texelFetch(uGround, q + ivec2(0, 1), 0).r - g) * b.y;`}`,
-    pars: `uniform sampler2D uStone, uForm; varying vec3 vLean; varying vec2 vAt; varying float vFoot; varying float vShingle; vec3 gUp; float gDamp = 0.0; ${moss ? 'uniform sampler2D uMoss, uLitter;\n#define MOSSY(o) smoothstep(0.42, 0.34, dot(texture2D(uForm, vAt + (o)).rgb, vec3(0.299, 0.587, 0.114)))\n' : ''} ${CRYSTALS}`,
-    color: `{
+    pars: `uniform sampler2D uStone, uForm; varying vec3 vLean; varying vec2 vAt; varying float vFoot; varying float vShingle; vec3 gUp; float gDamp = 0.0; ${moss ? 'uniform sampler2D uMoss, uLitter;\n#define MOSSY(o) smoothstep(0.42, 0.34, dot(texture2D(uForm, vAt + (o)).rgb, vec3(0.299, 0.587, 0.114)))\n' : ''} ${CRYSTALS} ${more.pars ?? ''}`,
+    color: `{ ${more.before ?? ''}
         vec3 f = texture2D(uForm, vAt).rgb, up = normalize(vWN), an = abs(up), t = vec3(0.0); vec2 p = vWP.xz; float tone = dot(f, vec3(0.299, 0.587, 0.114)), near = 0.0;${moss ? ' vec2 px = vec2(0.0), py = px; vec3 tuft = vec3(0.44); float hem = 0.0, dim = 1.0, rough = 0.0;' : ''}
         gUp = up + normalize(vLean) * (f.b - tone) * 4.316 + normalize(cross(vLean, up)) * (f.r - tone) * 5.454;
         if (uSheen > 0.5) {
@@ -169,11 +169,11 @@ export function rockMat(tex: Textures, key: string, moss: boolean, small?: [numb
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.057, 0.030) * c * (c + 0.12) * 3.6, lie *= shore); gUp = normalize(mix(gUp, vec3(0.0, 1.0, 0.0), lie * 0.7));
         }` : ''}
         if (uSnow > 0.25 || uRime > 0.0) {
-          float lie = smoothstep(0.56, 0.70, ${moss ? '(gUp.y + rough)' : 'gUp.y'} * 0.35 + up.y * 0.65 + (t.g - 0.5) * 0.34 + 0.3 * (smoothstep(0.25, 0.9, uSnow) - 1.0)) * smoothstep(0.25, 0.6, uSnow);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.45);
+          float lie = smoothstep(0.56, 0.70, ${moss ? '(gUp.y + rough)' : 'gUp.y'} * 0.35 + up.y * 0.65 + (t.g - 0.5) * 0.34 + 0.3 * (smoothstep(0.25, 0.9, uSnow) - 1.0)) * smoothstep(0.25, 0.6, uSnow)${lies};
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.45${lies});
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.87, 0.91), lie); gUp = normalize(mix(gUp, up, lie * 0.7));
           // Blown up against its foot, and lying as the ground does.
-          float drift = smoothstep(${small ? '0.07, 0.03' : '0.15, 0.05'}, vFoot + (t.g - 0.45) * 0.1) * smoothstep(0.4, 0.8, uSnow); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.79, 0.85), drift); gUp = normalize(mix(gUp, vec3(0.0, 1.0, 0.0), drift * 0.8));
+          float drift = smoothstep(${small ? '0.07, 0.03' : '0.15, 0.05'}, vFoot + (t.g - 0.45) * 0.1) * smoothstep(0.4, 0.8, uSnow)${lies}; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.79, 0.85), drift); gUp = normalize(mix(gUp, vec3(0.0, 1.0, 0.0), drift * 0.8));
           // Wind crust and soft hollows in it.
           if (uSheen > 0.5) { lie = max(lie, drift); vec2 q = vWP.xz * 3.1 + vWP.y * 1.7; float h = vnoise(q) + 0.35 * vnoise(q * 4.3); gUp = normalize(gUp - vec3(vnoise(q + vec2(0.3, 0.0)) + 0.35 * vnoise(q * 4.3 + vec2(1.3, 0.0)) - h, 0.0, vnoise(q + vec2(0.0, 0.3)) + 0.35 * vnoise(q * 4.3 + vec2(0.0, 1.3)) - h) * 0.55 * lie); }
         }
