@@ -893,7 +893,7 @@ export class Plants {
       }
       // The belt of sedge round a pond, seen from over the water.
       if (R.toLake[at] <= 2 && R.soft(x + 0.5, y + 0.5) > 0.5) for (let i = 0; i < 9; i++) {
-        const q = hashXY(x, y, 1440 + i), sx = x + (q & 255) / 255, sy = y + ((q >>> 8) & 255) / 255, d = R.at(sx, sy), b = this.reeds(sx, sy); if (d < -0.14 - 0.30 * b || d > 0.16 + 0.30 * b || ((q >>> 16) & 15) / 15 > 0.15 + 0.85 * b) continue;
+        const q = hashXY(x, y, 1440 + i), sx = x + (q & 255) / 255, sy = y + ((q >>> 8) & 255) / 255, d = R.at(sx, sy), b = this.reeds(sx, sy) * (1 - R.current(sx, sy)); if (d < -0.14 - 0.30 * b || d > 0.16 + 0.30 * b || ((q >>> 16) & 15) / 15 > 0.15 + 0.85 * b) continue;
         const u = 0.85 + ((q >>> 20) & 15) / 45, o = HAY[(q >>> 24) % HAY.length]; add(0, sx, sy, q, 0.8, (0.75 + ((q >>> 12) & 15) / 40) * (0.4 + tall * 0.6) + Math.max(0, -d) * 1.2, [u * 0.66 * o[0], u * 0.47 * o[1], u * 0.19 * o[2]]);
       }
       const q = hashXY(x, y, 1201), open = BRUSHY(t, shade), c = brushTone(q); if (open && snow < 0.85 && (q & 255) / 255 < open * brushDrift(x, y) * (1 - this.worn(at)) * 1.25 && !this.hides(x, y)) {
@@ -1005,7 +1005,7 @@ export class Plants {
     const R = this.land.relief; if (R.toLake[this.g.idx(x, y)] > 2 || R.soft(x + 0.5, y + 0.5) < 0.5) return;
     const z = [0, 1, 2, 3].map((i) => R.at(x + (i & 1), y + (i >> 1))); if (Math.min(...z) > 0.45 || Math.max(...z) < -0.5) return;
     for (let i = 0; i < (slow ? 12 : 30); i++) {
-      const h = hashXY(x, y, 1400 + i), gx = x + (h & 255) / 255, gy = y + ((h >>> 8) & 255) / 255, d = R.at(gx, gy), b = this.reeds(gx, gy), one = ((h >>> 16) & 31) / 31, v = 0.82 + ((h >>> 21) & 15) / 38;
+      const h = hashXY(x, y, 1400 + i), gx = x + (h & 255) / 255, gy = y + ((h >>> 8) & 255) / 255, d = R.at(gx, gy), b = this.reeds(gx, gy) * (d < 0 ? 1 - R.current(gx, gy) : 1), one = ((h >>> 16) & 31) / 31, v = 0.82 + ((h >>> 21) & 15) / 38;
       const wet = d < 0 ? 1 - ease(0.10 + 0.20 * b, 0.20 + 0.28 * b, -d) : 1 - ease(0.05 + 0.08 * b, 0.20 + 0.25 * b, d), o = HAY[(h >>> 25) % HAY.length];
       if (one < wet * (0.18 + 0.82 * b)) { const k = (0.62 + 0.5 * ((h >>> 3) & 31) / 31) * (0.4 + tall * 0.6); add(this.more, gx, gy, h % 628 / 100, k * 0.85, k * 1.25 + Math.max(0, -d) * 1.1, d < 0 ? 0.02 : 0.02 + grassSinks(snow), v * 0.66 * o[0], v * 0.47 * o[1], v * 0.19 * o[2]); }
       else if (i % 3 === 0 && snow < 0.35 && d > -0.03 && d < 0.30) { const k = 0.42 + 0.55 * one * one, q = ((h >>> 5) & 15) / 15; add(1, gx, gy, h % 628 / 100, k, k * 0.5, 0.02, v * (0.46 + 0.22 * q), v * (0.53 + 0.1 * q), v * 0.50, k * (0.7 + 0.5 * q)); }

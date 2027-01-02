@@ -142,6 +142,7 @@ export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N
       const d = R.pits.at(x, y), deep = ease(-0.05, -0.28, d.up), raw = d.bare * (0.75 + 0.25 * ease(0.35, 0.6, s1)), leafy = deep * (1 - d.wet) * ease(0.35, 0.6, s2 * 0.5 + s1 * 0.5), to = d.wet > 0.02 ? 9 + 0.9 * d.wet : 6 + 0.35 * deep * (1 - leafy), k0 = k * 4, t = f * (1 - 0.45 * deep);
       for (let q = 0; q < 3; q++) has[4 + q] = mix(has[4 + q], mix(EARTH[q], PEAT[q], 0.6 * deep) * t, raw * (1 - 0.6 * leafy)); const own = [0.42 + 0.55 * leafy, 0, 0, 0.58 - 0.55 * leafy]; for (let q = 0; q < 4; q++) v[k0 + q] = mix(v[k0 + q] / all, d.wet > 0.02 ? +(q === 0) : own[q], d.wet > 0.02 ? 1 : raw) * to;
     }
+    if (!by && !rock && v[k * 4 + 3] > 0.05 * all) { const on = R.beach(x, y) * v[k * 4 + 3] / all; if (on > 0) { const f = mix(1, R.sorted(x, y, P.getY(k)), on); for (let q = 0; q < 3; q++) has[4 + q] *= f; } }
     if (rock) {
       // A face too steep for soil is bare, as the ground's own shader has it elsewhere, and damp and dark, the more so late in the year. Soil and shade lie in the crack at its foot, and its brink is worn clean.
       const e = 0.5 / CUTS, C = R.cuts, dip = C.at(x - e, y) + C.at(x + e, y) + C.at(x, y - e) + C.at(x, y + e) - 4 * C.at(x, y), foot = ease(0.05, 0.22, dip), steep = ease(0.88, 0.7, up), t = (1 - 0.62 * foot) * (1 - ease(0.86, 0.6, up) * damp) * (1 + 0.12 * ease(-0.05, -0.2, dip));
@@ -155,15 +156,19 @@ export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N
 
 /** How many tiles to a side of the pieces the water is drawn in. */
 const PIECE = 8;
+/** How high the lowest of a creek's water stands over a lake's (metres): see `runs` in land.ts. */
+const RUNS = 0.03;
 /** The water over them, in pieces (`userData.parts`) that share one lot of corners: its height, and at each corner how deep it is, which way it runs and how fast (`aRun`), and how much the stones in it stir it (`aStir`). */
 export function stream(R: Relief, stones: Lain[]): THREE.BufferGeometry | null {
   const parts = new Map<number, number[][]>(), across = Math.ceil(R.w / PIECE), C = R.cuts, N = CUTS, W = R.w * 2, H = R.h * 2, pos: number[] = [], run: number[] = [], all: number[][] = STEPS.map(() => []), wide = W * N + 1, made = new Int32Array(wide * (N + 1)).fill(-1), way = [0, 0, 0], stir: number[] = [], by = new Map<number, Lain[]>();
   for (const s of stones) if (s.top > -0.05) for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const k = (Math.floor(s.y) + b) * R.w + Math.floor(s.x) + a, l = by.get(k); if (l) l.push(s); else by.set(k, [s]); }
   const runs = new Map<number, number[]>(), flow = (i: number, j: number) => { let v = runs.get(j * R.n + i); if (!v) { v = [0, 0, 0]; R.flowAt(i / 2, j / 2, v); runs.set(j * R.n + i, v); } return v; };
+  // Where it comes out into a lake it runs on over that for a bit, always a little lower, and the shader thins it out by that: it mixes in, and doesn't end along a line.
+  const level = (i: number, j: number) => { const v = R.creek[j * R.n + i]; return v < RUNS - 1e-4 ? RUNS * ease(0.1, 0.62, R.inBrook(i / 2, j / 2)) : v; };
   for (let j = 0; j < H; j++) { made.copyWithin(0, wide * N); made.fill(-1, wide); for (let i = 0; i < W; i++) { // (the row of points it shares with the squares before is kept)
     if (!C.has(i, j)) continue;
     // Which way it runs is asked at the square's corners only, and whether there's water in it at all.
-    const o = j * R.n + i, E = [R.creek[o], R.creek[o + 1], R.creek[o + R.n], R.creek[o + R.n + 1]], L = [R.grid[o], R.grid[o + 1], R.grid[o + R.n], R.grid[o + R.n + 1]], F = [flow(i, j), flow(i + 1, j), flow(i, j + 1), flow(i + 1, j + 1)], here = by.get((j >> 1) * R.w + (i >> 1)) ?? [];
+    const o = j * R.n + i, E = [level(i, j), level(i + 1, j), level(i, j + 1), level(i + 1, j + 1)], L = [R.grid[o], R.grid[o + 1], R.grid[o + R.n], R.grid[o + R.n + 1]], F = [flow(i, j), flow(i + 1, j), flow(i, j + 1), flow(i + 1, j + 1)], here = by.get((j >> 1) * R.w + (i >> 1)) ?? [];
     if (Math.max(R.inBrook(i / 2, j / 2), R.inBrook(i / 2 + 0.5, j / 2), R.inBrook(i / 2, j / 2 + 0.5), R.inBrook(i / 2 + 0.5, j / 2 + 0.5), R.inBrook(i / 2 + 0.25, j / 2 + 0.25)) < 0.2) continue;
     const point = (p: number, q: number) => {
       const k = q * wide + i * N + p; if (made[k] >= 0) return made[k];
