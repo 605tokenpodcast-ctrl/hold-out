@@ -1,12 +1,11 @@
-"""The plants that stand on flora.py's pictures, in game space: two birches (trunk, limbs and the places for its sprays of leaf), a young
-spruce on the spruce's own needles, bracken, grass, sedge, bush, bulrushes, lingonberry and fireweed. Things that change with the season
+"""The plants that stand on flora.py's pictures, in game space: two birches (trunk, limbs and the places for its sprays of leaf),
+bracken, grass, sedge, bush, bulrushes, lingonberry and fireweed. Things that change with the season
 (the birch's and the bush's sprays) are laid on one square, 0 to 1 (the birches' on two, side by side), for the game to move to the ones it wants; the rest know theirs."""
 from where import WORK, ART
 from common import *
 A = np.array; UP = A([0, 1.0, 0])
 def unit(v): return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 def cell(i): return lambda x, y: ((i % 4 + x) / 4, 1 - (i // 4 + 1 - y) / 4)      # (0..1 across, 0..1 up) on the picture; up is up here, glTF turns it over
-def bough(i): cx, cy = [(-0.5, 0.03), (0.5, 0.03), (-0.5, -0.97), (0.5, -0.97)][i]; return lambda x, y: ((cx + x + 0.5) / 2, (cy + 0.002 + y * 0.97 + 1) / 2)     # needles.webp, as in tree2.py
 class Leaf:
     """Cards, bent along their length and hollowed across; `low` has each in one piece, and `share` of them only."""
     def __init__(s): s.V, s.F, s.UV, s.C, s.N, s.L, s.at = [], [], [], [], [], [], 0
@@ -81,17 +80,6 @@ def birch(mat, leaf, two=False):
         for k in range(4): spray(P[-1] - UP * 0.12 * (k + 1), unit(A([np.sin(k * 2.4) * 0.5, 1, np.cos(k * 2.4) * 0.5])) if k else UP, r.uniform(0.6, 0.75))
     print('birch' + end, 'sprays', len(cards.L)); keep = cards.L; cards.L = [c for i, c in enumerate(keep) if i * 0.618034 % 1 < 0.62]; out = cards.meshes('birchcrown' + end, leaf, True); cards.L = keep[::3]; Sh = cards.meshes('x', leaf, True)[1]; Sh.name = Sh.data.name = f'birchcrown{end}_shade'
     return [wood.mesh('birchwood' + end, mat), low.mesh(f'birchwood{end}_low', mat), shade.mesh(f'birchwood{end}_shade', mat), *out, Sh]
-def sapling(leaf):
-    """A young spruce: whorls of boughs, the low ones level and sagging, the high ones held up, each with a shorter one turned down under it, round a thin stem."""
-    r = np.random.default_rng(4); c = Leaf(); light = lambda p, u: unit(unit(A([p[0], 0.25 + 0.35 * p[1], p[2]])) * 0.55 + u * 0.45); az = 0.0
-    for h in (0.04, 0.10, 0.17, 0.24, 0.31, 0.39, 0.47, 0.55, 0.64, 0.72, 0.80, 0.88):
-        n = 5 if h < 0.3 else 4; az += 0.7; reach = (0.56 * (1 - h) ** 0.8 + 0.07) * r.uniform(0.8, 1.08)
-        for k in range(n):
-            a = az + (k + r.uniform(-0.18, 0.18)) * 2 * np.pi / n; l = reach * r.uniform(0.82, 1.15); el = 0.12 + 0.75 * h + r.normal(0, 0.07); d = A([np.sin(a) * np.cos(el), np.sin(el), np.cos(a) * np.cos(el)]); at = A([0, h + r.uniform(-0.03, 0.03), 0]); flat = np.cross(UP, d); tone = (0.8 + 0.3 * h) * r.uniform(0.9, 1.1)
-            c.card(at - d * l * 0.05, d, flat + UP * r.normal(0, 0.16), l, bough(int(r.integers(0, 2)) if l > 0.3 else 3), x=(0.04, 0.96), top=1 if l > 0.3 else 0.66, bend=0.6 - 0.75 * h, hollow=0.09, nl=2, na=2, tone=tone, normal=light, foot=0.55)
-            if k % 2 == 0 and h < 0.8: c.card(at - UP * 0.015, d - UP * 0.16, flat + UP * r.choice([-1, 1]) * r.uniform(1.1, 1.9), l * 0.86, bough(2), x=(0.1, 0.9), wide=0.9, bend=0.4, nl=2, na=1, tone=tone * 0.72, normal=light, foot=0.6)
-    for a in (0.3, 1.87): c.card([0, 0.72, 0], UP, [np.cos(a), 0, np.sin(a)], 0.36, bough(2), x=(0.06, 0.94), wide=0.42, nl=1, tone=1.0, normal=light)
-    print('sapling: cards', len(c.L)); return c.meshes('sapling', leaf, True)
 def bracken(leaf):
     """Eight fronds arching out of one root, each lit a little by the way it faces, so they stand apart."""
     r = np.random.default_rng(6); c = Leaf(); light = lambda p, u: unit(UP * 0.55 + u * 0.75)
@@ -135,5 +123,5 @@ def mat_(name, i, leaf, high, n, crop, spread, lean):
     for k in range(n): a = k * 2.4; q = spread * np.sqrt((k + 0.4) / n); d = UP + A([np.sin(a), 0, np.cos(a)]) * lean * r.uniform(0.6, 1.2); c.card(A([np.sin(a), 0, np.cos(a)]) * q - UP * 0.02, d, [np.cos(a + r.normal(0, 0.5)), 0, -np.sin(a)], high * r.uniform(0.8, 1.15), cell(i), x=(0.02, 0.98), top=crop, bend=0.2, nl=1, tone=r.uniform(0.85, 1.1), foot=0.55)
     return c.meshes(name, leaf)
 if __name__ == '__main__':
-    fresh(); T = f'{WORK}/tex/'; leaf = surface('flora', pic('flora_col', T + 'flora_col.png'), pic('flora_nor', T + 'flora_nor.png', True), 0.8, alpha=True); needle = surface('needles', pic('needles', f'{ART}/needles.webp'), None, 0.75, alpha=True); bark = surface('birch', None); red = surface('red', None, rough=0.3)
-    save('flora', [*birch(bark, leaf), *birch(bark, leaf, True), *sapling(needle), *bracken(leaf), *tuft('grass', 6, (6, 7), leaf, 0.66, 0.84, 4), *tuft('sedge', 7, (7, 7, 6), leaf, 0.74, 0.9, 4), *bush('bush', 12, leaf, red, 0.92, 0.58, 13, 7), *bush('heath', 15, leaf, None, 0.46, 0.50, 10, 6), *bush('heath2', 18, leaf, None, 0.34, 0.62, 11, 6), *reeds(leaf), *tuft('plumes', 8, (12, 12, 6, 12), leaf, 0.98, 0.94, 4), *tuft('fescue', 9, (13,), leaf, 0.66, 0.86, 5), *mat_('fringe', 14, leaf, 0.42, 7, 0.4, 0.34, 1.1)])
+    fresh(); T = f'{WORK}/tex/'; leaf = surface('flora', pic('flora_col', T + 'flora_col.png'), pic('flora_nor', T + 'flora_nor.png', True), 0.8, alpha=True); bark = surface('birch', None); red = surface('red', None, rough=0.3)
+    save('flora', [*birch(bark, leaf), *birch(bark, leaf, True), *bracken(leaf), *tuft('grass', 6, (6, 7), leaf, 0.66, 0.84, 4), *tuft('sedge', 7, (7, 7, 6), leaf, 0.74, 0.9, 4), *bush('bush', 12, leaf, red, 0.92, 0.58, 13, 7), *bush('heath', 15, leaf, None, 0.46, 0.50, 10, 6), *bush('heath2', 18, leaf, None, 0.34, 0.62, 11, 6), *reeds(leaf), *tuft('plumes', 8, (12, 12, 6, 12), leaf, 0.98, 0.94, 4), *tuft('fescue', 9, (13,), leaf, 0.66, 0.86, 5), *mat_('fringe', 14, leaf, 0.42, 7, 0.4, 0.34, 1.1)])

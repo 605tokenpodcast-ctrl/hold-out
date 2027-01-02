@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/models', async (real) => {
-  const m = await real<typeof import('../src/models')>(), read = (n: string) => m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url)))), kept = { flora: read('flora'), wild: read('wild') };
-  return { ...m, model: (n: 'flora' | 'wild') => kept[n] };
+  const m = await real<typeof import('../src/models')>(), read = (n: string) => m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url)))), kept = { flora: read('flora'), spruce: read('spruce'), wild: read('wild') };
+  return { ...m, model: (n: 'flora' | 'wild' | 'spruce') => kept[n] };
 });
 const { LOW, REED_SNOW, SQUARE, cushion, ferns, redBerries, floraMats, fallenLeaves, fireweed, birchCrown, level, drift, lingonberry, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
 
@@ -123,7 +123,7 @@ describe('the Blender plants', () => {
     expect(readFileSync(new URL('../src/plants.ts', import.meta.url), 'utf8')).toMatch(/cattail: lam\(.*\.\.\.REED_SNOW/); expect((floraMats().reed as THREE.Material).customProgramCacheKey()).toContain('reed');
   });
   it('each has fewer triangles the further off it is', () => {
-    for (const g of [plant('birchwood'), plant('birchcrown', [0, 1]), plant('birchwood2'), plant('birchcrown2', [0, 1]), plant('sapling'), ferns(), wild('snag'), wild('stump'), wild('moss')]) {
+    for (const g of [plant('birchwood'), plant('birchcrown', [0, 1]), plant('birchwood2'), plant('birchcrown2', [0, 1]), plant('young', undefined, 'spruce'), ferns(), wild('snag'), wild('stump'), wild('moss')]) {
       const runs = g.userData.runs as [number, number][]; expect(runs.length).toBeGreaterThan(1);
       for (let i = 1; i < runs.length; i++) expect(runs[i][1]).toBeLessThan(runs[i - 1][1]);
       expect(runs.at(-1)![0] + runs.at(-1)![1]).toBe(g.index!.count);
