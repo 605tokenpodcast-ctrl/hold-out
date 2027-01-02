@@ -254,8 +254,8 @@ export class Plants {
   /** The spruce built in Blender: its boughs are laid from photographs of real shoots (art/spruces.py), with their own relief (the further ones do without it). */
   private addNeedles() {
     const M = this.mats, eaten = bitten(0);
-    M.needles = needleMat({ key: 'needles', wide: true, sway: SPRUCES, cut: true, tree: 0, ...eaten }, true, false, true); M.sprigs = needleMat({ key: 'sprigs', wide: true, sway: SPRUCES, cut: true, tree: 0, ...eaten }, false, false, true);
-    M.hung = needleMat({ key: 'hung', wide: true, sway: SNAGS, cut: true, tree: 0 }, false, false, true);
+    M.needles = needleMat({ key: 'needles', wide: true, sway: SPRUCES, cut: true, tree: 0, ...eaten }, true, false, true); M.sprigs = needleMat({ key: 'sprigs', wide: true, sway: { ...SPRUCES, shared: true }, cut: true, tree: 0, ...eaten }, false, false, true);
+    M.hung = needleMat({ key: 'sprigs', wide: true, sway: { ...SNAGS, shared: true }, cut: true, tree: 0, ...eaten }, false, false, true); // (the same shader as the sprigs': only how it stands in the wind is another)
     M.young = needleMat({ key: 'young', sway: YOUNG, cut: true, fade: [21, 29], near: [1.5, 3.2] }, false);
   }
   /** A run on a slow connection starts with the spruce made in code. Once the Blender ones are in, they take its place (#184): the far cards stay, and their picture is taken again. */

@@ -27,6 +27,8 @@ export interface Sway {
   sheds?: boolean;
   /** How readily it gives way to what goes through it (./brush.ts), 1 unless told: 0 for what nothing goes through. */
   gives?: number;
+  /** A tree's numbers are asked for, not written into its shader, so that it can share one with others of its stuff. */
+  shared?: boolean;
   /** Code for how high over its own foot a point of a low plant is, metres, if that isn't its height in the shape. */
   high?: string;
 }
@@ -74,7 +76,7 @@ export const BLOWN = `${PARTED}
 const n = (v: number) => v.toFixed(4);
 /** A thing's numbers as the shaders of shadows ask for them (`uWay`, `uWay2`): so that one shader does for every kind of tree and one for all that's low. Every shader has to be made before a run starts. */
 /** Whether the shader it's drawn with asks for them too: what's low and far trees' pictures, of which there are many kinds that differ in nothing else. (Near trees have theirs written in: they're the most corners there are.) */
-export const asksWay = (s: Sway) => s.as !== 'tree';
+export const asksWay = (s: Sway) => s.as !== 'tree' || !!s.shared;
 /** What makes one kind's code other than another's. */
 export const wayKey = (s: Sway) => (asksWay(s) ? `${s.as}${s.high ?? ''}${s.gives === 0 ? '-stiff' : ''}` : JSON.stringify(s));
 export const wayOf = (s: Sway) => ({ uWay: { value: new THREE.Vector4(s.lean, s.bough ?? 0, s.leaf ?? 0, SWING * (s.quick ?? 1)) }, uWay2: { value: new THREE.Vector2(s.sheds ? 1 : 0, s.gives ?? 1) } });

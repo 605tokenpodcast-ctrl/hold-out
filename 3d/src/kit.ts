@@ -173,7 +173,7 @@ const swayed = (s: Sway, shade = false) => `{ vec3 tip = vec3(0.0); ${blown(s, s
           #ifdef USE_INSTANCING
             ${s.as === 'tree' ? 'if (uShake.z != 0.0 && distance(instanceMatrix[3].xz, uShake.xy) < 0.4) { float hh = max(0.0, transformed.y); transformed.xz += uShake.zw * ' + STOOD + ' * hh * min(hh, 3.0); }' : ''}
             wpp = instanceMatrix * vec4(transformed, 1.0);
-            ${!shade && (s.leaf || s.as === 'low') ? 'if (tip != vec3(0.0)) { wnn = normalize(wnn) + tip; vNormal = normalize((viewMatrix * vec4(wnn, 0.0)).xyz); }' : ''}
+            ${!shade && (s.leaf || s.shared || s.as === 'low') ? 'if (tip != vec3(0.0)) { wnn = normalize(wnn) + tip; vNormal = normalize((viewMatrix * vec4(wnn, 0.0)).xyz); }' : ''}
           #else
             wpp = vec4(transformed, 1.0);
           #endif
