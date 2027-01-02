@@ -20,7 +20,7 @@ export const bitten = (least: number): Pick<Patch, 'uniforms' | 'vpars' | 'vmain
           #endif` });
 
 /** Squares on the `flora` picture, left to right and top to bottom. */
-export const SQUARE = { leafy: 0, leafy2: 1, thin: 2, bare: 3, bushRed: 8, bushThin: 9, bushBare: 10 } as const;
+export const SQUARE = { leafy: 0, leafy2: 1, thin: 2, bare: 3, bushRed: 8, bushThin: 9, bushBare: 10, grass: 6, sedge: 7, plumes: 12, fescue: 13, bushFar: 15 } as const;
 export const floraReady = () => !!model('flora') && !!model('wild');
 
 /**
@@ -53,30 +53,15 @@ export function level(geo: THREE.BufferGeometry): THREE.BufferGeometry {
   geo.computeBoundingBox(); return geo;
 }
 /**
- * A birch's crown, twice as thick as it was built: the same sprays once more, turned round the trunk, drawn in a little and set lower (most
- * at the foot of the crown), where the first leave gaps. `again`: which squares the second lot looks at, and `share`, how many of its cards there are (0..1), scattered through the crown.
+ * A birch's crown: each twig of it (../art/blender/flora2.py) ends in a spray of leaves. `squares`: what the two lots of sprays look at, more than half of them the first. `share`: how many of them
+ * there are (0..1), gone by whole cards from all through the crown: a birch lets its leaves go a twig at a time.
  */
-export function birchCrown(squares: readonly number[], again: readonly number[], share = 1, turn = 2.2): THREE.BufferGeometry {
-  const a = plant('birchcrown', squares), b = plant('birchcrown', again), n = a.attributes.position.count, c = Math.cos(turn), s = Math.sin(turn), geo = new THREE.BufferGeometry();
-  for (const [k, p] of Object.entries(a.attributes) as [string, THREE.BufferAttribute][]) {
-    const q = b.attributes[k], all = new Float32Array(2 * n * p.itemSize), place = k === 'position';
-    for (let i = 0; i < n; i++) for (let j = 0; j < p.itemSize; j++) {
-      all[i * p.itemSize + j] = p.getComponent(i, j); let v = q.getComponent(i, j);
-      if (place || k === 'normal') { const x = q.getX(i), z = q.getZ(i), w = place ? 0.62 + 0.26 * Math.min(1, Math.max(0, (q.getY(i) - 2) / 2.5)) : 1; v = j === 0 ? (x * c + z * s) * w : j === 2 ? (z * c - x * s) * w : place ? v * 1.08 - 1.05 : v; }
-      all[(n + i) * p.itemSize + j] = v;
-    }
-    geo.setAttribute(k, new THREE.BufferAttribute(all, p.itemSize));
-  }
-  // Whole cards come or stay away: a card is what hangs together by its corners.
-  const ix = b.index!.array, up = Array.from({ length: n }, (_, i) => i), top = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+export function birchCrown(name: string, squares: readonly number[], share = 1): THREE.BufferGeometry {
+  const geo = plant(name, squares), ix = geo.index!.array, n = geo.attributes.position.count; if (share >= 1) return geo;
+  const up = Array.from({ length: n }, (_, i) => i), top = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }; // (a card is what hangs together by its corners)
   for (let i = 0; i < ix.length; i += 3) { up[top(ix[i + 1])] = top(ix[i]); up[top(ix[i + 2])] = top(ix[i]); }
-  const list: number[] = [], runs: [number, number][] = [];
-  for (const [k, [at, m]] of (a.userData.runs as [number, number][]).entries()) { // half as many more on slow devices and far off: leaves are most of what a birch costs
-    const from = list.length; for (let i = at; i < at + m; i++) list.push(a.index!.getX(i));
-    for (let i = at; i < at + m; i += 3) if ((top(ix[i]) * 0.618034) % 1 < share * (k ? 0.5 : 1)) list.push(ix[i] + n, ix[i + 1] + n, ix[i + 2] + n);
-    runs.push([from, list.length - from]);
-  }
-  geo.computeBoundingBox(); return tiered(geo, Uint16Array.from(list), runs);
+  const list: number[] = [], runs = (geo.userData.runs as [number, number][]).map(([at, m]): [number, number] => { const from = list.length; for (let i = at; i < at + m; i += 3) if ((top(ix[i]) * 0.618034) % 1 < share) list.push(ix[i], ix[i + 1], ix[i + 2]); return [from, list.length - from]; });
+  return tiered(geo, Uint16Array.from(list), runs);
 }
 /** One of the sculpted things: 'snag', 'stump', 'shrooms' or 'moss'. */
 export function wild(name: string): THREE.BufferGeometry {
@@ -151,20 +136,22 @@ export function lingonberry(n = 48): THREE.BufferGeometry {
   return twoWays(pos, nor, uv, col, near, far);
 }
 
-/** Dwarf birch and its like: a low wide clump of the bushes' own twigs (`square` of the plants' picture), each a card that leans out from the middle; further off, every other one, flat. */
-export function lowShrub(square: number, n = 9): THREE.BufferGeometry {
-  const r = rand(31 + square), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], near: number[] = [], far: number[] = [];
+/**
+ * A whole patch of something low (`squares` of the plants' picture, in turn), for open ground too far off to make out one tuft from the next: `n` flat cards over `wide` metres, each about `high` tall. It takes the place of the single
+ * tufts and bushes where those leave off, so a meadow goes on being one.
+ */
+export function drift(squares: readonly number[], n: number, wide: number, high: number, full = 1): THREE.BufferGeometry {
+  const r = rand(51 + squares[0] * 7 + n), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], ix: number[] = [];
   for (let i = 0; i < n; i++) {
-    const a = i * 2.4 + r(), d = 0.46 * Math.sqrt((i + 0.2) / n), high = (0.42 + 0.16 * r()) * (1 - 0.3 * d), half = 0.27 + 0.09 * r(), turn = a + 1.57 + (r() - 0.5) * 2.6, out = 0.1 + 0.3 * r(), c = 0.75 + 0.35 * r(), at = i * 6, flip = r() < 0.5 ? -1 : 1, l = Math.hypot(0.4, 1);
-    for (let j = 0; j < 3; j++) for (const q of [-1, 1]) {
-      const v = j / 2, go = high * out * v * (0.5 + 0.5 * v), e = c * (0.45 + 0.55 * v);
-      pos.push(Math.cos(a) * (d + go) + q * half * Math.cos(turn), high * v - 0.03, Math.sin(a) * (d + go) + q * half * Math.sin(turn));
-      nor.push(Math.cos(a) * 0.4 / l, 1 / l, Math.sin(a) * 0.4 / l); uv.push((square % 4 + 0.5 + q * 0.48 * flip) / 4, (Math.floor(square / 4) + 0.985 - v * 0.76) / 4); col.push(e, e, e);
+    const a = i * 2.4 + r(), d = wide / 2 * Math.sqrt((i + 0.3) / n), h = high * (0.7 + 0.6 * r()), half = h * (0.5 + 0.12 * r()) / full, turn = i * 1.05 + r() * 0.7, k = squares[i % squares.length], flip = r() < 0.5 ? -1 : 1, lx = (r() - 0.3) * 0.3 * h, lz = (r() - 0.5) * 0.3 * h, c = 0.82 + 0.34 * r();
+    for (const v of [0, 1]) for (const q of [-1, 1]) {
+      pos.push(Math.cos(a) * d + q * half * Math.cos(turn) + lx * v, h * v - 0.03, Math.sin(a) * d + q * half * Math.sin(turn) + lz * v);
+      nor.push(0, 1, 0); uv.push((k % 4 + 0.5 + q * 0.48 * flip) / 4, (Math.floor(k / 4) + 0.985 - v * 0.96 * full) / 4); col.push(...Array(3).fill(c * (v ? 1 : 0.6)));
     }
-    for (const p of [0, 2]) near.push(at + p, at + p + 1, at + p + 2, at + p + 1, at + p + 3, at + p + 2);
-    if (i % 2 === 0) far.push(at, at + 1, at + 4, at + 1, at + 5, at + 4);
+    ix.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2);
   }
-  return twoWays(pos, nor, uv, col, near, far);
+  const g = new THREE.BufferGeometry(); for (const [name, a, m] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(a, m));
+  g.setIndex(ix); return g;
 }
 
 /** Fireweed gone to seed: single stalks in a loose group (the `fireweed` picture has four, side by side; ../art/blender/fireweed/), each two cards crossed that lean out and over a little; further off, the first `few` of them on flat cards. */
@@ -188,9 +175,9 @@ export function fireweed(n = 7, few = 4): THREE.BufferGeometry {
 }
 
 /** Snow caught in twigs, stalks and leaves: more on what faces the sky, in clumps. */
-const DUSTED = (most: number) => `if (uSnow > 0.25 || uRime > 0.0) {
+const DUSTED = (most: number, but = '1.0') => `if (uSnow > 0.25 || uRime > 0.0) {
   float clump = smoothstep(0.3, 0.7, vnoise(vWP.xz * 5.0 + vWP.y * 6.0));
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.05), max(smoothstep(0.3, 0.8, uSnow) * (0.25 + 0.75 * clump) * ${most.toFixed(2)} * (1.0 - 0.75 * uShed), uRime * 0.6));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.05), max(smoothstep(0.3, 0.8, uSnow) * (0.25 + 0.75 * clump) * ${most.toFixed(2)} * (1.0 - 0.75 * uShed), uRime * 0.6) * ${but});
 }`;
 /** Grass standing out of the snow keeps its straw colour: a collar of snow at its foot, and a little caught in it. */
 /** How deep a tuft of grass stands in the snow (m), for the shader and for where it's put. */
@@ -227,6 +214,8 @@ const WEATHERED: Partial<Patch> = { color: `if (uSheen > 0.5 && distance(vWP, uE
   float round_ = atan(vWN.x, vWN.z) * 1.9, grain = vnoise(vec2(round_ * 31.0, vWP.y * 2.6)) * 0.6 + vnoise(vec2(round_ * 74.0 + 9.0, vWP.y * 5.0)) * 0.4, split = smoothstep(0.70, 0.86, vnoise(vec2(round_ * 15.0 + 3.0, vWP.y * 0.9)));
   diffuseColor.rgb *= (0.70 + 0.56 * grain) * (1.0 - 0.55 * split * (1.0 - smoothstep(0.3, 0.7, uSnow) * smoothstep(0.3, 0.7, normalize(vWN).y)));
 }` };
+/** Which squares of the picture are bare twigs (1), and which have lost most of their leaves (a half). Snow slides off those, and they stay brown against it. */
+const BARE = '(vMapUv.y < 0.25 ? (vMapUv.x > 0.75 ? 1.0 : vMapUv.x > 0.5 ? 0.5 : 0.0) : vMapUv.y > 0.5 && vMapUv.y < 0.75 ? (vMapUv.x > 0.75 || vMapUv.x < 0.25 ? 0.0 : vMapUv.x > 0.5 ? 1.0 : 0.5) : 0.0)';
 /** Birches don't turn together: one stand is still half green while the next has gone to amber, and a crown isn't one colour through. */
 const TURNING: Partial<Patch> = { color: `{
   float turned = vnoise(vWP.xz * 0.16 + 7.0) * 0.75 + (uSheen > 0.5 ? vnoise(vWP.xz * 0.9 + vWP.y * 0.7) : 0.5) * 0.25;
@@ -234,20 +223,26 @@ const TURNING: Partial<Patch> = { color: `{
 }
 // Leaves flash as they turn over: they're paler underneath.
 diffuseColor.rgb *= 1.0 + 0.3 * gTurn;
-${DUSTED(0.6)}` };
+${DUSTED(0.6, `(1.0 - 0.8 * ${BARE})`)}` };
 /** Grass and sedge, herbs and low brush, and bulrushes. */
 export const GRASS: Sway = { as: 'low', lean: 0.62 }, HERBS: Sway = { as: 'low', lean: 0.32 }, REEDS: Sway = { as: 'low', lean: 0.26, gives: 0.7 };
 const leaf = (p: { key: string; sway?: Sway; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; map?: Picture; more?: Partial<Patch> }) => patch(
   new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(p.map ?? 'flora'), ...(p.relief ? relief('flora_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
   { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, near: p.near, color: DUSTED(p.snow), ...p.more });
+/** Between which distances (m) the patches on open ground (`drift`) shrink to nothing: by how much the device can do (plants.ts). */
+export const REACH = { value: new THREE.Vector2(46, 60) };
 const UNDER = { key: 'under', sway: HERBS, through: 0.8, fade: [20, 29] as [number, number], near: [1.3, 2.6] as [number, number], snow: 0.4 };
 /** Dead bracken and leaves raked up over a debris hut (./camp.ts): the same picture, lying still. */
 export const rakedMat = () => leaf({ key: 'raked', through: 0.35, cut: true, snow: 0.35 });
-export function floraMats(): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'turf' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
+export function floraMats(): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'turf' | 'drift' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
-    spray: leaf({ key: 'spray', sway: BIRCH, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { tree: 1.2, ...TURNING, ...bitten(0.5), stir: stirred.leaves(0.0023) } }), reed: leaf({ key: 'reed', sway: REEDS, through: 0.6, near: [1.4, 2.8], snow: 0, more: REED_SNOW }),
-    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), fireweed: leaf({ ...UNDER, map: 'fireweed' }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: COLLARED }), lying: leaf({ key: 'lying', map: 'floor', through: 0, fade: [20, 29], snow: 1 }),
+    spray: leaf({ key: 'spray', sway: BIRCH, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { tree: 1.2, full: 0, haze: `step(0.75, ${BARE})`, ...TURNING, ...bitten(0.5), stir: stirred.leaves(0.0023) } }), reed: leaf({ key: 'reed', sway: REEDS, through: 0.6, near: [1.4, 2.8], snow: 0, more: REED_SNOW }),
+    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), fireweed: leaf({ ...UNDER, map: 'fireweed' }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: COLLARED }),
+    drift: leaf({ key: 'drift', sway: GRASS, through: 0.9, snow: 0.7, more: { ...COLLARED, uniforms: { uReach: REACH }, vpars: `${COLLARED.vpars} uniform vec2 uReach;`, vmain: `${COLLARED.vmain}
+          #ifdef USE_INSTANCING
+            { float off = distance(instanceMatrix[3].xz, uMe.xz); transformed *= smoothstep(19.0, 27.0, off) * (1.0 - smoothstep(uReach.x, uReach.y, off)); }
+          #endif` } }), lying: leaf({ key: 'lying', map: 'floor', through: 0, fade: [20, 29], snow: 1 }),
     wild: solid('wild'), dead: solid('dead', undefined, { ...WEATHERED, sway: SNAG, tree: 0.7 }), loose: solid('loose', [18, 28]),
   };
 }

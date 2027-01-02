@@ -13,8 +13,8 @@ import { shown, type RGB } from './tone';
 const HIGH = 48, WIDE = 256, ROUND = 512, ROWS = rowsOf(HIGH);
 /** How much light each kind of tree gives back in its far picture (measured), bare and snowed on; and the banks they stand on. */
 const SPRUCE: [RGB, RGB] = [[0.038, 0.038, 0.018], [0.070, 0.079, 0.081]], GIVES: Record<string, [RGB, RGB]> = {
-  spruce0: SPRUCE, spruce1: SPRUCE, spruce2: SPRUCE, spruce3: SPRUCE, birch_full: [[0.169, 0.129, 0.049], [0.31, 0.30, 0.27]], birch_thin: [[0.152, 0.127, 0.097], [0.21, 0.20, 0.186]],
-  birch_bare: [[0.155, 0.130, 0.108], [0.20, 0.186, 0.176]], snag: [[0.067, 0.055, 0.041], [0.172, 0.174, 0.177]], bank: [[0.14, 0.112, 0.06], [0.70, 0.74, 0.80]],
+  spruce0: SPRUCE, spruce1: SPRUCE, spruce2: SPRUCE, spruce3: SPRUCE, birch_full: [[0.114, 0.084, 0.020], [0.385, 0.369, 0.333]], birch_thin: [[0.096, 0.073, 0.027], [0.33, 0.318, 0.294]],
+  birch_bare: [[0.049, 0.040, 0.032], [0.124, 0.119, 0.117]], snag: [[0.067, 0.055, 0.041], [0.172, 0.174, 0.177]], bank: [[0.14, 0.112, 0.06], [0.70, 0.74, 0.80]],
 };
 
 export class Shore {
@@ -44,7 +44,7 @@ export class Shore {
     }
     // Each kind of tree as it looks lit from before and from behind; the haze between is laid on tree by tree.
     const snow = U.snow.value, sun = U.sunCol.value.toArray(), blue = U.sky.value.toArray(), to = U.sun.value, far = sky.fog.color.clone().convertLinearToSRGB().toArray(), { near: clear, far: gone } = sky.fog, most = U.haze.value;
-    const light = (k: string, face: number, more = 1) => shown([0, 1, 2].map((i) => mix(GIVES[k][0][i], GIVES[k][1][i], snow) * more * (sun[i] * 0.955 * face + blue[i] * 0.85)), exposure), bank = light('bank', 0.45);
+    const light = (k: string, face: number, more = 1) => shown([0, 1, 2].map((i) => mix(GIVES[k.replace('birch2', 'birch')][0][i], GIVES[k.replace('birch2', 'birch')][1][i], snow) * more * (sun[i] * 0.955 * face + blue[i] * 0.85)), exposure), bank = light('bank', 0.45);
     for (const [kind, mesh, wide, high] of plants.woods()) {
       if (!mesh.count) continue;
       const M = mesh.instanceMatrix.array, C = mesh.instanceColor!.array, spruce = kind.startsWith('spruce'), k = spruce ? SPRUCED : LEAFY, paler = mix(k.bare, k.snowy, snow), dim = light(kind, spruce ? 0 : k.any, paler), lit = light(kind, k.any + k.more * (spruce ? 0.5 : 1), paler), spire = kind[0] === 's' ? 0.9 : 0.35;
