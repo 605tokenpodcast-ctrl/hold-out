@@ -25,6 +25,14 @@ describe('the animals', () => {
       }
     }
   });
+  it('swings its thighs no further forward than the animal could, and folds its hocks instead', async () => {
+    await loadBeasts(); const far = { wolf: [0.5, 0.82], fox: [0.5, 0.82], deer: [0.52, 0.82], moose: [0.52, 0.72] } as const;
+    for (const kind of Object.keys(far) as (keyof typeof far)[]) for (const v of [0.8, 2, 3, 10]) {
+      const m = new Creature(kind), leg = ['HL0', 'HR0'].map((n) => m.root.getObjectByName(n)!), low = far[kind][v === 10 ? 1 : 0]; let most = -9; m.ground = () => 0;
+      for (let i = 0; i < 180; i++) { m.root.position.z -= v / 60; m.update(1 / 60, v / 60); if (i > 60) most = Math.max(most, ...leg.map((b) => b.rotation.x)); }
+      expect(most, `${kind} at ${v} m/s`).toBeLessThan(low); expect(most, `${kind} at ${v} m/s`).toBeGreaterThan(0.05);
+    }
+  });
   it('keeps every joint sound standing, going, flying and lying down', async () => {
     await loadBeasts(); expect(beastsReady()).toBe(true);
     const at = new THREE.Vector3();
