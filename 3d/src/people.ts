@@ -84,6 +84,7 @@ function axes(dir: THREE.Vector3, hinge: THREE.Vector3) {
 }
 const fistAxes = (dn: THREE.Vector3, fwd: THREE.Vector3) => { const z = fwd.clone().negate().normalize(), y = dn.clone().negate().addScaledVector(z, dn.dot(z)).normalize(); return new Q4().setFromRotationMatrix(new THREE.Matrix4().makeBasis(y.clone().cross(z), y, z)); };
 const at = (n: string) => BONES[BONE[n]].at, SIDES = ['L', 'R'] as const;
+const CHEST = at('chest');
 const LIMB = SIDES.map((s, i) => {
   const sho = at('upper' + s), el = at('fore' + s), wr = at('hand' + s), hip = at('thigh' + s), knee = at('shin' + s), ank = at('foot' + s), ball = at('toe' + s);
   const u = el.clone().sub(sho), f = wr.clone().sub(el), hinge = u.clone().cross(f).normalize(), th = knee.clone().sub(hip), sh = ank.clone().sub(knee), side = new V3(-1, 0, 0);
@@ -95,6 +96,21 @@ const LIMB = SIDES.map((s, i) => {
     toElbow: u.clone(), toWrist: f.clone(), own: fistAxes(HAND[i].down, HAND[i].fwd),
   };
 });
+
+/** How wide the coat is at your sides, from the middle of a sleeve that lies against it, metres: at the ribs, and how much more at the skirt; and how far it goes to the front and the back. */
+const COATED = { ribs: 0.226, skirt: 0.012, deep: 0.2, mid: 0.02 }, _el0 = new V3(), _fo0 = new V3();
+/** How far out a free arm is held, radians: as far as it was to be (`out`), and further where its sleeve would be in the coat. Thick clothes hold your arms off you. */
+function aside(l: (typeof LIMB)[number], fro: number, turned: number, out: number, bent: number) {
+  for (let n = 0; n < 2; n++) {
+    _q2.setFromEuler(_e.set(fro, turned * l.sign, out * l.sign, 'ZXY')); _el0.set(0, -l.upper, 0).applyQuaternion(_q2); _fo0.set(0, -Math.cos(bent) * l.fore, -Math.sin(bent) * l.fore).applyQuaternion(_q2); let most = 0;
+    for (const k of [-0.25, 0, 0.35, 0.7, 1]) {
+      const down = -_el0.y * (k < 0 ? 1 + k : 1) - Math.max(0, k) * _fo0.y, x = (l.shoulder.x + _el0.x * (k < 0 ? 1 + k : 1) + Math.max(0, k) * _fo0.x) * l.sign, z = (l.shoulder.z + CHEST.z + _el0.z * (k < 0 ? 1 + k : 1) + Math.max(0, k) * _fo0.z - COATED.mid) / COATED.deep;
+      const wide = (COATED.ribs + COATED.skirt * smooth((down - 0.36) / 0.14)) * Math.max(0, 1 - z ** 4); most = Math.max(most, (wide - x) / Math.max(0.15, down));
+    }
+    out += most;
+  }
+  return out;
+}
 
 /** What you eat or drink standing is had with the wood still on your shoulder; and what takes wood up or puts it down (acts/camp.ts) shows it itself. */
 const SNACK = /^(eat-|camp-drink)/, LIFTS = /^camp-(hoist|unload|ease|load)/, WOOD = /^camp-(hoist|unload|ease:)/;
@@ -698,7 +714,7 @@ export class Person {
     LIMB.forEach((l, i) => {
       const [bu, bf, bh] = l.bones, bt = i, sh = P[bu].copy(l.shoulder).setY(l.shoulder.y + this.chest * 0.011).applyQuaternion(chest).add(P[B.chest]), { w, s } = want[1 - i];
       const S0 = i ? J.sR : J.sL, O = i ? J.oR : J.oL, E = i ? J.eR : J.eL, I = i ? J.iR : J.iL;
-      const free = _q.copy(chest).multiply(_q2.setFromEuler(_e.set(S0 + lean * 0.75 * (1 - go) + shake * 0.04 * s, I * s, O * s, 'ZXY'))), hinge = _hinge.set(1, 0, 0).applyQuaternion(free), el = Math.max(0.06, E);
+      const el = Math.max(0.06, E), fro = S0 + lean * 0.75 * (1 - go) + shake * 0.04 * s, free = _q.copy(chest).multiply(_q2.setFromEuler(_e.set(fro, I * s, aside(l, fro, I, O, el) * s, 'ZXY'))), hinge = _hinge.set(1, 0, 0).applyQuaternion(free);
       const u = _a.set(0, -1, 0).applyQuaternion(free), f = _b.set(0, -Math.cos(el), -Math.sin(el)).applyQuaternion(free);
       Q[bu].copy(turnTo(u, hinge, l.qUpper)); Q[bf].copy(turnTo(f, hinge, l.qFore)); Q[bh].copy(Q[bf]);
       if (w > 0.002) {
