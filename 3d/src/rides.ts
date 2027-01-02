@@ -184,6 +184,7 @@ export class RideShow {
     if (!p) { this.posed = false; return; }
     const base = Math.max(c.kind === 'heli' ? this.floor(p.x, p.y) : 0, p.alt > 0.02 ? 0 : -9, c.kind === 'boat' ? 0 : this.floor(p.x, p.y));
     this.at.set(p.x * S, base + p.alt * (high ?? HIGH[c.kind]) - (c.kind === 'boat' ? 0.1 : this.afloat ? SITS * (1 - clamp(p.alt / 0.02)) : 0), p.y * S);
+    if (c.kind === 'heli') this.at.y -= 0.055 * clamp((U.snow.value - 0.4) * 3) * (1 - clamp(p.alt / 0.02)); // its skids settle into the snow
     c.root.position.copy(this.at);
     c.root.rotation.set(c.kind === 'heli' ? -0.08 * p.alt : p.alt > 0.02 && p.alt < 0.9 ? 0.12 : 0, facing(Math.cos(p.heading), Math.sin(p.heading)), bank, 'YXZ');
     leanBack(c, 1 - clamp(p.alt / 0.03)); if (c.kind === 'plane' && c.spin[0]) c.spin[0].rotation.z += dt * 31;

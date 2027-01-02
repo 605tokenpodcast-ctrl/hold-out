@@ -521,6 +521,13 @@ const leaf = (p: { key: string; sway?: Sway; through: number; wide?: boolean; cu
   { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, near: p.near, color: DUSTED(p.snow), ...p.more });
 /** How high the ground is at a place in metres, on the same two triangles to a square that it's drawn with (`uGround`: scans.ts). */
 export const LAY = `float lay(vec2 p) { ivec2 q = ivec2(floor(p)); vec2 b = p - vec2(q); bool far = b.x + b.y > 1.0; if (far) b = 1.0 - b.yx; float g = texelFetch(uGround, far ? q + 1 : q, 0).r; return g + (texelFetch(uGround, q + ivec2(1, 0), 0).r - g) * b.x + (texelFetch(uGround, q + ivec2(0, 1), 0).r - g) * b.y; }`;
+/**
+ * Snow lies up against the foot of what stands in it, in tongues, higher where its face is hollow (`high`: how far that stands out there, 0 to 1), up to `most` metres. It needs `vLow`, metres over the ground, and a `gFoot`.
+ * It's lit as the ground is (LIT, once `normal` is known), or a white rim showed there, checkered by the finest noise and with a dark line under it.
+ */
+export const LAPS = (high: string, most = 0.2) => `vec2 up = vec2(vWP.x - vWP.z, vWP.x + vWP.z) * 0.7; float tongue = vnoise(up * 7.0 + 3.0) * 0.6 + vnoise(up * 19.0 + 11.0) * 0.4;
+    gFoot = smoothstep(0.035, -0.02, vLow - 0.01 - ${most.toFixed(2)} * tongue * tongue + (${high} - 0.5) * 0.14) * smoothstep(0.3, 0.75, uSnow); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.76, 0.84), gFoot);`;
+export const LIT = 'normal = normalize(mix(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, 0.85 * gFoot));';
 /** A tuft's foot, and the dead blades round it (`skirted`), lie as the ground lies there, and not level over a slope. Where the ground is cut finer than its one-metre squares (a creek's banks) they stay as they stand. */
 const RESTS: Partial<Patch> = { ...COLLARED, uniforms: { uGround: GROUND }, vpars: `${COLLARED.vpars} attribute float aSkirt; varying float vSkirt; uniform highp sampler2D uGround; ${LAY}`, pars: `${COLLARED.pars} varying float vSkirt;`, vmain: `vSkirt = aSkirt; ${COLLARED.vmain}
       #ifdef USE_INSTANCING

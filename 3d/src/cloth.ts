@@ -3,10 +3,10 @@
  * along its edges, and the folds it was packed in. Drawn from where each part is on the cloth, which `sheet` in ./camp.ts puts in its corners' colours; snow lies on its outside in drifts.
  */
 export const CLOTH = {
-  vpars: 'varying vec3 vCloth;',
+  vpars: 'varying vec4 vCloth;',
   // (Its own blue, by how bright the corner is; the wind and `tone` leave the rest alone.)
-  vmain: 'vCloth = vec3(color.rg / max(color.b, 0.001), uv.y); vColor.rgb = vec3(0.0497, 0.1195, 0.2051) * color.b;',
-  pars: `varying vec3 vCloth; const vec2 TARP = vec2(3.17, 2.77);
+  vmain: 'vCloth = vec4(color.rg / max(color.b, 0.001), uv.y, uv.x); vColor.rgb = vec3(0.0497, 0.1195, 0.2051) * color.b;',
+  pars: `varying vec4 vCloth; const vec2 TARP = vec2(3.17, 2.77);
     float lineAt(float d, float half_, float px) { return clamp((half_ - abs(d)) / px + 0.5, 0.0, 1.0) * min(1.0, half_ * 2.0 / px); }
     // Folded in eight one way and four the other: how near a fold, and which way it was turned.
     vec2 foldAt(vec2 q) { vec2 n = q / vec2(0.4, 0.65), k = floor(n + 0.5), d = (n - k) * vec2(0.4, 0.65); k *= vec2(1.0) - step(vec2(0.1), -k) - step(vec2(7.9, 3.9), k); vec2 on = step(0.5, k); return exp(-abs(d) / 0.012) * on * (mod(k, 2.0) * 2.0 - 1.0); }
@@ -25,23 +25,33 @@ export const CLOTH = {
     float hem = clamp((0.034 - e) / pe + 0.5, 0.0, 1.0), weld = lineAt(q.x - TARP.x * 0.5, 0.013, px.x); diffuseColor.rgb *= 1.0 - 0.20 * hem - 0.14 * weld;
     diffuseColor.rgb *= 1.0 - 0.35 * lineAt(e - 0.029, 0.0012, pe) - 0.25 * lineAt(abs(q.x - TARP.x * 0.5) - 0.013, 0.001, px.x);
     vec2 f = abs(foldAt(q)); float fold = max(f.x, f.y); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.35 + vec3(0.010, 0.014, 0.018), fold * fold * (0.35 + 0.5 * vnoise(q * 9.0)));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.062, 0.045), 0.5 * smoothstep(0.80, 1.0, vCloth.z) * (0.3 + 0.7 * vnoise(q * 14.0))); // mud splashed up its foot
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.062, 0.045), 0.5 * smoothstep(0.80, 1.0, vCloth.z > 1.5 ? vCloth.z - 2.0 : vCloth.z) * (0.3 + 0.7 * vnoise(q * 14.0))); // mud splashed up its foot
     // Eyelets: brass, in a patch, with a hole through each.
     vec2 c = vec2(0.4529, 0.4557); vec2 m = rim.x < rim.y ? vec2(rim.x - 0.018, (fract((q.y - 0.018) / c.y + 0.5) - 0.5) * c.y) : vec2((fract(q.x / c.x + 0.5) - 0.5) * c.x, rim.y - 0.018);
     float d = length(m); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.33, 0.16), clamp((0.0125 - d) / pe + 0.5, 0.0, 1.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01), clamp((0.0062 - d) / pe + 0.5, 0.0, 1.0));
     if (!gl_FrontFacing) diffuseColor.rgb *= vec3(0.62, 0.92, 1.22); // from beneath it's its own dye the daylight comes through
     // Snow slides off a tarp and stays where it can: in drifts, thicker toward the foot, and never on the underside. Rime grows on both, more of it outside.
     if (uSnow > 0.25) {
-      float deep = lain(q, vCloth.z), lie = smoothstep(0.0, 0.14, deep) * smoothstep(0.1, 0.45, abs(normalize(vWN).y)), much = smoothstep(0.25, 0.75, uSnow);
+      float deep = vCloth.z > 1.5 ? vCloth.w : lain(q, vCloth.z), /* (with two added to its third number the snow's built on it, ./ontop.ts, and the fourth says how much there is) */ lie = smoothstep(0.0, 0.14, deep) * smoothstep(0.1, 0.45, abs(normalize(vWN).y)), much = smoothstep(0.25, 0.75, uSnow);
       if (gl_FrontFacing) { diffuseColor.rgb *= 1.0 - 0.35 * much * smoothstep(-0.5, 0.0, deep) * (1.0 - lie); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97) * (1.0 - 0.12 * uThaw) * (0.84 + 0.16 * smoothstep(0.0, 0.7, deep)), max(lie * 0.97, 0.10) * much); }
       else diffuseColor.rgb *= 1.0 - 0.38 * lie * much; // less daylight comes through where it lies
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (gl_FrontFacing ? 0.38 : 0.07));
   }`,
-  bump: `if (uSheen > 0.5) { float aw = distance(vWP, uEye); if (aw < 16.0) { vec2 q = vCloth.xy * TARP, f = foldAt(q); vec2 rim = min(q, TARP - q); float e = min(rim.x, rim.y), h = (gl_FrontFacing && uSnow > 0.25 ? 0.045 * smoothstep(0.25, 0.75, uSnow) * smoothstep(0.0, 1.0, lain(q, vCloth.z)) : 0.0) + (f.x + f.y) * 0.003 + 0.0012 * smoothstep(0.036, 0.032, e) + 0.0010 * smoothstep(0.015, 0.012, abs(q.x - TARP.x * 0.5));
+  bump: `if (uSheen > 0.5) { float aw = distance(vWP, uEye); if (aw < 16.0) { vec2 q = vCloth.xy * TARP, f = foldAt(q); vec2 rim = min(q, TARP - q); float e = min(rim.x, rim.y), h = (gl_FrontFacing && uSnow > 0.25 && vCloth.z < 1.5 ? 0.045 * smoothstep(0.25, 0.75, uSnow) * smoothstep(0.0, 1.0, lain(q, vCloth.z)) : 0.0) + (f.x + f.y) * 0.003 + 0.0012 * smoothstep(0.036, 0.032, e) + 0.0010 * smoothstep(0.015, 0.012, abs(q.x - TARP.x * 0.5));
     vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), R1 = cross(sy, normal), R2 = cross(normal, sx); float det = dot(sx, R1); vec2 w = pulled(q) * 0.034; normal = normalize(abs(det) * normal - sign(det) * ((dFdx(h) + dot(w, dFdx(q))) * R1 + (dFdy(h) + dot(w, dFdy(q))) * R2) * (1.0 - smoothstep(8.0, 16.0, aw))); } }
     `,
 };
+/** How big it is, metres (TARP in the shader). */
+export const TARP = [3.17, 2.77] as const;
+const part = (v: number) => v - Math.floor(v);
+const dice = (x: number, y: number) => { let a = part(x * 123.34), b = part(y * 456.21); const d = a * (a + 45.32) + b * (b + 45.32); a += d; b += d; return part(a * b); };
+const noise = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y); let u = x - i, v = y - j; u *= u * (3 - 2 * u); v *= v * (3 - 2 * v); const a = dice(i, j), b = dice(i + 1, j), c = dice(i, j + 1), d = dice(i + 1, j + 1); return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v; };
+/** The same as the shader's `lain`, less its finest noise, for what's built of that snow (./ontop.ts). Its lines don't run where that one's do: each card rounds the dice its own way. So where it's built the cloth is told, and doesn't ask that. */
+export function lain(x: number, y: number, z: number): number {
+  const line = 0.27 + 0.34 * (noise(x * 1.25 + 3, 1.5) - 0.5) + 0.1 * (noise(x * 6.5, y * 3) - 0.5), n = noise(x * 2.3 + 4, y * 1.2 + 4) * 0.66 + noise(x * 8, y * 4.5) * 0.24 + 0.05;
+  return z > line ? Math.min((z - line) * 7, (0.78 - n) * 6) : Math.max((z - line) * 7, Math.min((n - 0.72) * 6, (line - z) * 7 - 0.3));
+}
 /** Cloth lets the sun through, and asked its own shadow whether it was in the sun: the answer went in stripes across its back, like ripples on water. So it asks from this far (metres) toward the sun. */
 const CLEAR = 0.45;
 export function ownShadowOff<M extends import('three').Material>(mat: M): M {
