@@ -61,6 +61,7 @@ import { Animals, facing } from './animals';
 import { Way, reach, round, standFor, type Aim } from './approach';
 import { FUR, beastsReady, type Creature } from './beasts';
 import { freeFur } from './fur';
+import { freeSkins } from './hides3d';
 import { Stalk, findPlace } from './stalk';
 import { handsOn } from '../../src/sim/hunting';
 import { shod } from '../../src/sim/hides';
@@ -512,7 +513,7 @@ export default class World3D implements World {
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.soon.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
     this.land.dispose(); this.kept.dispose(); this.rays?.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.pressed.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.shimmer.dispose(); this.brush.dispose(); this.puffs.dispose(); this.wild.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.beam.dispose(); this.casts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
     for (const o of [this.mark, this.pilot.mesh]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
-    freeTextures(this.tex); freeModels(); freeFur(); freeRides();
+    freeTextures(this.tex); freeModels(); freeFur(); freeSkins(); freeRides();
   }
 
   // ---------- The map underfoot ----------

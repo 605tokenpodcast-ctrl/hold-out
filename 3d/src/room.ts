@@ -380,13 +380,13 @@ export class Room {
     if (G) {
       if (has('pad')) bed.add(G, gear('pad'), 0xffffff, trs([0, 0.115, 0]));
       if (has('bag')) over.add(G, gear('bag'), 0xffffff, trs([0, lift, 0]));
-      if (has('blanket')) over.add(G, gear('blanket'), 0xffffff, trs([0, lift, 0], [0, 0, 0], [1, has('bag') ? 1 : 0.35, 1]));
+      if (has('blanket') && !(g.count('robe') > 0)) over.add(G, gear('blanket'), 0xffffff, trs([0, lift, 0], [0, 0, 0], [1, has('bag') ? 1 : 0.35, 1]));
     } else {
       if (has('pad')) bed.box(M.cloth, [0, 0.145, 0], [0.62, 0.06, L - 0.05], '#d8752a');
       if (has('bag')) over.ball(M.cloth, [0, 0.23, 0.08], [0.36, 0.12, 0.86], '#27496d', [0, 0, 0], 16).ball(M.cloth, [0, 0.24, -0.78], [0.25, 0.1, 0.2], '#3c6a96', [0, 0, 0], 12);
-      if (has('blanket')) over.box(M.cloth, [0.02, has('bag') ? 0.33 : 0.17, 0.35], [0.86, 0.05, 1.05], '#8f2f2a').box(M.cloth, [0.02, has('bag') ? 0.337 : 0.177, 0.6], [0.87, 0.045, 0.1], '#e4d9c2');
+      if (has('blanket') && !(g.count('robe') > 0)) over.box(M.cloth, [0.02, has('bag') ? 0.33 : 0.17, 0.35], [0.86, 0.05, 1.05], '#8f2f2a').box(M.cloth, [0.02, has('bag') ? 0.337 : 0.177, 0.6], [0.87, 0.045, 0.1], '#e4d9c2');
     }
-    if (g.count('robe') > 0) robe(over, M.raw, M.plain, L, lift, has('bag') || has('blanket')); // #296
+    if (g.count('robe') > 0) robe(over, M.skins, M.plain, L, lift, has('bag') || has('blanket')); // #296
     this.hang();
     const bo = bed.group(); bo.position.set(bx, 0, bz); bo.rotation.y = P.along; bo.add(this.cover = over.group()); this.stuff.add(bo);
     /** Something of its own, for it isn't here while it's in your hands (HELD). */
@@ -469,7 +469,7 @@ export class Room {
     if (this.hide) { dispose(this.hide); this.hide = null; }
     if (!this.st.curtain) return;
     const M = this.mats, b = new Build(), D = this.hinged; b.at = trs([D, 0, 0]);
-    curtain(b, { bark: { mat: this.own.wall, strip: TIMBER.bark, end: 0, ends: '#8a7860' }, cord: M.plain, raw: M.raw, pole: '#a08a72' }, this.kind, this.st.id);
+    curtain(b, { bark: { mat: this.own.wall, strip: TIMBER.bark, end: 0, ends: '#8a7860' }, cord: M.plain, skins: M.skins, pole: '#a08a72' }, this.kind, this.st.id);
     this.hide = b.group(false); this.hide.position.set(-D, DOORWAY[this.kind].high, this.plan.d / 2 - { cabin: 0.13, aframe: 0.16, debris: 0.3 }[this.kind]); this.hide.rotation.order = 'YXZ'; this.scene.add(this.hide);
   }
   private drape(dt: number) {

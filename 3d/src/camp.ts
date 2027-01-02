@@ -31,7 +31,7 @@ import { facing } from './animals';
 import { Kill, flayed, killReady } from './kill';
 import { gutsAt, gutsKind } from './guts';
 import { strayPlaces } from './quiver';
-import { DOORWAY, curtain, frameKey, frameSize, frameState, hangKey, hangs, hideFrame, hung, rawMat, swayOf, type Hung, type Kit as SkinKit } from './hides3d';
+import { DOORWAY, curtain, frameKey, frameSize, frameState, hangKey, hangs, hideFrame, hung, rawMat, skinMats, swayOf, type Hung, type Kit as SkinKit } from './hides3d';
 import { Flame, PUFF, type Puffs, type Vent } from './fx';
 import { HOLE, between, cut, cutReady, front, frontReady, gear, gearMats, gearReady, iceMats, iceReady, loadGear, loadRaised, onIce, laid, laidReady, lodged, lodgeReady, raised, raisedReady, tool, toolMat, toolsReady } from './gear';
 import { lodgeSnow, lodgeSticks } from './lodge';
@@ -144,7 +144,7 @@ export function lipOf(type: string): V[] {
 }
 
 export class CampMats {
-  readonly bark: Grain; readonly wood: Grain; /** Green logs (#291): the same bark, sawn the other day. */ readonly spruce: Grain; readonly birch: Grain; readonly bough; readonly thatch; readonly eaves; /** A cabin's roof of moss and turf, and the dead grass standing on it. */ readonly sod; readonly tufts; readonly plain; readonly cloth; readonly tarp; readonly hide; readonly duff; readonly earth; readonly snow; readonly heap; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly scorch; readonly raw = rawMat(); readonly scan; readonly indoors; readonly all: THREE.Material[];
+  readonly bark: Grain; readonly wood: Grain; /** Green logs (#291): the same bark, sawn the other day. */ readonly spruce: Grain; readonly birch: Grain; readonly bough; readonly thatch; readonly eaves; /** A cabin's roof of moss and turf, and the dead grass standing on it. */ readonly sod; readonly tufts; readonly plain; readonly cloth; readonly tarp; readonly hide; readonly duff; readonly earth; readonly snow; readonly heap; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly scorch; readonly raw = rawMat(); readonly skins = skinMats(); readonly scan; readonly indoors; readonly all: THREE.Material[];
   /** Firelight through a worn cabin's walls (#254). */
   readonly seam = seamMat();
   private made: ReturnType<typeof gearMats> | null = null;
@@ -210,7 +210,7 @@ export class CampMats {
     this.scorch = patch(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), { key: 'c-scorch', shine: { wet: 0.5 }, uniforms: FIRE_COLD.uniforms, pars: FIRE_COLD.pars, color: SCORCHED });
     /** Scanned things, outside and in a shelter; null when they didn't come. */
     this.scan = scanMat(tex, 'camp'); this.indoors = scanMat(tex, 'in');
-    this.all = [timber, char, this.bough, this.thatch, this.eaves, this.sod, this.tufts, this.plain, this.cloth, this.tarp, this.hide, this.duff, this.earth, this.void, this.snow, this.heap, this.cut, this.ember, this.window, this.rock, this.scorch, this.raw, this.seam, ...(this.scan && this.indoors ? [this.scan, this.indoors] : [])];
+    this.all = [timber, char, this.bough, this.thatch, this.eaves, this.sod, this.tufts, this.plain, this.cloth, this.tarp, this.hide, this.duff, this.earth, this.void, this.snow, this.heap, this.cut, this.ember, this.window, this.rock, this.scorch, this.raw, this.skins.bare, this.skins.fur, this.seam, ...(this.scan && this.indoors ? [this.scan, this.indoors] : [])];
     for (const m of this.all) homely(m); // any of them may go into a shelter
   }
 }
@@ -797,7 +797,7 @@ export class Camp {
   }
 
   /** What a frame or a pole for hides is built with here. */
-  private skinKit(foot: Foot): SkinKit { const M = this.mats; return { bark: M.bark, char: M.char, cord: M.plain, raw: M.raw, pole: WOOD, stand: (b, at, to, r, r2) => stand(b, M, at, to, r, r2, foot), lash: (b, at, r) => cord(b, M, at, r) }; }
+  private skinKit(foot: Foot): SkinKit { const M = this.mats; return { bark: M.bark, char: M.char, cord: M.plain, skins: M.skins, pole: WOOD, stand: (b, at, to, r, r2) => stand(b, M, at, to, r, r2, foot), lash: (b, at, r) => cord(b, M, at, r) }; }
   /** #296: the frame with what's laced in it, its bare side to the fire; and the curtains in the doorways, each hung by its pole, so that it can swing. */
   private skins(put: Put) {
     const g = this.g, f = g.s.frame; this.frameAt = null; this.curtains = [];

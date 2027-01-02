@@ -4,11 +4,14 @@
 and from there longer with every centimetre (`face`: how much to each, and what it starts at). `dots`: how many of the picture's 2048 dots go to a millimetre."""
 import numpy as np; from scipy.spatial import cKDTree; from beast_forms import *; from figure import noise, smooth_noise
 def groom_of(name, H=None):
-    q = dict(SETS[name]()); q.setdefault('on', ['body', 'ear']); q.setdefault('face', (0.28, 0.004))
+    of, kill = name, name not in SETS and name.endswith(('cut', 'bare'))
+    if kill: of = name.removesuffix('cut').removesuffix('bare')          # what's left of one that was eaten from: its own coat, where there's still hide
+    q = dict(SETS[of]()); q.setdefault('on', ['body', 'ear']); q.setdefault('face', (0.28, 0.004))
     if H is None: return q
-    coat, flow, ear = q['coat'], q['flow'], q.get('ear', 0.016); wet = [cKDTree(H[n][0]) for n in ('eye', 'nose') if n in H]; bones = {b[0]: b for b in beasts.SPEC[name]['bones']}; at, tip = np.array(bones['earR'][2], float), np.array(bones['earR'][3], float)
+    coat, flow, ear = q['coat'], q['flow'], q.get('ear', 0.016); wet = [cKDTree(H[n][0]) for n in ('eye', 'nose') if n in H]; bones = {b[0]: b for b in beasts.SPEC[of]['bones']}; at, tip = np.array(bones['earR'][2], float), np.array(bones['earR'][3], float)
+    if kill: from kill_forms import KILLS, Kill; K = Kill(*KILLS[name])
     def coat_(V, N, part):
-        L, g = coat(V, N); e = part == 1; L = np.where(e, ear, L); g = np.where(e, 1.0, g); d = np.min([t.query(V, workers=-1)[0] for t in wet], 0); k, least = q['face']; L = np.minimum(L, least + k * np.maximum(d - q.get('bare', 0.004), 0)); return L, np.where(d < q.get('bare', 0.004), 0, g)
+        L, g = coat(V, N); g = np.where((part == 0) & ~K.whole(V), 0, g) if kill else g; e = part == 1; L = np.where(e, ear, L); g = np.where(e, 1.0, g); d = np.min([t.query(V, workers=-1)[0] for t in wet], 0); k, least = q['face']; L = np.minimum(L, least + k * np.maximum(d - q.get('bare', 0.004), 0)); return L, np.where(d < q.get('bare', 0.004), 0, g)
     def flow_(V, N, part):
         d = flow(V); s = np.where(V[:, :1] < 0, -1.0, 1.0); return np.where((part == 1)[:, None], (tip - at)[None] * np.concatenate([s, s * 0 + 1, s * 0 + 1], 1), d)
     q['coat'], q['flow'] = coat_, flow_; return q

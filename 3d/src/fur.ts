@@ -17,8 +17,8 @@ function lumps(a: ArrayLike<number>): number[][] {
   for (const i of left) boxes[a[i] > 0 ? 1 : 2].expandByPoint(v.fromArray(a, i));
   return boxes.filter((b) => !b.isEmpty()).map((b) => [b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z]).map((b) => [0, 2, 4].flatMap((k) => [(b[k] + b[k + 1]) / 2, Math.max(1e-4, (b[k + 1] - b[k]) / 2)]));
 }
-/** How the hair lies at each corner of the hide, as far as it reaches (metres), read off the locks nearest it; short where there are none. `nap`: how short. */
-export function combed(hide: Group, coat: Group, wet: Group[], nap: number): Float32Array {
+/** How the hair lies at each corner of the hide, as far as it reaches (metres), read off the locks nearest it; short where there are none. `nap`: how short. `torn`: where there are none it's flesh. */
+export function combed(hide: Group, coat: Group, wet: Group[], nap: number, torn = false): Float32Array {
   const P = hide.attributes.position.array, N = hide.attributes.normal.array, Q = coat.attributes.position.array, UV = coat.attributes.uv.array, n = hide.corners, out = new Float32Array(n * 3), locks = Math.floor(coat.corners / 4), root = new Float32Array(locks * 3), way = new Float32Array(locks * 3);
   let span = 0;
   for (let i = 0; i < locks; i++) {
@@ -39,6 +39,7 @@ export function combed(hide: Group, coat: Group, wet: Group[], nap: number): Flo
       const d = Math.hypot(root[q * 3] - x, root[q * 3 + 1] - y, root[q * 3 + 2] - z), k = d < cell ? (1 - d / cell) ** 2 : 0; if (!k) continue;
       hx += way[q * 3] * k; hy += way[q * 3 + 1] * k; hz += way[q * 3 + 2] * k; w += k;
     }
+    if (torn && !w) continue;
     // The nap: back and down over the skin.
     const dot = -0.35 * ny + 0.94 * nz; let s = nap * Math.max(0.15, 1 - w * 3), ax = -nx * dot, ay = -0.35 - ny * dot, az = 0.94 - nz * dot; const l = Math.hypot(ax, ay, az) || 1; w = Math.max(w, 0.35);
     hx = hx / w + ax / l * s; hy = hy / w + ay / l * s; hz = hz / w + az / l * s;
@@ -51,15 +52,15 @@ export function combed(hide: Group, coat: Group, wet: Group[], nap: number): Flo
 /** The most layers drawn. */
 export const LAYERS = 8;
 /** The hide's shape for its fur: the same corners and triangles, drawn over and over, each with the way its hair lies. */
-export function furShape(s: Shape, name: string, nap: number, skull = -1): THREE.InstancedBufferGeometry {
-  const hide = s.groups.get('hide')!, geo = new THREE.InstancedBufferGeometry(), lie = combed(hide, s.groups.get('coat')!, ['eye', 'eyes', 'nose'].flatMap((n) => s.groups.get(n) ?? []), nap);
+export function furShape(s: Shape, name: string, nap: number, skull = -1, torn = false): THREE.InstancedBufferGeometry {
+  const hide = s.groups.get('hide')!, geo = new THREE.InstancedBufferGeometry(), lie = combed(hide, s.groups.get('coat')!, ['eye', 'eyes', 'nose'].flatMap((n) => s.groups.get(n) ?? []), nap, torn);
   for (const n of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']) if (hide.attributes[n]) geo.setAttribute(n, hide.attributes[n]);
   geo.setAttribute('aLie', new THREE.BufferAttribute(lie, 3));
   // The middling triangles: the simplest have no true place on the picture. On the head (joint `skull`), where the hair is shortest, the hide's own finest: the
-  // two lie a few millimetres apart, and the skin would show through in smooth patches.
+  // two lie a few millimetres apart, and the skin would show through in smooth patches. One that was `torn` open has few triangles and much of it is flesh: the finest all over, where there's hide.
   const J = hide.attributes.skinIndex?.array, W = hide.attributes.skinWeight, own = (c: number) => { let w = 0; if (J) for (let k = 0; k < 4; k++) if (J[c * 4 + k] === skull) w += W.getComponent(c, k); return w > 0.6 && Math.hypot(lie[c * 3], lie[c * 3 + 1], lie[c * 3 + 2]) < nap * 0.75; };
   const ix: number[] = [], grows = (c: number) => lie[c * 3] || lie[c * 3 + 1] || lie[c * 3 + 2];
-  for (const p of hide.parts) if (!BALD.has(p.name)) { for (const level of skull < 0 ? [1] : [0, 1]) { const t = p.index[level]; for (let i = 0; i < t.length; i += 3) if ((grows(t[i]) || grows(t[i + 1]) || grows(t[i + 2])) && (skull < 0 || (own(t[i]) && own(t[i + 1]) && own(t[i + 2])) === !level)) ix.push(t[i], t[i + 1], t[i + 2]); } }
+  for (const p of hide.parts) if (!BALD.has(p.name)) { for (const level of torn ? [0] : skull < 0 ? [1] : [0, 1]) { const t = p.index[level]; for (let i = 0; i < t.length; i += 3) if ((grows(t[i]) || grows(t[i + 1]) || grows(t[i + 2])) && (skull < 0 || (own(t[i]) && own(t[i + 1]) && own(t[i + 2])) === !level)) ix.push(t[i], t[i + 1], t[i + 2]); } }
   geo.setIndex(new THREE.BufferAttribute(Uint16Array.from(ix), 1)); geo.instanceCount = LAYERS; geo.name = `${name} fur`; made.add(geo);
   return geo;
 }

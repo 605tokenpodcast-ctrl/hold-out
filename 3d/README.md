@@ -109,8 +109,9 @@ let go in an order that depends on how it goes (`lastSteps`: it drops where it s
 What a hunt leaves is put together in `hunt3d.ts`. `quiver.ts` has the arrows: as many shafts on your pack as you have, your own rough ones, the way one flies (`track`, the
 same sums as `flight`; it wobbles about that line and never leaves it) and where a lost one stands (`strayPlaces`). An arrow breaks aloud only if the log says so (`brokeOn`).
 `guts.ts` has the heap where a kill was dressed, its steam, and the ravens that come down to it once you've gone off; `skinned.ts` repaints a carcass whose hide is off.
-`hides3d.ts` has the hides: on their frame (`frameState`), hung up in camp, in a doorway (`DOORWAY`) and on the bed, all of one stuff (`rawMat`: each corner's `uv` says how wet it is
-and which side of the skin). `huntnoises.ts` makes the snap, the knife at each of its jobs, and has the wolves call nearer a kill at night.
+`hides3d.ts` has the hides: on their frame (`frameState`), hung up in camp, in a doorway (`DOORWAY`) and on the bed: a bare side and a fur side
+(`skinMats`, pictures from `art/hide.py` and `art/blender/pelt.py`) in the outline of the animal's own hide, the fur standing on it in layers (`furSide`). `rawMat` is what's inside a kill: each
+corner's `uv` says how wet it is and which side of the skin. `huntnoises.ts` makes the snap, the knife at each of its jobs, and has the wolves call nearer a kill at night.
 
 What you carry shows (`carry.ts`, from `burden` in `../src/sim/load.ts`): how full the pack is, logs on your shoulder with a hand to them, hides and a food bag tied on; and `people.ts` bends you
 under it, with shorter steps, deeper prints and harder breath (`Labour` in `gearsounds.ts`). What you set down or left somewhere is a small heap, by what's in it (`heapsSeen`); by a fire of yours the wood
