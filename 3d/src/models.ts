@@ -90,7 +90,7 @@ const shapes = new Map<Model, Shape>(), pictures = new Map<Picture, THREE.Textur
  * A phone with little memory (4 GB or less in all, which Android's browsers tell and iPhones don't; those have room) gets the biggest pictures at half the size: a quarter of the
  * memory, and on a screen that small the finest copy of them is seldom looked at.
  */
-const SPARING = sparing(typeof navigator === 'undefined' ? undefined : (navigator as { deviceMemory?: number }).deviceMemory, typeof window === 'undefined' ? 9999 : Math.min(window.innerWidth, window.innerHeight));
+export const SPARING = sparing(typeof navigator === 'undefined' ? undefined : (navigator as { deviceMemory?: number }).deviceMemory, typeof window === 'undefined' ? 9999 : Math.min(window.innerWidth, window.innerHeight));
 export function sparing(memory: number | undefined, across: number) { return memory !== undefined && memory <= 4 && across < 560; }
 /** (Not by way of a canvas: that forgets the colour of what's see-through, and every leaf would have a dark edge.) */
 async function halved(im: HTMLImageElement): Promise<HTMLImageElement | ImageBitmap> {

@@ -15,6 +15,7 @@ import { HEAVY, U, clamp, ease, mix } from './kit';
 import { pace } from './pace';
 import { Falling, glitterAt } from './falling';
 import { GALAXY, NightLights } from './night';
+import { SPARING } from './models';
 import { photo } from './photos';
 import { once } from './paint';
 import { airAt, emptyHour, plainAir, sunHeight, theAir, type Hour } from './air';
@@ -96,12 +97,12 @@ const TOP = 0.21, FAR = 46;
  * the sun reaches it (b) and leaves it (a). In the file they're six bands one above another, the last of four smaller ones.
  */
 function rangePicture(im?: HTMLImageElement): { look: THREE.DataTexture; lie: THREE.DataTexture; tops: Float32Array | null } {
-  const w = im?.naturalWidth ?? 1, h = (im?.naturalHeight ?? 6) / 6, look = new Uint8Array(w * h * 4).fill(128), lie = new Uint8Array(w * h * 4).fill(128);
+  const least = SPARING ? 2 : 1, w = (im?.naturalWidth ?? least) / least, h = (im?.naturalHeight ?? 6 * least) / 6 / least, look = new Uint8Array(w * h * 4).fill(128), lie = new Uint8Array(w * h * 4).fill(128);
   let tops: Float32Array | null = null;
   if (im) {
     const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true })!;
     const band = (sx: number, sy: number, sw: number, sh: number, to: Uint8Array, k: number) => {
-      x.drawImage(im, sx, sy, sw, sh, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data;
+      x.drawImage(im, sx * least, sy * least, sw * least, sh * least, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data;
       for (let j = 0, from = 0; j < h; j++) for (let i = 0, o = (h - 1 - j) * w * 4 + k; i < w; i++, from += 4, o += 4) to[o] = d[from];
     };
     [[look, 0], [look, 1], [lie, 0], [lie, 1], [look, 2]].forEach(([to, k], n) => band(0, n * h, w, h, to as Uint8Array, k as number));
@@ -110,7 +111,9 @@ function rangePicture(im?: HTMLImageElement): { look: THREE.DataTexture; lie: TH
     tops = new Float32Array(w);
     for (let i = 0; i < w; i++) {
       let j = h - 1; while (j > 2 && look[(j * w + i) * 4 + 2] > 226) j--;
-      const land = look[(Math.max(0, j - 2) * w + i) * 4 + 2]; tops[i] = (j + 1 - (look[(j * w + i) * 4 + 2] - land) / (255 - land)) / h * TOP;
+      const land = look[(Math.max(0, j - 2) * w + i) * 4 + 2]; let up = j - 1;
+      for (let k = j - 1; k < j + 3; k++) up += clamp((255 - look[(Math.min(k, h - 1) * w + i) * 4 + 2]) / (255 - land));
+      tops[i] = up / h * TOP;
       for (let k = Math.max(0, j - 1); k < h; k++) look[(k * w + i) * 4 + 2] = land;
     }
   }
@@ -123,7 +126,7 @@ function rangePicture(im?: HTMLImageElement): { look: THREE.DataTexture; lie: TH
 }
 /** How high the near wooded hills (r) and the mountains behind them (g) stand, all the way round. */
 function ridgePicture(tops: Float32Array | null): THREE.DataTexture {
-  const n = 4096, out = new Uint16Array(n * 4);
+  const n = tops?.length ?? 4096, out = new Uint16Array(n * 4);
   for (let i = 0; i < n; i++) {
     const a = (i + 0.5) / n * Math.PI * 2, x = Math.cos(a), y = Math.sin(a), hill = (k: number) => {
       let s = 0, amp = 0.5, px = x * (2.3 + k * 0.7) + 7 * k + 3, py = y * (2.3 + k * 0.7) + 7 * k + 3;
@@ -282,11 +285,10 @@ export class Sky {
               float sunny = mix(1.0, smoothstep(p.b - 0.035, p.b + 0.035, going.x) * smoothstep(p.a + 0.035, p.a - 0.035, going.x), going.y);
               // Late fall: dark spruce, brown brush, russet tundra, pale rock. Then snow, on the tops from the start, lying longest where the sun is least, coming down as winter does.
               float g = q.r * q.r * 0.24; vec3 land = g * 1.7 * mix(mix(vec3(1.34, 0.95, 0.46), vec3(1.00, 1.01, 0.92), smoothstep(0.045, 0.115, g + 0.05 * smoothstep(450.0, 1000.0, high))), vec3(0.88, 1.17, 0.52), q.a);
-              float line = mix(830.0, -150.0, sqrt(white)), deep = q.g * q.g, snow = smoothstep(line - 160.0, line + 260.0, high + 420.0 * (0.5 - max(p.a - p.b, 0.0)) + 350.0 * (deep - 0.75));
+              float line = mix(830.0, -600.0, pow(white, 0.65)), deep = q.g * q.g, snow = smoothstep(line - 90.0, line + 130.0, high + 420.0 * (0.5 - max(p.a - p.b, 0.0)) + 900.0 * (deep - 0.62));
               land = mix(land, deep * mix(vec3(0.95, 1.0, 0.86), vec3(0.96, 0.98, 1.0), smoothstep(0.15, 0.6, deep)), snow);
-              if (shine > 0.5) {
-                land *= 0.76 + 0.55 * texture2D(fog3, vec2(at * 45.0, v.y * 13.0)).r; // too far off to see what it's made of, but not that it's rough
-                if (patchy > 0.0) sunny *= 1.0 - patchy * (1.0 - textureLod(shade, dir * km * ${(1000 / WIDE).toFixed(6)} + 0.5, 0.0).g); // the shadows of the clouds
+              if (shine > 0.5 && patchy > 0.0) {
+                sunny *= 1.0 - patchy * (1.0 - textureLod(shade, dir * km * ${(1000 / WIDE).toFixed(6)} + 0.5, 0.0).g); // the shadows of the clouds
               }
               land *= (lightCol * 0.955 * face * sunny + sky * (0.6 + 0.4 * upright)) * (0.55 + 0.45 * going.y) * (1.0 + 0.35 * snow);
               // The haze is thickest low down, takes blue out of what's behind it soonest, and shines with the light of the sky there.

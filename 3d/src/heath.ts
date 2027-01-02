@@ -10,6 +10,8 @@ import { S, clamp, ease, rand } from './kit';
 
 /** How far past the map's edge it goes (tiles), and how many spots a side it's worked out for. */
 const OUT = 62, N = 256;
+/** How many dots a side the picture has that they're laid into: a fallen leaf under your feet must have an edge. */
+export const FINE = 512;
 export interface Growth { crow: number; scrub: number; lichen: number; wet: number }
 
 export class Heath {
@@ -63,10 +65,14 @@ function tufts(): Uint8Array {
 
 /** The ground's picture of which way it leans (paint.ts), with these laid on top of its four: no more pictures may be read there, but one may have more layers. `leaves`: a square of fallen leaves and how thick they lie (leaves.ts). */
 export function heathed(lean: THREE.DataArrayTexture | undefined, heath: Heath, leaves?: { carpet: Uint8Array; lie: Uint8Array }): THREE.DataArrayTexture {
-  const was = lean?.image as { data: Uint8Array; width: number } | undefined, out = new Uint8Array(N * N * 2 * 9).fill(128);
-  if (was?.width === N) out.set(was.data); out.set(heath.data, N * N * 8); out.set(tufts(), N * N * 12);
-  const from = N * N * 14; if (leaves?.carpet.length === N * N * 2) { out.set(leaves.carpet, from); for (let i = 0; i < N * N; i++) out[from + N * N * 2 + i * 2] = leaves.lie[i]; } else out.fill(0, from + N * N * 2);
-  const t = new THREE.DataArrayTexture(out, N, N, 9); t.format = THREE.RGFormat; t.unpackAlignment = 1; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+  const was = lean?.image as { data: Uint8Array; width: number } | undefined, one = FINE * FINE * 2, out = new Uint8Array(one * 9).fill(128);
+  // (Whatever is known more coarsely is drawn larger, each dot between those it came from, over the edges too.)
+  const lay = (layer: number, from: Uint8Array, each: number, chans = 2) => { const q = FINE / N;
+    for (let y = 0, o = layer * one; y < FINE; y++) { const v = (y + 0.5) / q - 0.5, b = Math.floor(v), g = v - b, r0 = ((b + N) % N) * N, r1 = ((b + 1) % N) * N;
+      for (let x = 0; x < FINE; x++, o += 2) { const u = (x + 0.5) / q - 0.5, a = Math.floor(u), f = u - a, c0 = (a + N) % N, c1 = (a + 1) % N; for (let c = 0; c < chans; c++) { const top = from[(r0 + c0) * each + c] * (1 - f) + from[(r0 + c1) * each + c] * f; out[o + c] = top + (from[(r1 + c0) * each + c] * (1 - f) + from[(r1 + c1) * each + c] * f - top) * g + 0.5; } } } };
+  if (was?.width === FINE) out.set(was.data); lay(4, heath.data.subarray(0, N * N * 2), 2); lay(5, heath.data.subarray(N * N * 2), 2); lay(6, tufts(), 2);
+  out.fill(0, one * 8); if (leaves?.carpet.length === one) { out.set(leaves.carpet, one * 7); lay(8, leaves.lie, 1, 1); }
+  const t = new THREE.DataArrayTexture(out, FINE, FINE, 9); t.format = THREE.RGFormat; t.unpackAlignment = 1; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
 
 /** Goes with `uniform vec4 uHeath`: where the map of it begins (metres) and how big it is; and `uniform float uLate`: 0 early autumn, 1 when the leaves are down. */
@@ -76,7 +82,7 @@ export const HEATH_GROUND = `
     float a = k * 0.392699; vec2 d = vec2(cos(a), sin(a)), e = vec2(-d.y, d.x);
     float rise = dot(vWN.xz, d) < 0.0 ? 1.0 : 0.0; // (a slope that faces you shows them row over row; one that falls away from you doesn't)
     #define UP(v) vec2(dot(v.xz, e), dot(v.xz, d) * 0.22 + v.y * rise) / size
-    if (uSheen < 0.5) return textureLod(uLean, vec3(UP(vWP) + k * 0.37, 6.0), log2(max(length(ax) + length(ay), 0.001) * 90.0 / size)).rg; // (cheaper)
+    if (uSheen < 0.5) return textureLod(uLean, vec3(UP(vWP) + k * 0.37, 6.0), log2(max(length(ax) + length(ay), 0.001) * 180.0 / size)).rg; // (cheaper)
     return textureGrad(uLean, vec3(UP(vWP) + k * 0.37, 6.0), UP(ax), UP(ay)).rg;
   }
   vec2 tuftsAt(float dist) {
