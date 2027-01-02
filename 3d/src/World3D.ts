@@ -131,7 +131,7 @@ function oneOfEach(root: THREE.Object3D, shown = false): THREE.Object3D[] {
   const kinds = new Map<string, THREE.Object3D>();
   (shown ? root.traverseVisible : root.traverse).call(root, (o) => {
     const m = o as THREE.InstancedMesh & THREE.SkinnedMesh; if (!m.material || !m.geometry?.attributes.position) return;
-    const kind = [o.type, m.isInstancedMesh && !m.count, ...[m.material].flat().map((q) => q.uuid), m.customDepthMaterial?.uuid, !!m.isInstancedMesh, !!m.instanceColor, m.castShadow, m.receiveShadow, ...Object.keys(m.geometry.attributes), m.geometry.morphAttributes.position?.length].join();
+    const kind = [o.type, m.isInstancedMesh && !m.count, ...[m.material].flat().map((q) => q.id), m.customDepthMaterial?.id, !!m.isInstancedMesh, !!m.instanceColor, m.castShadow, m.receiveShadow, ...Object.keys(m.geometry.attributes), m.geometry.morphAttributes.position?.length].join();
     if (!kinds.has(kind)) kinds.set(kind, o);
   });
   return [...kinds.values()];
@@ -486,7 +486,7 @@ export default class World3D implements World {
         d.side = q.shadowSide ?? (q.side === THREE.FrontSide ? THREE.BackSide : q.side === THREE.BackSide ? THREE.FrontSide : q.side); d.map = (q as THREE.MeshLambertMaterial).map ?? null; d.alphaTest = q.alphaToCoverage && !WHOLE.has(q) ? 0.5 : q.alphaTest; return d;
       });
       // (one of each kind: there are hundreds of them, and three.js takes its time over every one)
-      const kinds = new Map(cast.map(([m]) => { const i = m as THREE.InstancedMesh; return [[i.isInstancedMesh, !!i.instanceColor, !!i.morphTexture, (m as THREE.SkinnedMesh).isSkinnedMesh, m.customDepthMaterial?.uuid, ...Object.keys(m.geometry.attributes), ...Object.keys(m.geometry.morphAttributes), ...[m.material].flat().map((d) => `${d.side}${(d as THREE.MeshDepthMaterial).map?.channel}${d.alphaTest > 0}`)].join(), m]; }));
+      const kinds = new Map(cast.map(([m]) => { const i = m as THREE.InstancedMesh; return [[i.isInstancedMesh, !!i.instanceColor, !!i.morphTexture, (m as THREE.SkinnedMesh).isSkinnedMesh, m.customDepthMaterial?.id, ...Object.keys(m.geometry.attributes), ...Object.keys(m.geometry.morphAttributes), ...[m.material].flat().map((d) => `${d.side}${(d as THREE.MeshDepthMaterial).map?.channel}${d.alphaTest > 0}`)].join(), m]; }));
       all.traverse = (f) => { for (const m of kinds.values()) f(m); }; scene.fog = null; r.setRenderTarget(spare); r.compile(all, this.camera, scene);
     } finally { for (const [m, mat] of cast) m.material = mat; scene.fog = mist; r.setRenderTarget(onto); spare.dispose(); }
     return own;

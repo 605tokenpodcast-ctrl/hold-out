@@ -71,7 +71,9 @@ function easel(): Easel {
   const renderer = new THREE.WebGLRenderer({ canvas, ...(context && { context }), antialias: true, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.AgXToneMapping; renderer.shadowMap.type = THREE.PCFShadowMap;
   const plainShadows = () => { const shade = renderer.shadowMap as unknown as { render(...a: unknown[]): void }, cast = shade.render; shade.render = (...a) => plainly(() => cast.apply(shade, a)); };
-  plainShadows(); canvas.addEventListener('webglcontextrestored', plainShadows); // (its shadows are made anew then)
+  // A shader may look at so many pictures in each of its two halves, and three counts both against what one may: it warned of every draw where the ground's corners ask how far the crowns shade them (canopy.ts).
+  const allPictures = () => { renderer.capabilities.maxTextures = renderer.getContext().getParameter(0x8b4d) as number; }; // MAX_COMBINED_TEXTURE_IMAGE_UNITS
+  const anew = () => { plainShadows(); allPictures(); }; anew(); canvas.addEventListener('webglcontextrestored', anew); // (its shadows and what it knows of the card are made anew then)
   renderer.debug.checkShaderErrors = navigator.webdriver; // (asked of each shader at its first use, it's half a dozen waits for an answer: our checks in a browser ask, players' browsers don't)
   sharpen(renderer); holdCode(renderer); inTurn(renderer.getContext() as WebGL2RenderingContext);
   return { canvas, renderer, keep: shaderKeeper(renderer) };
