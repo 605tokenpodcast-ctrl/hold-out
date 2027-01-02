@@ -546,14 +546,14 @@ export class Land {
           float leaf = tuft.g, k = mix(0.22, 0.93, smoothstep(5.0, 18.0, dist)) * open; vec3 hue = diffuseColor.rgb;
           hue = mix(hue, mix(vec3(0.20, 0.175, 0.045), vec3(0.19, 0.125, 0.045), uLate), he.w * k);
           hue = mix(hue, mix(vec3(0.060, 0.072, 0.026), vec3(0.085, 0.062, 0.030), smoothstep(0.1, -0.2, g3)), he.x * k);
-          hue = mix(hue, vec3(0.28, 0.265, 0.185), he.z * k * 0.7);
-          hue = mix(hue, mix(vec3(0.16, 0.055, 0.025), vec3(0.07, 0.075, 0.03), step(0.0, g3)), he.z * k * off * leaf * 0.75);
+          hue = mix(hue, vec3(0.245, 0.235, 0.135), he.z * k * 0.7);
+          hue = mix(hue, mix(vec3(0.125, 0.065, 0.022), vec3(0.07, 0.075, 0.03), step(0.0, g3)), he.z * k * off * leaf * 0.75);
           hue = mix(hue, mix(mix(vec3(0.20, 0.036, 0.008), vec3(0.23, 0.108, 0.016), smoothstep(-0.14, 0.12, g3 * 1.5 + a1)), vec3(0.115, 0.070, 0.045), uLate), he.y * k * mix(0.55, 1.0, leaf));
           float much = max(max(he.x, he.y), max(he.z, he.w)) * k; t = mix(t, vec3(dot(t, vec3(0.3, 0.59, 0.11))), 0.75 * much); diffuseColor.rgb = hue;
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.16, 0.145), steep * 0.8);
         // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
-        vec3 even = vec3(dot(t, vec3(0.33))); diffuseColor.rgb *= mix(even, t, 0.85) * mix(even, t, 0.2) * mix(vec3(5.2), vec3(5.35, 5.0, 5.9), w.x + w.y) * (0.55 + g2 * 0.95);
+        vec3 even = vec3(dot(t, vec3(0.33))); diffuseColor.rgb *= mix(even, t, 0.85) * mix(even, t, 0.2) * mix(vec3(5.2), vec3(5.35, 5.0, 5.9), (w.x + w.y) * (1.0 - off)) * (0.55 + g2 * 0.95);
         diffuseColor.rgb *= max(0.12, 1.0 + 2.6 * (tuft.r - 0.5) * off); if (off > 0.01) gLie += (texture(uLean, vec3(vWP.xz * 0.13, 1.0)).rg - 0.502) * off * 1.2;
         // Under the birches and round them lie their leaves, over each other: the last to fall yellow yet, those under them brown, and whole ones left out where there are fewer.
         if (dist < 90.0 && uSnow < 0.9) {

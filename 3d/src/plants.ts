@@ -1119,10 +1119,10 @@ const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
   // A log has few sides, and across the last of them its smoothed normal turns on past the edge you see, down the far side: bark showed there, a dotted
   // line along the far edge of the snow. What lies on it goes by the side that's there to see.
   vec3 wn = normalize(vWN), eye = normalize(uEye - vWP); wn = normalize(wn - eye * min(0.0, dot(wn, eye)));
-  float up = vColor.b < 0.0 ? wn.y - 0.42 * smoothstep(0.98, 0.62, wn.y) : wn.y, slow = vnoise(vWP.xz * 3.1), n = slow * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06 + (vColor.b < 0.0 ? 0.34 * turf - 0.10 : 0.0));
+  float up = vColor.b < 0.0 ? wn.y - 0.42 * smoothstep(0.98, 0.62, wn.y) : wn.y, slow = vnoise(vWP.xz * 3.1), n = slow * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, root = step(7.5, vMapUv.x), m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06 - 0.055 * root + (vColor.b < 0.0 ? 0.34 * turf - 0.10 : 0.0));
   float heart = vColor.b < 0.0 ? 1.0 : smoothstep(0.01, 0.07, vColor.r); // (nothing grows or lies in the hollow heart of a broken trunk, which is black)
   m *= (1.0 - 0.7 * wood) * heart;
-  if (m > 0.01) { vec4 c = texture2D(uMoss, vWP.xz * 1.2 + vWP.y * 0.5); m *= smoothstep(0.2, 0.5, c.a + m * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26), m); gHigh = mix(gHigh, c.a + 0.4, m); gCut *= 1.0 - m; }
+  if (m > 0.01) { vec4 c = texture2D(uMoss, vWP.xz * 1.2 + vWP.y * 0.5); m *= smoothstep(0.2, 0.5, c.a + m * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26) * (1.0 - 0.4 * root), m); gHigh = mix(gHigh, c.a + 0.4, m); gCut *= 1.0 - m; }
   if (uSnow > 0.25 || uRime > 0.0) {
     // Its edge is never a harder line than the screen can draw: on one drawn coarsely, as most phones' are, a hard line comes out in steps.
     float under = 0.0, deep = smoothstep(0.25, 0.6, uSnow), lie = smoothstep(0.26, 0.66, up - 0.22 * wood + (slow - 0.5) * 0.36 - (vColor.b < 0.0 ? 0.0 : 0.2)) * deep * heart, soft = clamp(fwidth(lie) * 1.5, 0.13, 0.45), cap = smoothstep(0.5 - soft, 0.5 + soft, lie); if (vColor.b < 1.5 * vColor.r && vColor.b < 0.0) { if (uSnow > 0.7) discard; cap = max(cap, smoothstep(0.5, 0.8, deep)); under = cap * (1.0 - smoothstep(-0.25, 0.85, wn.y)); } // (and clods on the ground are under it: low mounds, in shade down their sides, and then gone: the snow banked there is deeper than they are high)
