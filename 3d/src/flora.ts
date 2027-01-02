@@ -516,7 +516,7 @@ diffuseColor.rgb *= 1.0 + 0.3 * gTurn;
 ${CRUMBS(`0.3 - 2.6 * ${BARE}`)}` };
 /** Grass and sedge, herbs and low brush, and bulrushes. */
 export const GRASS: Sway = { as: 'low', lean: 0.62 }, HERBS: Sway = { as: 'low', lean: 0.32 }, REEDS: Sway = { as: 'low', lean: 0.26, gives: 0.7 };
-const leaf = (p: { key: string; sway?: Sway; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; map?: Picture; more?: Partial<Patch> }) => patch(
+const leaf = (p: { key: string; sway?: Sway; through: number | string; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; map?: Picture; more?: Partial<Patch> }) => patch(
   new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(p.map ?? 'flora'), ...(p.relief ? relief('flora_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
   { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, near: p.near, color: DUSTED(p.snow), ...p.more });
 /** How high the ground is at a place in metres, on the same two triangles to a square that it's drawn with (`uGround`: scans.ts). */
@@ -538,7 +538,7 @@ const drifts = (uReach: { value: THREE.Vector4 }) => leaf({ key: 'drift', sway: 
       #ifdef USE_INSTANCING
         { float off = distance(instanceMatrix[3].xz, uMe.xz); transformed *= smoothstep(uReach.z, uReach.w, off) * (1.0 - smoothstep(uReach.x, uReach.y, off)); }
       #endif` } });
-const UNDER = { key: 'under', sway: HERBS, through: 0.8, fade: [20, 29] as [number, number], near: [1.3, 2.6] as [number, number], snow: 0.4 };
+const UNDER = { key: 'under', sway: HERBS, through: '(0.8 - 0.5 * smoothstep(2.0, 5.0, diffuseColor.r / (diffuseColor.g + 0.004)))', /* (red ones are thick and dark: lit through like the rest they shone pink in a low sun) */ fade: [20, 29] as [number, number], near: [1.3, 2.6] as [number, number], snow: 0.4 };
 /**
  * Snow lies in crumbs on them (`CRUMBS`). And a fern doesn't stand through the winter (`uLimp`): the first real snow presses its fronds flat, and lies on them.
  */

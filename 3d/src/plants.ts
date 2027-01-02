@@ -909,6 +909,8 @@ export class Plants {
     const g = this.g, w = g.world, snow = U.snow.value, mats: number[][] = this.small.map(() => []), cols: number[][] = this.small.map(() => []), heaps: Mound[] = [];
     const near = this.clear.filter((c) => Math.abs(c.x / S - x0 - 2) < 4 && Math.abs(c.z / S - y0 - 2) < 4);
     const tall = clamp(1 - snow * 0.75), straw = clamp((g.season - 1) / 12), mossK = mossShowing(groundLookFor(g.season).snow), at = (a: number, b: number) => g.tileAt(a, b);
+    // Where trunks stand in it and close round it: no grass or brush comes up through their bark.
+    const trunks: { x: number; y: number; r: number }[] = []; for (let y = y0 - 1; y < y0 + 5; y++) for (let x = x0 - 1; x < x0 + 5; x++) if (g.inBounds(x, y)) for (const o of g.objIndex.get(g.idx(x, y)) ?? []) { const sp = isTree(o.type) && this.spots.get(o.id); if (sp) { const T = this.trunkAt(sp, 0.25); trunks.push({ x: T.x / S, y: T.z / S, r: (T.r * 1.3 + 0.06) / S }); } }
     let shore = false;
     const add = (kind: number, x: number, y: number, turn: number, sx: number, sy: number, sink: number, r: number, gr: number, b: number, sz = sx) => {
       if (shore && kind !== 4 && kind !== 5 && !(this.more && (kind === this.more + 4 || kind === this.more + 5)) ) {
@@ -918,6 +920,7 @@ export class Plants {
       }
       if (this.steep(x, y) && kind !== 4 && kind !== 5 && !(this.more && (kind === this.more + 4 || kind === this.more + 5))) return; // nor on the face of a ledge, where it would hang in the air
       if (this.land.relief.pits.at(x, y).up < -0.1 && kind !== 4 && kind !== 5) return; // nor in the raw hole under a fallen tree's roots (pits.ts)
+      if (trunks.length && kind !== 1 && kind !== 4 && kind !== 5 && !(this.more && (kind === this.more + 1 || kind === this.more + 4 || kind === this.more + 5 || kind > this.more + 10 && kind !== this.more + 13)) && trunks.some((q) => Math.hypot(q.x - x, q.y - y) < q.r)) return;
       if (this.land.relief.inBrook(x, y) > 0.27) return; // nor in a creek, whose stones are its own (stones.ts)
       if (near.length && kind !== 4 && near.some((c) => !c.low && Math.hypot(c.x - x * S, c.z - y * S) < c.r + (this.mats.bits && kind === 5 || this.brush(kind) ? 0.8 : 0))) return; // (a dead branch is as long as that, and a low bush as wide)
       if (near.length && kind !== 4 && kind !== 5 && !(this.more && (kind === this.more + 4 || kind === this.more + 5)) && near.some((c) => (c.low === 'all' || c.low && (kind === 3 || this.brush(kind))) && Math.hypot(c.x - x * S, c.z - y * S) < c.r)) { sx *= 0.8; sz *= 0.8; sy *= 0.42; } // grazed down

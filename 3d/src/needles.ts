@@ -66,8 +66,9 @@ const CHANGES = `#ifdef USE_INSTANCING
               else if (color.b < 0.0) { transformed += normal * 0.036 * smoothstep(0.35, 0.85, uSnow); wpp = instanceMatrix * vec4(transformed, 1.0); } } // (the more has fallen, the thicker it lies: over the needles at last)
           #endif`;
 /** Snow with a shape of its own (`twigged`): how deep it lies comes with its corners. */
-const LAID = `float heavy = smoothstep(0.45, 0.8, uSnow);
-  if (vColor.b < 0.0) { load = vec2(1.0, vColor.r + (0.10 + 0.24 * heavy) * (vnoise(vec2(vWP.x + 0.6 * vWP.y, vWP.z - 0.7 * vWP.y) * 27.0) - 0.5)); fine = 900.0; top = max(step(-0.05, up), heavy); } // (knobbly; and once it's deep you see it from below too, where it rolls under)
+const LAID = `float heavy = smoothstep(0.45, 0.8, uSnow), first = 1.0 - smoothstep(0.35, 0.65, uSnow); vec2 lay = vec2(vWP.x + 0.6 * vWP.y, vWP.z - 0.7 * vWP.y);
+  if (vColor.b < 0.0) { load = vec2(1.0, vColor.r + (0.10 + 0.24 * heavy) * (vnoise(lay * 27.0) - 0.5) - (first > 0.0 ? first * 1.3 * smoothstep(0.34, 0.62, 0.62 * vnoise(lay * 21.0 + 7.0) + 0.38 * vnoise(lay * 95.0)) : 0.0)); // (the first of it lies in crumbs and small heaps: along the whole of each twig it was white wire)
+    fine = 900.0; top = max(step(-0.05, up), heavy); } // (knobbly; and once it's deep you see it from below too, where it rolls under)
   else if (vMapUv.x > 0.49 && vMapUv.x < 0.7031 && vMapUv.y > 0.6475) { // (a shoot holds none on its needles where it hangs: its own way in the world, from how the picture runs over it)
     vec2 ux = vec2(dFdx(vMapUv.x), dFdy(vMapUv.x)); vec3 way = dFdy(vWP) * ux.x - dFdx(vWP) * ux.y; load.y *= 1.0 - (0.4 + 0.6 * heavy) * smoothstep(0.30, 0.62, abs(way.y) / max(length(way), 1e-9)); }`;
 /** What only holds snow shows none of its needles. */
