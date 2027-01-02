@@ -1,13 +1,13 @@
 /** The Blender plants stand on the right squares of their picture, whatever the season, and get simpler further off. */
 import { readFileSync } from 'node:fs';
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/models', async (real) => {
   const m = await real<typeof import('../src/models')>(), read = (n: string) => m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url)))), kept = { flora: read('flora'), wild: read('wild') };
   return { ...m, model: (n: 'flora' | 'wild') => kept[n] };
 });
-const { REED_SNOW, SQUARE, floraMats, fallenLeaves, fireweed, birchCrown, level, drift, lingonberry, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
+const { LOW, REED_SNOW, SQUARE, cushion, ferns, redBerries, floraMats, fallenLeaves, fireweed, birchCrown, level, drift, lingonberry, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
 
 /** Which squares of the picture a shape's triangles look at, by their middles (their edges lie right on a square's). */
 const squares = (g: THREE.BufferGeometry) => {
@@ -101,12 +101,29 @@ describe('the Blender plants', () => {
     }
     expect([...kinds].sort()).toEqual([0, 1, 2, 3]);
   });
+  it('a low cushion or mat stays low, within its metre, its rim on the ground, and looks at its own squares of the picture', () => {
+    for (const [top, side, high, heads, sides, tall] of [[LOW.moss, [LOW.moss, 1], 0.12, 9, 0, 1.5], [LOW.lichen, [LOW.lichenSide, 0.52], 0.15, 17, 22, 0.75], [LOW.red, [LOW.redSide, 0.66], 0.055, 4, 46, 2.7], [LOW.crow, [LOW.crowSide, 0.62], 0.05, 5, 46, 2.3]] as const) {
+      const g = cushion(top, side, high, heads, sides, tall), at = g.attributes.position, uv = g.attributes.uv, n = g.attributes.normal, runs = g.userData.runs as [number, number][], used = new Set<number>(), ix = g.index!.array;
+      for (let i = 0; i < at.count; i++) { expect(Math.hypot(at.getX(i), at.getZ(i))).toBeLessThan(0.66); expect(at.getY(i)).toBeGreaterThan(-0.06); expect(at.getY(i)).toBeLessThan(high * (1.3 + tall * 1.3)); expect(n.getY(i), 'lit from above').toBeGreaterThan(0.1); }
+      for (let i = 0; i < ix.length; i += 3) used.add(Math.floor((uv.getX(ix[i]) + uv.getX(ix[i + 1]) + uv.getX(ix[i + 2])) / 3 * 4) + 4 * Math.floor((uv.getY(ix[i]) + uv.getY(ix[i + 1]) + uv.getY(ix[i + 2])) / 3 * 2));
+      expect([...used].sort(), 'each triangle inside one square').toEqual([...new Set(sides ? [top, side[0]] : [top])].sort()); expect(runs[1][1]).toBeLessThan(runs[0][1] / 2); expect(runs[1][0] + runs[1][1]).toBe(g.index!.count);
+    }
+  });
+  it('a fern goes up and arches over: its fronds start at the one foot, are highest on the way out, and come down again', () => {
+    const g = ferns(), at = g.attributes.position, n = 13; let arched = 0;
+    for (let f = 0; f < n; f++) { const y = Array.from({ length: 7 }, (_, j) => at.getY(f * 21 + j * 3 + 1)), top = y.indexOf(Math.max(...y)); expect(Math.hypot(at.getX(f * 21 + 1), at.getZ(f * 21 + 1))).toBeLessThan(0.06); expect(y[0]).toBeLessThan(0.02); expect(Math.min(...y.slice(1))).toBeGreaterThan(0); if (top > 1 && top < 6) arched++; }
+    expect(arched).toBeGreaterThan(n * 0.6); g.computeBoundingBox(); expect(g.boundingBox!.max.y).toBeGreaterThan(0.45); expect(g.boundingBox!.max.y).toBeLessThan(0.95);
+  });
+  it('berries are round near by, and sit where the eight-sided ones further off do', () => {
+    const g = redBerries(), at = g.attributes.position, [[a0, a1], [b0, b1]] = g.userData.runs as [number, number][], mid = (from: number, n: number) => { const m = new THREE.Vector3(); for (let i = from; i < from + n; i++) m.add(new THREE.Vector3().fromBufferAttribute(at, g.index!.array[i])); return m.divideScalar(n); };
+    expect(a1).toBeGreaterThan(b1); expect(mid(a0, a1).distanceTo(mid(b0, b1))).toBeLessThan(0.01); expect(b0 + b1).toBe(g.index!.count);
+  });
   it('#198: snow and rime get to the bulrushes, the made ones and the plain ones', () => {
     for (const w of ['uSnow', 'uRime', 'vUp']) expect(REED_SNOW.color).toContain(w);
     expect(readFileSync(new URL('../src/plants.ts', import.meta.url), 'utf8')).toMatch(/cattail: lam\(.*\.\.\.REED_SNOW/); expect((floraMats().reed as THREE.Material).customProgramCacheKey()).toContain('reed');
   });
   it('each has fewer triangles the further off it is', () => {
-    for (const g of [plant('birchwood'), plant('birchcrown', [0, 1]), plant('birchwood2'), plant('birchcrown2', [0, 1]), plant('sapling'), plant('fern'), wild('snag'), wild('stump'), wild('moss')]) {
+    for (const g of [plant('birchwood'), plant('birchcrown', [0, 1]), plant('birchwood2'), plant('birchcrown2', [0, 1]), plant('sapling'), ferns(), wild('snag'), wild('stump'), wild('moss')]) {
       const runs = g.userData.runs as [number, number][]; expect(runs.length).toBeGreaterThan(1);
       for (let i = 1; i < runs.length; i++) expect(runs[i][1]).toBeLessThan(runs[i - 1][1]);
       expect(runs.at(-1)![0] + runs.at(-1)![1]).toBe(g.index!.count);
