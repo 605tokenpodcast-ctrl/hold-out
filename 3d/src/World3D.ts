@@ -440,7 +440,7 @@ export default class World3D implements World {
     // (What's in sight as the lamps light it goes first: dusk, or a first fire, wants all of that at once, and what's hidden comes one thing at a time.)
     const now = oneOfEach(this.scene, true), seen = new Set(now), later = all.filter((o) => !seen.has(o));
     // (Then your first camp, a fire and a tarp over poles: who walks for a minute and a half and puts one up stood before poles without a cloth for eight seconds.)
-    const c = this.camp.mats, camp = this.soon.first([...Object.values(c.fire ?? {}), c.tarp, c.plain, c.rock]);
+    const c = this.camp.mats, camp = this.soon.first([...Object.values(c.fire ?? {}), c.tarp, c.plain, c.rock, c.thatch, c.bough]);
     for (const [lit, all] of [[!was, now], [!was, camp], [was, later], [!was, later]] as const) {
       for (let i = 0; i < all.length;) { if (busy() < few && !late()) { const some = all.slice(i, i += 4); as(lit, () => { this.ask((f) => { some.forEach(f); }); }, some); } else { yield; back(); } }
       for (const by of [lit, was]) as(by, () => { this.shades.push(...this.askShades(true)); }); yield;
