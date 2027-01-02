@@ -602,7 +602,9 @@ export class Land {
         if (uSnow >= 0.02) {
         vec4 fr = texture2D(uDrift, vWP.xz * 0.075); // the wind's long drifts, how they slope, and the ripples on them
         float lie = smoothstep(0.62, 0.3, (1.0 - fr.r) * 0.55 + g1 * 0.45 - (n.y - 0.9) * 1.2);
-        cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - gH * 0.18 * (1.0 - far) - gShade * 0.12 - 0.05); float bare = max(steep * 0.75, abs(sum - 3.5) < 2.0 ? 0.0 : w.z * smoothstep(0.88, 0.66, n.y + (g1 - 0.5) * 0.3));
+        cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - gH * 0.18 * (1.0 - far) - gShade * 0.12 - 0.05); // (Where a step's edge runs at a slant to the ground's own squares it's fluted like a curtain: what has lodged on it and slumped over it hides that, in clots a hand to a foot wide.)
+        float clot = w.z > 0.05 || steep > 0.05 ? (texture2D(uGrain, vWP.xz * 0.83 + 0.37).r - 0.5) * 0.75 + (texture2D(uGrain, vWP.zx * 2.3 + vWP.y * 1.7).r - 0.5) * 0.45 * (1.0 - far) : 0.0;
+        float bare = max(steep * 0.75, abs(sum - 3.5) < 2.0 ? 0.0 : w.z * smoothstep(0.88, 0.62, n.y + (g1 - 0.5) * 0.3 + clot));
         cover *= 1.0 - mix(bare, smoothstep(0.44 - 0.2 * far, 0.66 + 0.008 * dist, bare + (0.43 - c.a) * 1.6 + (g1 - 0.5) * (0.7 + 1.6 * far)), w.z); // (a rock face holds only what lodges on its small steps: here some and there none, never a thin white all over)
         cover *= smoothstep(-0.06, 0.1, vWP.y) * (1.0 - smoothstep(0.55, 0.9, brook) * smoothstep(0.6, 0.35, uSnow));
         cover *= 1.0 - mk.b * 0.55 * (1.0 - smoothstep(0.7, 1.0, uSnow) * 0.6); cover = max(cover, heap * smoothstep(0.02, 0.2, uSnow));
