@@ -404,9 +404,9 @@ export class Plants {
     const M = this.mats; if (!M.spray) this.plainSmall();
     const scans = !!M.bits, litter = (low: boolean) => {
       const b = new Build();
-      for (const [n, x, z, a, k] of [['branch3', 0.1, 0, 0.4, 1], ['branch1', -0.45, 0.35, 2, 1], ['bark1', 0.4, 0.45, 1, 0.55], ['branch2', -0.2, -0.45, 2.7, 0.8]] as [Scan, number, number, number, number][]) b.add(M.bits, scan(n, low), 0xffffff, trs([x, -0.015, z], [0, a, 0], [k, k, k]));
+      for (const [n, x, z, a, k] of [['branch3', 0.1, 0, 0.4, 1], ['branch1', -0.45, 0.35, 2, 1], ['bark1', 0.4, 0.45, 1, 0.55], ['branch2', -0.2, -0.45, 2.7, 0.8]] as [Scan, number, number, number, number][]) b.add(M.bits, scan(n, low), '#fff0df', trs([x, -0.015, z], [0, a, 0], [k, k, k]));
       return b.geo(M.bits);
-    }, old = (low: boolean) => new Build().add(M.bits, scan('stump2', low), '#e2d8c8', trs([0, -0.1, 0], [0, 0, 0], [0.8, 0.95, 0.8])).geo(M.bits);
+    }, old = (low: boolean) => new Build().add(M.bits, scan('stump2', low), '#efe4d4', trs([0, -0.26, 0], [0, 0, 0], [1.05, 1.75, 1.05])).geo(M.bits);
     if (scans) {
       this.small.push(this.inst(litter(false), M.bits, 260, false, 1), this.inst(old(false), M.bits, 40, false, 1));
       this.smallLow.push(this.inst(litter(true), M.bits, 260, false, 1), this.inst(old(true), M.bits, 40, false, 1));
@@ -556,7 +556,7 @@ export class Plants {
     const M = this.mats, made = this.felled = fallenReady(), max = 300;
     const litter = (low: boolean) => {
       const b = new Build(); if (!M.scan) return [];
-      for (const [name, at, turn, size] of [['branch3', [0.55, 0.05, 0.5], [0, 1.9, 0.05], 0.85], ['branch2', [-0.6, 0.02, 0.55], [0, 0.5, 0], 0.9], ['bark2', [0.2, 0, 0.8], [0, 1.2, 0], 0.6]] as [Scan, V, V, number][]) b.add(M.scan, scan(name, low), '#ffffff', trs(at, turn, [size, size, size]));
+      for (const [name, at, turn, size] of [['branch3', [0.55, 0.05, 0.5], [0, 1.9, 0.05], 0.85], ['branch2', [-0.6, 0.02, 0.55], [0, 0.5, 0], 0.9], ['bark2', [0.2, 0, 0.8], [0, 1.2, 0], 0.6]] as [Scan, V, V, number][]) b.add(M.scan, scan(name, low), '#fff0df', trs(at, turn, [size, size, size]));
       return [this.inst(b.geo(M.scan), M.scan, max, true)];
     };
     const near = litter(false), far = litter(true), old = made ? null : [false, true].map((low) => this.inst(deadfall(M.fell, low).geo(M.fell), M.fell, max, true));
@@ -940,7 +940,7 @@ export class Plants {
       if (shore && this.more && t !== Tile.Water && heaped(snow) <= 0.6) for (let i = 0; i < (slow ? 2 : 5); i++) {
         const h = hashXY(x, y, 1070 + i), gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255; if (this.shingle(gx, gy) < 0.5) continue;
         const k = 0.3 + ((h >>> 4) & 15) / 26, v = ((h >>> 12) & 15) / 15;
-        if (i === 0 && (h & 7) < 3) { const c = this.land.relief.at(gx, gy) < -0.06 ? [0.62, 0.5, 0.36] : [2.5, 2.45, 2.4]; add(5, gx, gy, (h >>> 23) / 80, 0.8 + v * 0.6, 0.8 + v * 0.3, 0.01 + snow * 0.05, c[0], c[1], c[2]); } // (what has sunk is brown, soaked through)
+        if (i === 0 && (h & 7) < 3) { const c = this.land.relief.at(gx, gy) < -0.06 ? [0.62, 0.5, 0.36] : [2.0, 2.2, 2.4]; add(5, gx, gy, (h >>> 23) / 80, 0.8 + v * 0.6, 0.8 + v * 0.3, 0.01 + snow * 0.05, c[0], c[1], c[2]); } // (what has sunk is brown, soaked through)
       }
       const st = heaped(snow) > 0.6 ? 0 : t === Tile.Sand ? 2 : t === Tile.Rock ? 2 : t === Tile.Water ? 1 : 0, broken = this.more && t === Tile.Rock ? this.more + 5 : 4;
       for (let i = 0; i < st; i++) { const h = hashXY(x, y, 970 + i); if ((h & 7) < 5 && !(st > 1 && g.objIndex.get(g.idx(x, y))?.length)) { const k = (0.6 + ((h >>> 4) & 15) / 11) * (this.more ? 0.62 : 1), v = ((h >>> 12) & 15) / 15; add(broken, x + ((h >>> 8) & 255) / 255, y + ((h >>> 16) & 255) / 255, (h >>> 24) / 40, k, k * (0.75 + ((h >>> 3) & 7) / 14), 0.03 + 0.07 * snow + 0.13 * heaped(snow), ...(this.more ? (broken === 4 ? [0.3 + v * 0.22, 0.29 + v * 0.19, 0.27 + v * 0.14] as const : [0.18 + v * 0.13, 0.175 + v * 0.115, 0.165 + v * 0.085] as const) : [1, 1, 1] as const)); } }

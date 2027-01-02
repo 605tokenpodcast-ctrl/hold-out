@@ -1,17 +1,21 @@
 // Makes src/art/scans.bin: scanned things (Poly Haven, CC0; see CREDITS.md) cut down to a few hundred triangles
 // each, with their pictures' places kept. `bake.py scans` lays their pictures out in one (src/art/scans.webp).
-// Needs the meshoptimizer package.
+// The two scraps of bark come from blender/scraps.py, which has to be run first. Needs the meshoptimizer package.
 //
-//   node art/scans.mjs <folder of originals, as for bake.py>
+// Given names, it makes only those again and leaves the rest as they lie in the file. Run art/lods.mjs after it.
+//
+//   node art/scans.mjs <folder of originals, as for bake.py> [names]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-const src = process.argv[2], { MeshoptSimplifier: M } = createRequire(process.cwd() + '/')('meshoptimizer');
+const [src, ...only] = process.argv.slice(2), { MeshoptSimplifier: M } = createRequire(process.cwd() + '/')('meshoptimizer');
 await M.ready;
 const layout = JSON.parse(readFileSync(new URL('./scans.json', import.meta.url)));
-const heads = [], blobs = [];
-for (const { name, from, parts, tris, cell, flat, loose } of layout.things) {
+const heads = [], blobs = [], file = new URL('../src/art/scans.bin', import.meta.url), was = new Map();
+if (only.length) { const b = readFileSync(file), n = b.readUInt32LE(0); let at = 4 + n; for (const h of JSON.parse(b.subarray(4, at).toString())) { const size = h.corners * 13 + h.corners % 2 + h.corner3 * 2; was.set(h.name, [h, b.subarray(at, at += size)]); } }
+for (const { name, from, parts, tris, cell, flat, loose, hold = 0.4, above } of layout.things) {
+  if (was.has(name) && !only.includes(name)) { const [h, b] = was.get(name); heads.push(h); blobs.push(b); continue; }
   const g = JSON.parse(readFileSync(`${src}/m/${from}/${from}.gltf`)), bin = readFileSync(`${src}/m/${from}/${from}.bin`);
   const get = (i) => { const a = g.accessors[i], v = g.bufferViews[a.bufferView], T = { 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[a.componentType], n = a.count * { SCALAR: 1, VEC2: 2, VEC3: 3 }[a.type], at = bin.byteOffset + (v.byteOffset ?? 0) + (a.byteOffset ?? 0); return new T(bin.buffer.slice(at, at + n * T.BYTES_PER_ELEMENT)); };
   const P = [], N = [], UV = [], I = [];
@@ -25,8 +29,10 @@ for (const { name, from, parts, tris, cell, flat, loose } of layout.things) {
       for (const i of get(p.indices)) I.push(base + i);
     }
   });
-  // Both the shape and where it falls on its picture are weighed, so the picture doesn't slide.
-  const V = Float32Array.from(P), ix = Uint32Array.from(I); let [cut] = M.simplifyWithAttributes(ix, V, 3, Float32Array.from(UV), 2, [0.4, 0.4], null, tris * 3, 1, loose ? ['Permissive'] : []);
+  // Of a stump scanned with the earth about it, only what stands `above` so many metres of it.
+  if (above) { let low = 1e9; for (let i = 1; i < P.length; i += 3) low = Math.min(low, P[i]); const all = I.splice(0); for (let i = 0; i < all.length; i += 3) if ([0, 1, 2].some((k) => P[all[i + k] * 3 + 1] > low + above)) I.push(all[i], all[i + 1], all[i + 2]); }
+  // Both the shape and where it falls on its picture are weighed, so the picture doesn't slide (`hold`: how much the second; things whose picture is in many pieces need more, or their bark is smeared from one to the next).
+  const V = Float32Array.from(P), ix = Uint32Array.from(I); let [cut] = M.simplifyWithAttributes(ix, V, 3, Float32Array.from(UV), 2, [hold, hold], null, tris * 3, 1, loose ? ['Permissive'] : []);
   const used = new Map(), order = [], out = [];
   for (const i of cut) { if (!used.has(i)) { used.set(i, order.length); order.push(i); } out.push(used.get(i)); }
   // On its middle over the ground, resting on it; and its own size, in metres.
@@ -38,4 +44,4 @@ for (const { name, from, parts, tris, cell, flat, loose } of layout.things) {
 }
 let head = Buffer.from(JSON.stringify(heads)); head = Buffer.concat([head, Buffer.alloc((4 - head.length % 4) % 4, 32)]);
 const n = Buffer.alloc(4); n.writeUInt32LE(head.length); const all = Buffer.concat([n, head, ...blobs]);
-writeFileSync(fileURLToPath(new URL('../src/art/scans.bin', import.meta.url)), all); console.log(all.length >> 10, 'KB');
+writeFileSync(fileURLToPath(file), all); console.log(all.length >> 10, 'KB');
