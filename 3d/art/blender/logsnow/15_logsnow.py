@@ -21,16 +21,19 @@ for name, trunks in WOOD.items():
         P = A(line); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; n = int(d[-1] / .035); seed = k * 2.3 + len(name)
         for i in range(n + 1):
             s = i / n * d[-1]; p = A([np.interp(s, d, P[:, a]) for a in range(3)]); q = A([np.interp(min(s + .05, d[-1]), d, P[:, a]) for a in range(3)]) - A([np.interp(max(s - .05, 0), d, P[:, a]) for a in range(3)]); r = np.interp(s, d, np.linspace(0, 1, len(thick)) * 0 + A(thick)[:len(P)] if len(thick) == len(P) else 0)
-            end = min(1, min(s, d[-1] - s) / .16) ** .6; w = wave(s, seed); T = deep * (1 + .42 * w) * end
-            if w < -.62 or T < .02: continue                                      # here and there it has slid off
+            # It thins out over a hand's breadth to either end, and to where it has slid off here and there, so nowhere does it stop in a wall.
+            end = math.sin(min(1, (min(s, d[-1] - s) + .02) / .34) * math.pi / 2) ** .8; w = wave(s, seed); gone = min(1, max(0, (w + .80) / .42)); T = deep * (1.05 + .55 * w) * end * gone ** .7
+            if T < .012: continue
             hit = tree.ray_cast(Vector((p[0], p[1] + r * 1.15, p[2])), Vector((0, -1, 0)))[0]; top = min(hit.y, p[1] + r * 1.1) if hit else p[1] + r
             side = A([-q[2], 0, q[0]]); side /= max(1e-6, np.linalg.norm(side)); at = p + side * r * .10 * math.sin(s * 4.1 + seed)
-            ball(bm, (at[0], top - r * .10 + T * .04, at[2]), (.085, T * .95 + r * .10, r * (1.03 + .09 * wave(s * 1.7, seed + 2))), math.atan2(-q[2], q[0]))
+            ball(bm, (at[0], top - r * .10 + T * .04, at[2]), (.085, T * .95 + r * .10, r * (1.0 + .16 * wave(s * 1.7, seed + 2)) * (.55 + .45 * min(1, T / (deep * .7)))), math.atan2(-q[2], q[0]))
     if name == 'snapped': ball(bm, (-1.245, .83, .03), (.185, .125, .18), .4); ball(bm, (-1.20, .90, .06), (.11, .10, .12), 1.)
     if name == 'torn':                                                             # along the top of the earth in its roots
-        for a in np.linspace(-.95, .95, 15):
-            z = .02 + .70 * math.sin(a); hits = [h for h in (tree.ray_cast(Vector((x, 2, z)), Vector((0, -1, 0)))[0] for x in np.arange(-1.72, -1.30, .02)) if h]; top = max((h.y for h in hits), default=0); crest = [h.x for h in hits if h.y > top - .05]
-            if top > .5: ball(bm, (sum(crest) / len(crest), top - .015, z), (min(.08, .025 + .45 * (max(crest) - min(crest))), .065 * (1 + .3 * wave(z * 3, 1)), .08), 0)
+        rim = []
+        for z in np.arange(-.80, .84, .06): hits = [h for h in (tree.ray_cast(Vector((x, 2, z)), Vector((0, -1, 0)))[0] for x in np.arange(-1.72, -1.30, .02)) if h]; top = max((h.y for h in hits), default=0); crest = [h.x for h in hits if h.y > top - .05]; rim.append((z, top, crest))
+        for i, (z, top, crest) in enumerate(rim):                                  # (none where the rim is steep: it would hang over the gap)
+            near = [rim[j][1] for j in (i - 1, i + 1) if 0 <= j < len(rim)]; fall = top - min(near)
+            if top > .5 and fall < .16: ball(bm, (sum(crest) / len(crest), top - .015, z), (min(.07, .025 + .45 * (max(crest) - min(crest))), .065 * (1 + .3 * wave(z * 3, 1)) * (1 - 3 * max(0, fall)), .052), 0)
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(o); bpy.context.view_layer.objects.active = o
     m = o.modifiers.new('r', 'REMESH'); m.mode = 'VOXEL'; m.voxel_size = .016; s = o.modifiers.new('s', 'SMOOTH'); s.factor = .5; s.iterations = 9
     e = bpy.context.evaluated_depsgraph_get(); me2 = bpy.data.meshes.new_from_object(o.evaluated_get(e)); bpy.data.objects.remove(o)
@@ -38,9 +41,9 @@ for name, trunks in WOOD.items():
     # What's under the ground or well inside the wood is never seen.
     def inside(p):
         if p.y < -.09: return True
-        co, nn, *_ = tree.find_nearest(p); return co is not None and (p - co).length > .035 and (p - co).dot(nn) < 0 and p.y < co.y + .02
+        co, nn, *_ = tree.find_nearest(p); return co is not None and (p - co).length > .055 and (p - co).dot(nn) < 0 and p.y < co.y + .02
     dead = [f for f in bm.faces if f.calc_center_median().y < -.07 or all(inside(v.co) for v in f.verts)]; bmesh.ops.delete(bm, geom=dead, context='FACES'); bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
-    me3 = bpy.data.meshes.new(name); bm.to_mesh(me3); bm.free(); o = bpy.data.objects.new(name, me3); bpy.context.collection.objects.link(o); d_ = o.modifiers.new('d', 'DECIMATE'); want = {'torn': 480, 'snapped': 440, 'sunk': 620}[name]; o.data.calc_loop_triangles(); d_.ratio = min(1, want / max(1, len(o.data.loop_triangles))); d_.use_collapse_triangulate = True
+    me3 = bpy.data.meshes.new(name); bm.to_mesh(me3); bm.free(); o = bpy.data.objects.new(name, me3); bpy.context.collection.objects.link(o); d_ = o.modifiers.new('d', 'DECIMATE'); want = {'torn': 760, 'snapped': 620, 'sunk': 860}[name]; o.data.calc_loop_triangles(); d_.ratio = min(1, want / max(1, len(o.data.loop_triangles))); d_.use_collapse_triangulate = True
     e = bpy.context.evaluated_depsgraph_get(); full = o.evaluated_get(e).to_mesh(); full.calc_loop_triangles()
     Vn = A([v.co[:] for v in full.vertices]); Nn = A([v.normal[:] for v in full.vertices]); Fn = np.asarray([t.vertices[:] for t in full.loop_triangles], int)
     for i, p in enumerate(Vn):                                                     # the rim it leaves on the bark turns down the side

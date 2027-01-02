@@ -36,7 +36,10 @@ def broken(B, c, out, s, o, r, long, rim, q, flat=1., v0=0.):
     n = len(rim); big = r > .06 and not B.low; at = lambda a, k, h: c + (s * np.cos(a) + o * np.sin(a)) * r * k * [1, flat, 1] + out * r * h; last = q.uniform(0, 6.28); lift = lambda a: clamp(.5 + .5 * np.cos(a - last)) ** 1.5
     inner = n * 2 if big else n; W = [rim[j % n] for j in range(n + 1)]; X = [(j / n * .5, v0) for j in range(n + 1)]; K = [TORN * .42] * (n + 1)
     if not big:                                                                                              # small or far off: a short ragged tooth
-        W.append(at(last, .3, long * (.5 if B.low else .8))); X.append((.25, v0 + .2)); K.append(TORN * .7); B.add(W, outward(W, [(j, j + 1, n + 1) for j in range(n)], [c - out * r * 1.2] * len(W)), X, K); return
+        if r < .06: W.append(at(last, .3, long * (.5 if B.low else .8))); X.append((.25, v0 + .2)); K.append(TORN * .7); B.add(W, outward(W, [(j, j + 1, n + 1) for j in range(n)], [c - out * r * 1.2] * len(W)), X, K); return
+        W.append(at(0, 0, -.25)); X.append((.25, v0 + .2)); K.append(TORN * .55); B.add(W, outward(W, [(j, j + 1, n + 1) for j in range(n)], [c - out * r * 1.6] * len(W)), X, K)      # a trunk far off: hollowed where it broke, and three long teeth of wood down one side of it, never a cone
+        for i in range(3): a = last + (i - 1) * .8; f = at(a - .42, .86, -.25), at(a + .42, .86, -.25), at(a, .50, -.25), at(a, .80, long * (.9, 1.25, .6)[i]); B.add(f, outward(f, [(0, 1, 3), (1, 2, 3), (2, 0, 3)], [at(a, .7, -.3)] * 4), [(.1, v0), (.3, v0), (.2, v0), (.2, v0 + long * r)], [TORN * .6] * 3 + [TORN])
+        return
     rows = ((.84, -.10, .50), (.60, .10, .80), (.34, .02, .62), (.12, -.16, .30))                            # out from under the bark, over sound wood, in to the rotten heart
     for k, h, t in rows:
         for j in range(n + 1): a = j / n * 6.2832; u = q.uniform(-1, 1, 3); W.append(at(a + u[0] * .12, k + u[1] * .05, h + u[2] * .13 + .55 * long * lift(a) * (k < .8) * k)); X.append((j / n * .5, v0 + .06 * (1 - k))); K.append(mix(ROT, TORN, t) * (.85 + .2 * u[2]))
@@ -71,38 +74,57 @@ def slab(B, c, ln, wd, turn, tip, seed, tone=BARK):
     """A piece of bark come off, curled as it grew."""
     q = np.random.default_rng(seed + 300); m, n = (2, 2) if B.low else (3, 4); V, U, C = [], [], []; R = rot_y(turn)
     for i in range(m + 1):
-        for j in range(n + 1): x, y = i / m - .5, j / n - .5; k = 1 - .3 * abs(2 * x) * q.uniform(.2, 1); z = y * wd * k; h = .30 * wd * (1 - (2 * y) ** 2) + tip * (x + .5) * ln * .3 + .012 * q.normal(); V.append(A(c) + R @ A([x * ln, h, z])); U.append((y * .4, x * ln)); C.append(tone * (.8 + .3 * q.random()))
+        for j in range(n + 1): x, y = i / m - .5, j / n - .5; k = 1 - .55 * abs(2 * x) * q.uniform(.1, 1); z = y * wd * k; h = .16 * wd * (1 - (2 * y) ** 2) + tip * (x + .5) * ln * .12 + .006 * q.normal() - .02; V.append(A(c) + R @ A([x * ln * (1 - .35 * q.random() * (i in (0, m))), h, z])); U.append((y * .4, x * ln)); C.append(tone * (.8 + .3 * q.random()))
     F = grid(m + 1, n + 1); F = outward(V, F, [A(c) - [0, .3, 0]] * len(V)); B.add(V, F, U, C)
 def rot_y(a): c, s = np.cos(a), np.sin(a); return A([[c, 0, s], [0, 1, 0], [-s, 0, c]])
 ground = lambda p, w=None: .52 + .48 * float(step(-.02, .22, p[1]))                                            # dark where it lies on the ground
 # ================ torn up by the roots
 def torn(B):
     lo = B.low; T = round_(B, [(-1.36, .47, .02), (-.85, .37, .04), (-.2, .275, .0), (.5, .20, -.06), (1.2, .15, -.15), (1.92, .105, -.27)], (.255, .195, .178, .16, .14, .115), 7 if lo else 12, 5 if lo else 10, 3, ends=(None, 1.1), peel=.18, foot=1., paint=ground)
-    # What came up with it: a thin plate of earth with a broken rim. On the trunk's side it's still the forest's floor (greener than it's red, which `LYING` takes for moss), with the great roots running out over it from
-    # the foot, past the rim, forking and drooping; on the other it's clods, hollows, stubs of the roots that went down, and the fine ones hanging everywhere.
-    q = np.random.default_rng(41); c0 = A([-1.47, .50, .02]); ax = unit(A([-1, .16, -.05])); u = unit(np.cross([0, 1, 0], ax)); w = np.cross(ax, u); n = 10 if lo else 40; an = np.arange(n) / n * 6.2832; up_ = A([0, 1, 0]); gr = lambda p: [p[0], max(p[1], -.14), p[2]]
-    edge = 1 + .10 * np.sin(2 * an + 1.) + .07 * np.sin(3 * an + 2.2) + .06 * np.sin(5 * an + .4) + .05 * np.sin(8 * an + 2.) + q.normal(0, .035, n); V, U, C, K = [], [], [], []; R0 = .76
-    rows = ((0, .13), (.62, .10), (1., .0), (.80, -.07), (.20, -.09)) if lo else ((0, .17), (.13, .17), (.26, .16), (.39, .14), (.52, .125), (.65, .10), (.78, .08), (.90, .05), (.98, .02), (1.0, .0), (.97, -.04), (.80, -.065), (.55, -.08), (.20, -.09))
+    # What came up with it: a wide thin plate of earth, torn at its rim where the roots that held it let go: it reaches out along each great root and is broken away between them. On the trunk's side it's still the forest's
+    # floor (greener than it's red, which `LYING` takes for moss), with those roots running out over it from the foot, as thick as an arm, past the rim, and snapped; on the other it's dark clods, stones, hollows, the roots
+    # that ran along under it and the stubs of those that went down. Turf hangs over its rim, fine roots hang everywhere, and what fell off it lies in front.
+    q = np.random.default_rng(41); c0 = A([-1.47, .60, .02]); ax = unit(A([-1, .16, -.05])); u = unit(np.cross([0, 1, 0], ax)); w = np.cross(ax, u); u = u * 1.22; up_ = A([0, 1, 0]); gr = lambda p: [p[0], max(p[1], -.14), p[2]]; R0 = 1.0
+    great = np.arange(9) * 6.2832 / 9 + q.normal(0, .17, 9) + .2; far_ = q.uniform(.82, 1.12, 9); turned = lambda a, b: (a - b + 3.1416) % 6.2832 - 3.1416
+    hold = lambda a: max(f * np.exp(-(turned(a, g_) / .40) ** 2) for g_, f in zip(great, far_)); reach_ = lambda a: (.77 + .23 * hold(a)) * (1 + .08 * np.cos(4 * a))
+    n = 20 if lo else 90; an = np.arange(n) / n * 6.2832; edge = A([reach_(x) for x in an]) + .04 * np.sin(5 * an + 2.) + .035 * np.sin(11 * an + 1.) * np.sin(3 * an) + q.normal(0, .035 if lo else .040, n) - .09 * (q.random(n) < .20); V, U, C, K = [], [], [], []
+    rows = ((0, .15), (.48, .13), (.86, .06), (1., .0), (.72, -.06), (.20, -.08)) if lo else ((0, .15), (.16, .155), (.32, .145), (.47, .125), (.61, .11), (.73, .09), (.84, .065), (.93, .035), (1.0, .0), (.95, -.045), (.70, -.065), (.20, -.08))
     for k, (rr, h) in enumerate(rows):
         for j in range(n + 1):
-            a = an[j % n]; d = u * np.cos(a) * .97 + w * np.sin(a); face, back = h > .01 and rr > 0, h < -.01; p = c0 + d * R0 * rr * (1 + (edge[j % n] - 1) * rr) + ax * h; clod = np.clip(rough(p * 1.3 + 1) * .5 + rough(p * 3.1 + 2) * .7, -1, 1) if face else rough(p * 1.7)
-            p = p + ax * ((.115 if face else .020) * clod * (0 if back and rr < .3 else 1)) + d * .045 * rough(p * 3.1 + 7) * (rr > .5); V.append(gr(p)); K.append(A(V[-1]) - ax * .5 * np.sign(h - .005) * (rr < .96) - d * .5 * (rr >= .9)); U.append((j / n * 2.2, rr * .7 + (h < 0) * .4)); t = (.30 + .70 * clamp(.5 + .9 * clod)) * (.66 + .34 * ground(p)) * .5; C.append(A([t, t * (1.7 if back else 1.), t]))
+            a = an[j % n]; d = u * np.cos(a) + w * np.sin(a); face, back = h > .01 and rr > 0, h < -.01; p = c0 + d * R0 * rr * (1 + (edge[j % n] - 1) * rr ** 1.5) + ax * h; clod = np.clip(rough(p * 1.1 + 1) * .5 + rough(p * 3.2 + 2) * .8, -1, 1) if face else rough(p * 1.7)
+            ridge = .07 * (hold(a) - .45) * np.sin(3.1416 * min(rr, .97)) if face else 0; p = p + ax * ((.10 if face else .020) * clod * (0 if back and rr < .3 else 1) + ridge) + d * .05 * rough(p * 3.1 + 7) * (rr > .5) - ax * .05 * (rr > .88) * max(0, rough(p * 1.6 + 5))
+            V.append(gr(p)); K.append(A(V[-1]) - ax * .5 * np.sign(h - .005) * (rr < .96) - d * .5 * (rr >= .9)); U.append((j / n * 2.2, rr * .9 + (h < 0) * .4)); t = (.46 + .54 * clamp(.5 + .9 * clod)) * (.72 + .28 * ground(p)) * (.28 if back else .17); C.append(A([t, t * (1.7 if back else 1.), t]))
     B.add(V, outward(V, grid(len(rows), n + 1), K), U, C)
     B.snow = [np.vstack(B.V), A(B.F).astype(int)]                                                            # (snow lies on these, not on the roots: ../logsnow)
-    def root(P, r, k, tone): P = [gr(p_) for p_ in P]; round_(B, P, r, k, 3 if lo else len(P) * 2 - 1, 60 + int(q.integers(900)), tone, .12, turns=.4, paint=ground, grain=3.5)
+    def lump(c, size, turn, t, seed, loose=1.):
+        """A stone or a clod: `t` how light; its picture goes round it more than once, as the plate's does, which tells the game it's earth."""
+        e = np.random.default_rng(seed); k, m = (4, 2) if lo else (8, 5); R = rot_y(turn); V, U, C = [], [], []
+        for i in range(m + 1):
+            for j in range(k + 1): a, b_ = j % k / k * 6.2832, (i / m - .5) * 3.1416; v = A([np.cos(a) * np.cos(b_), np.sin(b_), np.sin(a) * np.cos(b_)]); v = v * (1 + .30 * rough(v * 1.1 + seed)) * size; v = A(c) + R @ v; V.append(v); U.append((j / k * 2.2, i / m)); g_ = t * (.72 + .28 * np.sin(b_)); C.append([g_, g_, g_ * loose])
+        B.add(V, outward(V, grid(m + 1, k + 1), [A(c)] * len(V)), U, C)
+    for i in range(0 if lo else 15):                                                                         # stones held in it, and clods about to fall
+        a = q.uniform(0, 6.28); rr = q.uniform(.2, .8); d = u * np.cos(a) + w * np.sin(a); z = q.uniform(.045, .12); at = c0 + d * R0 * rr * reach_(a) + ax * (.15 - .05 * rr); lump(gr(at), (z * .8, z * q.uniform(.6, .9), z * q.uniform(.9, 1.3)), q.uniform(0, 3), q.uniform(.35, .55) if i % 3 == 0 else q.uniform(.10, .18), 70 + i)
+    for i in range(0 if lo else 22):                                                                         # what fell off it: clods and a few stones, thick at its foot, half in the ground
+        out = q.random() ** 2 * .75; z = q.uniform(.035, .095) * (1.15 - .6 * out); lump((c0[0] - .16 - out, z * .12, c0[2] + q.uniform(-.75, .75) * (1 - .3 * out)), (z * 1.1, z * .62, z * q.uniform(.8, 1.4)), q.uniform(0, 3), q.uniform(.35, .5) if i % 5 == 0 else q.uniform(.15, .22), 90 + i, 2.)       # (bluer than it's red: `LYING` lets snow cover these whole)
+    for i in range(0 if lo else 15):                                                                         # the forest's floor hanging over the torn rim like the edge of a rug
+        a = q.uniform(-.35, 3.5); d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); e = c0 + d * R0 * reach_(a) * .93 - ax * .03; wd, l2 = q.uniform(.07, .16), q.uniform(.10, .24); V, U, C = [], [], []
+        for j in range(4):
+            f = j / 3; p = e + (ax * q.uniform(.2, .9) + d * (.6 - f)) * l2 * f - up_ * l2 * f * f * 1.1
+            for g_ in (-1, 0, 1): V.append(gr(p + s_ * g_ * wd * (1 - .55 * f) * q.uniform(.7, 1.2) + ax * .02 * (g_ == 0))); U.append((1.2 + g_ * .2, f)); t = .24 - .10 * f; C.append([t, t * (1.7 - .6 * f), t])
+        F = grid(4, 3); B.add(V, outward(V, F, [A(v) - d * .2 - up_ * .2 for v in V]), U, C)
+    def root(P, r, k, tone): P = [gr(p_ + ax * (.05 if lo and len(P) > 3 else 0)) for p_ in P]; r = [x * (1.35 if lo else 1) for x in r]; round_(B, P, r, k, (4 if len(P) > 3 else 2) if lo else len(P) * 2 - 1, 60 + int(q.integers(900)), tone, .12, turns=.4, paint=ground, grain=1.3)
     for i in range(9):
-        a = i * 6.2832 / 9 + q.normal(0, .17); d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); ln = q.uniform(.80, 1.22) * (.72 if d[1] < -.3 else 1); r = q.uniform(.034, .058); sway = q.normal(0, .12); tone = ROOT * q.uniform(.62, .95); b_ = c0 - ax * .10
-        P = [b_ - ax * .16 + d * .10, b_ - ax * .03 + d * .26, b_ + ax * .015 + d * .52 * ln + s_ * sway * .4, b_ + ax * q.uniform(.02, .08) + d * .82 * ln + s_ * sway, b_ + ax * q.uniform(.0, .26) + d * 1.10 * ln + s_ * sway * 1.9 - up_ * .09]; root(P, (r * 1.9, r * 1.4, r * .9, r * .55, r * .14), 4 if lo else 6, tone)
-        if lo: continue
-        for k in range(3):
-            j = [2, 3, 3][k]; e = P[j]; g_ = unit(d * .8 + s_ * q.choice([-1, 1]) * q.uniform(.5, 1.1) + ax * q.uniform(.0, .5)); l2 = q.uniform(.16, .40); root([e, e + g_ * l2 * .5 + up_ * .01, e + g_ * l2 - up_ * l2 * q.uniform(.15, .55)], (r * .5, r * .28, r * .06), 3, tone * q.uniform(.8, 1.1))
-    for i in range(5 if lo else 13):                                                                         # the ones underneath: some run out along the earth, half in it, some went down and are snapped
-        a = i * 2.4 + q.normal(0, .2); d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); r = q.uniform(.018, .042); tone = ROOT * q.uniform(.45, .8); l = q.uniform(.55, 1.05)
-        P = [c0 + ax * .10 + d * .05, c0 + ax * .23 + d * .20 + s_ * q.normal(0, .03), c0 + ax * .17 + d * .46 * l + s_ * q.normal(0, .07), c0 + ax * .10 + d * .74 * l + s_ * q.normal(0, .12), c0 + ax * q.uniform(.06, .26) + d * .98 * l + s_ * q.normal(0, .16) - up_ * .05] if i % 3 else [c0 + ax * .04 + d * .10 * (1 + i % 5), c0 + ax * .22 + d * (.06 + .11 * (1 + i % 5)), c0 + ax * q.uniform(.34, .50) + d * (.10 + .13 * (1 + i % 5)) - up_ * .05]
-        root(P, (r * 1.5, r * 1.2, r * .9, r * .6, r * .2) if i % 3 else (r * 1.3, r, r * .5), 4 if lo else 5, tone)
-    for i in range(0 if lo else 64):
-        a = q.uniform(0, 6.28); rr = q.uniform(.25, 1.0); d = u * np.cos(a) + w * np.sin(a); e = c0 + d * R0 * rr * np.interp(a, an, edge) + ax * (.15 - .12 * rr); g_ = unit(ax * q.uniform(.2, .8) + d * q.uniform(-.1, .9) + q.normal(0, .35, 3)); l2 = q.uniform(.14, .48); r = q.uniform(.004, .011)
-        round_(B, [gr(e), gr(e + g_ * l2 * .45), gr(e + g_ * l2 * .75 - up_ * l2 * q.uniform(.35, .9))], (r, r * .8, r * .3), 3, 3, 60 + i, ROOT * q.uniform(.45, .9), .1, turns=.4, grain=3.5)
+        a = great[i]; d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); ln = R0 * far_[i] * q.uniform(1.02, 1.28); r = q.uniform(.046, .070); sway = q.normal(0, .10); tone = ROOT * q.uniform(.50, .80); b_ = c0 - ax * .09; snap = q.uniform(.22, .5)
+        P = [b_ - ax * .20 + d * .08, b_ - ax * .05 + d * .24, b_ + ax * .005 + d * .50 * ln + s_ * sway * .4, b_ + ax * q.uniform(.01, .06) + d * .80 * ln + s_ * sway, b_ + ax * q.uniform(.0, .20) + d * ln + s_ * sway * 1.7 - up_ * .05]; root(P, (r * 1.9, r * 1.45, r * .95, r * .62, r * snap), 3 if lo else 7, tone)
+        for k in range(i % 2 if lo else 4):
+            j = [2, 3, 3, 2][k]; e = P[j]; g_ = unit(d * .9 + s_ * (1 if (k + i) % 2 else -1) * q.uniform(.4, 1.0) + ax * q.uniform(.0, .4)); l2 = q.uniform(.22, .48); root([e, e + g_ * l2 * .5 + up_ * .01, e + g_ * l2 - up_ * l2 * q.uniform(.10, .45)], (r * .55, r * .34, r * .10), 3, tone * q.uniform(.8, 1.1))
+    for i in range(7 if lo else 14):                                                                         # the ones underneath: some run out along the earth, half in it, some went down and are snapped
+        a = i * 2.4 + q.normal(0, .2); d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); r = q.uniform(.022, .050); tone = ROOT * q.uniform(.40, .70); l = q.uniform(.75, 1.1) * R0
+        P = [c0 + ax * .10 + d * .05, c0 + ax * .19 + d * .22 + s_ * q.normal(0, .03), c0 + ax * .16 + d * .48 * l + s_ * q.normal(0, .08), c0 + ax * .10 + d * .76 * l + s_ * q.normal(0, .13), c0 + ax * q.uniform(.04, .20) + d * .98 * l + s_ * q.normal(0, .18) - up_ * .05] if i % 3 else [c0 + ax * .04 + d * .10 * (1 + i % 5), c0 + ax * .22 + d * (.06 + .13 * (1 + i % 5)), c0 + ax * q.uniform(.32, .46) + d * (.10 + .15 * (1 + i % 5)) - up_ * .05]
+        root(P, (r * 1.5, r * 1.2, r * .9, r * .55, r * .2) if i % 3 else (r * 1.3, r, r * .6), 3 if lo else 6, tone)
+    for i in range(4 if lo else 44):                                                                         # fine ones, hanging in strands, most from under the rim
+        a = q.uniform(-.5, 3.6); rr = q.uniform(.55, 1.0) ** .6; d = u * np.cos(a) + w * np.sin(a); e = c0 + d * R0 * rr * reach_(a) + ax * (.12 - .10 * rr); l2 = q.uniform(.14, .46); r = q.uniform(.010, .019); g_ = unit(ax * q.uniform(.3, .9) + d * q.uniform(-.1, .5) + q.normal(0, .25, 3))
+        round_(B, [gr(e), gr(e + g_ * l2 * .28 - up_ * l2 * .15), gr(e + g_ * l2 * .36 - up_ * l2 * q.uniform(.6, 1.))], (r, r * .7, r * .15), 3, 3 if lo else 4, 60 + i, ROOT * q.uniform(.35, .7), .1, turns=.4, grain=1.3)
     for i, (x, a, l, r, tw) in enumerate(((.34, .5, .52, .026, 1), (.42, -1.1, .30, .024, 0), (.50, -.25, .72, .028, 3), (.57, 1.35, .62, .024, 2), (.64, -1.5, .66, .026, 2), (.70, .35, .85, .024, 4), (.78, -.8, .50, .02, 2), (.84, 1.2, .56, .02, 2), (.90, .1, .62, .018, 3), (.95, -1.3, .42, .016, 1))):
         if lo and i in (1, 4, 6, 7, 9): continue
         p, w_, t = along(T, x, a); limb(B, p, w_ + t * .55, l, r, i, tw, .10)

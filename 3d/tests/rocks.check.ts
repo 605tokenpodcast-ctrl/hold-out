@@ -70,7 +70,7 @@ describe('stone', () => {
     const w = generateWorld(12345), land = new Land(w, {} as Textures), R = land.relief, flat = { relief: { at: () => 0, lean: () => [0, 0] }, wears: () => [1, 0, 0, 0, 0.5, 0.5, 0.5] } as unknown as InstanceType<typeof Land>, down = new THREE.Vector3(0, -1, 0), one = new THREE.Matrix4().elements;
     land.setSeason(40);
     for (const name of FALLEN) {
-      const geo = capOf(name)!, wood = new THREE.Mesh(fallen(name), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), ray = new THREE.Raycaster(); expect(capOf(name)).toBe(geo); expect(geo.index!.count / 3).toBeLessThan(650);
+      const geo = capOf(name)!, wood = new THREE.Mesh(fallen(name), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), ray = new THREE.Raycaster(); expect(capOf(name)).toBe(geo); expect(geo.index!.count / 3).toBeLessThan(900);
       // Straight down on it: it's over the wood wherever there is any, and by no more than snow heaps up.
       let over = 0; for (const [deep, least] of [[1, 0.03], [0.3, -0.1]]) {
         const s = capped(flat, { id: 1, geo, m: one, cap: true }, deep), cap = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(s.pos, 3)).setIndex(s.ix), wood.material); let n = 0, thick = 0;
