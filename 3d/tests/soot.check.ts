@@ -77,7 +77,7 @@ describe('soot on a cabin (#256)', () => {
 
   it('shows on the cabin outside and in, each made again only as the stain changes', () => {
     const o = cabined(), camp = new Camp(o.g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures); camp.refresh(); o.cabin.built = true; o.fire.fuel = 200; camp.refresh();
-    const stones = () => { let g!: THREE.BufferGeometry; camp.group.traverse((c) => { if ((c as THREE.Mesh).material === camp.mats.gear!.stone) g = (c as THREE.Mesh).geometry; }); return g; }, rim = (_x: number, y: number) => y > 3.4;
+    const stones = () => { let g!: THREE.BufferGeometry; camp.group.traverse((c) => { if ((c as THREE.Mesh).material === camp.mats.gear!.stone) g = (c as THREE.Mesh).geometry; }); return g; }, rim = (_x: number, y: number) => y > CHIMNEY.top - 0.7;
     const room = new Room(o.g, o.cabin, camp.mats, {} as Textures, new RoomMats({} as Textures), [0, -1], () => camp.hearths.of(900)), shell = () => (room as unknown as { shell: THREE.Object3D }).shell;
     const was = light(stones(), rim), in1 = shell(), n = camp.built; for (let i = 0; i < 6; i++) { o.s.minute += 10; camp.refresh(); room.refresh(); } expect(camp.built, 'an hour changes nothing').toBe(n); expect(shell()).toBe(in1);
     for (let i = 0; i < 20 * 72; i++) { o.s.minute += 10; o.fire.fuel = 200; camp.refresh(); }

@@ -162,11 +162,11 @@ const HAIR: Partial<Record<Built, { nap: number; gleam: number; near: number; sk
 };
 const furShapes = new Map<string, THREE.InstancedBufferGeometry>();
 /** The fur to draw over a hide: its shape, its material, how many layers of it to draw just now (0 for none: too far off, or the pace is short), and what sets that as it's drawn. */
-function furOver(kind: Built, look: Look, away: () => number) {
-  const h = HAIR[kind], hip = LEGS[kind], s = model(kind); if (!h || !s || !groomed(kind)) return null;
-  let g = furShapes.get(kind); if (!g) furShapes.set(kind, g = furShape(s, kind, h.nap, shapes.get(kind)!.head.bones.findIndex((b) => b[0] === 'head')));
+function furOver(kind: Built, look: Look, away: () => number, as?: Left) {
+  const name = as ?? kind, h = HAIR[kind], hip = as ? undefined : LEGS[kind], s = model(name); if (!h || !s || !groomed(name)) return null;
+  let g = furShapes.get(name); if (!g) furShapes.set(name, g = furShape(s, name, h.nap, as ? -1 : shapes.get(kind)!.head.bones.findIndex((b) => b[0] === 'head'), !!as));
   const w = { layers: { value: 1 }, show: look.show, white: kind === 'grouse' ? look.white : undefined }, many = () => { const d = away(); return FUR.layers < 3 || d > h.near ? 0 : Math.round(FUR.layers * clamp(1.3 - d / h.near, 0.35, 1)); };
-  return { shape: g, mat: combedMat(kind, w, h, hip && { key: '-legs', uniforms: { uLegs: look.legs!, uHip: { value: new THREE.Vector4(...hip) } }, vpars: 'uniform vec2 uLegs; uniform vec4 uHip;', vmain: STOW }), many, ready: (m: THREE.Mesh) => layered(m, w, many, h.nap * (BUILT[kind].bird ? 0.15 : 0.5)) };
+  return { shape: g, mat: combedMat(name, w, h, hip && { key: '-legs', uniforms: { uLegs: look.legs!, uHip: { value: new THREE.Vector4(...hip) } }, vpars: 'uniform vec2 uLegs; uniform vec4 uHip;', vmain: STOW }), many, ready: (m: THREE.Mesh) => layered(m, w, many, h.nap * (BUILT[kind].bird ? 0.15 : 0.5)) };
 }
 /**
  * What's left of one that's down for good (#192), as it lies, with no joints, since nothing moves it: its trunk at the middle, the ground at y = 0.
@@ -181,7 +181,9 @@ export function remains(kind: 'moose' | 'deer', as: Left, bare = false): { root:
     if (flesh && part === 'hide') (m as THREE.MeshLambertMaterial).map = flesh;
     mats.push(m); root.add(o); o.receiveShadow = true; o.castShadow = part === 'hide'; if (part === 'coat') coat = o;
   }
-  return { root, fur: () => { if (coat) coat.visible = FUR.layers > 0 && away() < BUILT[kind].coat; }, dispose: () => { root.removeFromParent(); flesh?.dispose(); for (const m of mats) m.dispose(); } };
+  const wool = bare ? null : furOver(kind, look, away, as), over = wool && new THREE.Mesh(wool.shape, wool.mat);
+  if (over) { wool.ready(over); mats.push(wool.mat); over.receiveShadow = true; over.visible = false; root.add(over); }
+  return { root, fur: () => { if (over) over.visible = wool!.many() > 0; if (coat) coat.visible = FUR.layers > 0 && away() < BUILT[kind].coat; }, dispose: () => { root.removeFromParent(); flesh?.dispose(); for (const m of mats) m.dispose(); } };
 }
 
 

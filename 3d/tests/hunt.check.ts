@@ -22,7 +22,7 @@ const { Camp } = await import('../src/camp');
 const { knifeWork, wolfNear } = await import('../src/huntnoises');
 
 const M = new THREE.MeshLambertMaterial({ vertexColors: true }), box = (b: Build) => { const g = b.group(); g.updateMatrixWorld(true); return new THREE.Box3().setFromObject(g); };
-const kit: Kit = { bark: M, char: M, cord: M, raw: M, pole: '#888', stand: (b, a, z, r, r2) => void b.log(M, a, z, r, '#888', r2), lash: (b, a, r) => void b.ball(M, a, [r, r, r]) };
+const kit: Kit = { bark: M, char: M, cord: M, skins: { bare: M, fur: M }, pole: '#888', stand: (b, a, z, r, r2) => void b.log(M, a, z, r, '#888', r2), lash: (b, a, r) => void b.ball(M, a, [r, r, r]) };
 const quarry = (o: Partial<Quarry> = {}): Quarry => ({ kind: 'deer', weapon: 'bow', seed: 77, rest: 30, tries: 0, ...o } as Quarry);
 
 describe('#290: the arrows you have', () => {
@@ -116,7 +116,7 @@ describe('#296: hides', () => {
   });
   it('laces every load the rules allow inside its frame, standing on the ground', () => {
     for (let hide = 0; hide <= B.FRAME_MOST; hide++) for (let pelt = hide ? 0 : 1; hide + pelt <= B.FRAME_MOST; pelt++) for (const state of ['wet', 'stiff', 'brown'] as const) {
-      const raw = new THREE.MeshLambertMaterial(), b = new Build(); hideFrame(b, { ...kit, raw }, { hide, pelt, done: 0 }, state); const g = b.group(); g.updateMatrixWorld(true); const all = new THREE.Box3().setFromObject(g), skin = new THREE.Box3(); g.traverse((o) => { if ((o as THREE.Mesh).material === raw) skin.expandByObject(o); });
+      const raw = new THREE.MeshLambertMaterial(), b = new Build(); hideFrame(b, { ...kit, skins: { bare: raw, fur: raw } }, { hide, pelt, done: 0 }, state); const g = b.group(); g.updateMatrixWorld(true); const all = new THREE.Box3().setFromObject(g), skin = new THREE.Box3(); g.traverse((o) => { if ((o as THREE.Mesh).material === raw) skin.expandByObject(o); });
       const { half, high } = frameSize(hide, pelt), say = `${hide} hides, ${pelt} pelts, ${state}`; expect(skin.max.x, say).toBeLessThan(half); expect(skin.min.x, say).toBeGreaterThan(-half); expect(skin.min.y, say).toBeGreaterThan(0.3); expect(skin.max.y, say).toBeLessThan(0.4 + high); expect(all.min.y, say).toBeLessThan(-0.05); expect(all.max.y, say).toBeLessThan(2.9);
     }
   });
@@ -125,16 +125,16 @@ describe('#296: hides', () => {
     const k = hangs({ hide_raw: 2, hide: 2, pelt: 2 }), b = new Build(); hung(b, kit, k); const at = box(b); expect(at.max.x - at.min.x).toBeLessThan(poleFor(k) + 0.6); expect(at.max.y).toBeLessThan(1.75);
   });
   it('fills each doorway with its curtain, and hangs in no other shelter', () => {
-    for (const type of ['cabin', 'aframe', 'debris'] as const) { const D = DOORWAY[type], b = new Build(), raw = new THREE.MeshLambertMaterial(); curtain(b, { ...kit, raw }, type, 3); const skin = new THREE.Box3(); b.group().traverse((o) => { if ((o as THREE.Mesh).material === raw) skin.expandByObject(o); }); expect(skin.min.y, type).toBeCloseTo(-D.high, 1); expect(skin.max.x, type).toBeGreaterThan(D.top - 0.02); expect(skin.max.z - skin.min.z, type).toBeLessThan(0.16); }
+    for (const type of ['cabin', 'aframe', 'debris'] as const) { const D = DOORWAY[type], b = new Build(), raw = new THREE.MeshLambertMaterial(); curtain(b, { ...kit, skins: { bare: raw, fur: raw } }, type, 3); const skin = new THREE.Box3(); b.group().traverse((o) => { if ((o as THREE.Mesh).material === raw) skin.expandByObject(o); }); expect(skin.min.y, type).toBeCloseTo(-D.high, 1); expect(skin.max.x, type).toBeGreaterThan(D.top - 0.02); expect(skin.max.z - skin.min.z, type).toBeLessThan(0.16); }
     const g = new Game(newGame('curtain', 0, [])); g.s.inv = {}; g.s.structures = (['cabin', 'aframe', 'debris', 'quinzhee', 'leanto'] as const).map((type, i) => ({ id: 900 + i, type, x: g.tx + i * 6, y: g.ty, progress: 9999, built: true, fuel: 0, lastCheck: 0 }) as Structure);
     const camp = new Camp(g, { relief: { at: () => 0 }, floor: () => 0 } as never, { spots: new Map(), touch() {} } as never, {} as never), parts = () => [...(camp as unknown as { parts: Map<string, unknown> }).parts.keys()].filter((k) => k.startsWith('curtain')); camp.refresh(true); expect(parts()).toEqual([]);
-    const built = camp.built; for (const st of g.s.structures) (st as Structure & { curtain?: boolean }).curtain = true; camp.refresh(); expect(camp.built).toBe(built + 1); expect(parts()).toEqual(['curtain900', 'curtain901', 'curtain902']); expect(isHomely(camp.mats.raw)).toBe(true); expect(camp.mats.all).toContain(camp.mats.raw);
+    const built = camp.built; for (const st of g.s.structures) (st as Structure & { curtain?: boolean }).curtain = true; camp.refresh(); expect(camp.built).toBe(built + 1); expect(parts()).toEqual(['curtain900', 'curtain901', 'curtain902']); expect(isHomely(camp.mats.skins.bare)).toBe(true); expect(camp.mats.all).toContain(camp.mats.skins.fur);
     g.s.frame = { hide: 2, pelt: 0, done: 0, day: g.day, x: g.tx + 2, y: g.ty + 3 }; camp.refresh(); expect(camp.frameAt).toMatchObject({ x: (g.tx + 2.5) * S, z: (g.ty + 3.5) * S }); g.s.frame = null; camp.refresh(); expect(camp.frameAt).toBeNull(); camp.dispose();
   });
   it('moves a little in the wind and never flaps', () => {
     let most = 0, still = 0; for (let t = 0; t < 200; t += 0.1) { most = Math.max(most, Math.abs(swayOf(t, 1))); still = Math.max(still, Math.abs(swayOf(t, 0))); expect(Math.abs(swayOf(t + 0.1, 1) - swayOf(t, 1))).toBeLessThan(0.012); } expect(most).toBeGreaterThan(0.03); expect(most).toBeLessThan(0.1); expect(still).toBe(0); expect(Math.abs(swayOf(3, 1, true))).toBeLessThan(0.006);
   });
-  it('lays the robe over the bed and no wider than it', () => { const b = new Build(); robe(b, M, M, 1.9, 0.155, true); const at = box(b); expect(at.max.x).toBeLessThan(0.52); expect(at.max.z).toBeLessThan(1.02); expect(at.max.y).toBeGreaterThan(0.3); expect(at.max.y).toBeLessThan(0.6); });
+  it('lays the robe over the bed and no wider than it', () => { const b = new Build(); robe(b, { bare: M, fur: M }, M, 1.9, 0.155, true); const at = box(b); expect(at.max.x).toBeLessThan(0.52); expect(at.max.z).toBeLessThan(1.02); expect(at.max.y).toBeGreaterThan(0.3); expect(at.max.y).toBeLessThan(0.6); });
   it('has every stroke of a knife its own sound, whatever the blade, and stands you before the frame', () => {
     expect(['dress', 'skin', 'flesh', 'cure', 'fell'].map(knifeWork)).toEqual(['slice', 'flay', 'scrape', 'rub', null]);
   });

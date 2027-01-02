@@ -5,8 +5,8 @@ import { hung } from '../src/room';
 const line = (inv: Record<string, number>) => hung(inv).map((x) => x.what).join(' ');
 describe('#267 the food on the line in your shelter', () => {
   it('salted fish hangs as fish and salted meat as strips', () => {
-    expect(line({ fish_salted: 1500 })).toBe('fishdry fishdry'); expect(line({ meat_salted: 1500 })).toBe('strip strip');
-    expect(line({ fish_dried: 800, fish_salted: 800 })).toBe('fishdry fishdry'); expect(line({ meat_dried: 800 })).toBe('strip');
+    expect(line({ fish_salted: 1500 })).toBe('split1 split1'); expect(line({ meat_salted: 1500 })).toBe('strip strip');
+    expect(line({ fish_dried: 800, fish_salted: 800 })).toBe('split1 split1'); expect(line({ meat_dried: 800 })).toBe('strip');
   });
   it('with some of each you see both, however much there is of the other', () => {
     for (const inv of <Record<string, number>[]>[{ fish_salted: 100, meat_salted: 9000 }, { fish_dried: 9000, meat_salted: 100 }, { fish_salted: 9000, meat_dried: 9000 }]) {

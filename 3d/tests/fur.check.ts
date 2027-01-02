@@ -1,7 +1,7 @@
 /** The hair on the animals: it lies back along them, no longer than fur is, none on eyes, nose, claws or hooves, and one draw's worth of triangles. */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { Creature, loadBeasts } from '../src/beasts';
+import { Creature, loadBeasts, remains } from '../src/beasts';
 import { loadModel, model } from '../src/models';
 import { LAYERS } from '../src/fur';
 
@@ -25,6 +25,11 @@ describe('fur', () => {
     const c = box.getCenter(new THREE.Vector3()), h = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
     let near = 0, on = 0; for (let i = 0; i < at.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(at, i), k = v.clone().sub(c).divide(h).length(), l = Math.hypot(lie.getX(i), lie.getY(i), lie.getZ(i)); if (k > 1.15 && k < 1.6 && l > 1e-3) near++; if (k < 1.1 && l > 1e-6) on++; }
     expect(near, 'haired corners about its nose').toBeGreaterThan(3); expect(on, 'hair on its nose').toBe(0); m.dispose();
+  });
+  it('what is left of a kill has the coat it had, and none once it is flayed', async () => {
+    await Promise.all((['deercut', 'deerbare', 'moosecut', 'moosebare'] as const).map(loadModel)); const furs = (k: 'moose' | 'deer', as: 'deercut' | 'deerbare' | 'moosecut' | 'moosebare', bare = false) => { const r = remains(k, as, bare)!, all: THREE.Mesh[] = []; r.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry.getAttribute('aLie')) all.push(m); }); r.dispose(); return all; };
+    for (const [k, as] of [['deer', 'deercut'], ['deer', 'deerbare'], ['moose', 'moosecut'], ['moose', 'moosebare']] as const) { const f = furs(k, as); expect(f.length, as).toBe(1); const n = f[0].geometry.index!.count / 3; expect(n, as).toBeGreaterThan(300); expect(n, `${as}: triangles to a layer`).toBeLessThan(6000); }
+    expect(furs('deer', 'deercut', true).length, 'flayed').toBe(0);
   });
   it('a bird that flies casts a shadow whose legs go where its own do', async () => {
     await Promise.all((['owl', 'grouse', 'jay'] as const).map(loadModel));

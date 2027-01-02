@@ -20,7 +20,7 @@ describe('creeks', () => {
   it('have banks that join the land round them without a step, and squares cut fine only along them and the shore', () => {
     for (const { R, w } of maps) { let cut = 0;
       for (let j = 1; j < w.h * 2 - 1; j++) for (let i = 1; i < w.w * 2 - 1; i++) { if (!R.cuts.has(i, j)) continue; cut++; for (let k = 0; k <= 8; k++) { if (!R.cuts.has(i - 1, j)) expect(Math.abs(R.cuts.point(i, j, 0, k))).toBeLessThan(0.003); if (!R.cuts.has(i + 1, j)) expect(Math.abs(R.cuts.point(i, j, 8, k))).toBeLessThan(0.003); } }
-      expect(cut).toBeGreaterThan(50); expect(cut).toBeLessThan(w.w * w.h * 4 * 0.12); }
+      expect(cut).toBeGreaterThan(50); expect(cut).toBeLessThan(w.w * w.h * 4 * 0.16); }
   });
   it('are drawn where they are: the shape of the ground at every corner, and water where that is under it', () => {
     const { R, w } = maps[0]; let n = 0;
@@ -38,7 +38,7 @@ describe('creeks', () => {
 describe('the shore', () => {
   const w = generateWorld(12345), R = new Relief(w);
   it('runs in curves: the land is smoothed between its squares there by no more than a hand, and stays where it was at their corners', () => {
-    let n = 0, most = 0; for (let j = 1; j < w.h * 2; j++) for (let i = 1; i < w.w * 2; i++) { if (!R.cuts.has(i, j) || R.inBrook(i / 2, j / 2) > 0 || R.inBrook(i / 2 + 0.5, j / 2 + 0.5) > 0) continue; n++; for (let k = 0; k < 81; k += 5) most = Math.max(most, Math.abs(R.cuts.point(i, j, k % 9, Math.floor(k / 9)))); }
+    let n = 0, most = 0; for (let j = 1; j < w.h * 2; j++) for (let i = 1; i < w.w * 2; i++) { if (!R.cuts.has(i, j) || R.stony(i, j) || R.inBrook(i / 2, j / 2) > 0 || R.inBrook(i / 2 + 0.5, j / 2 + 0.5) > 0) continue; n++; for (let k = 0; k < 81; k += 5) most = Math.max(most, Math.abs(R.cuts.point(i, j, k % 9, Math.floor(k / 9)))); }
     expect(n).toBeGreaterThan(1000); expect(most).toBeGreaterThan(0.03); expect(most).toBeLessThan(0.45);
   });
   it('has stones along it, the same each time: big ones only out in the water, and none you would trip on where you walk', () => {

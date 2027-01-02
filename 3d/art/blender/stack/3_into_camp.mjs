@@ -1,0 +1,7 @@
+// Puts the new hearth and chimney (stack.bin, from ../../models.mjs) in the camp's own file, and takes out what nothing asks for any more.   node 3_into_camp.mjs <stack.bin> <camp.bin>
+import { readFileSync, writeFileSync } from 'node:fs';
+const DROP = ['hearth', 'chimney', 'sack', 'fishdry', 'strip', 'strip2'], [from, to] = process.argv.slice(2), pad = (k) => k + 3 & ~3;
+const read = (p) => { const b = readFileSync(p), n = b.readUInt32LE(0), head = JSON.parse(b.subarray(4, 4 + n)); let at = 4 + n; return { head, parts: head.groups.map((g) => { const was = at, c = g.corners; for (const k of [6, 4, 3, g.bright ? 3 : 0, g.tone ? 3 : 0, ...Array(g.stains ?? 0).fill(3), g.bones ? 4 : 0, g.bones ? 4 : 0]) at += pad(c * k); for (const p of g.parts) for (const r of p.runs) at += pad(r * 2); return { g, bytes: b.subarray(was, at) }; }), end: at === b.length }; };
+const a = read(to), b = read(from); if (!a.end || !b.end) throw new Error('not read to its end');
+const all = [...a.parts.filter(({ g }) => !DROP.includes(g.name)), ...b.parts]; let head = Buffer.from(JSON.stringify({ ...a.head, groups: all.map(({ g }) => g) })); head = Buffer.concat([head, Buffer.alloc(pad(head.length) - head.length, 32)]);
+const n = Buffer.alloc(4); n.writeUInt32LE(head.length); writeFileSync(to, Buffer.concat([n, head, ...all.map((x) => x.bytes)])); console.log(all.map(({ g }) => `${g.name} ${g.corners}`).join(', '));

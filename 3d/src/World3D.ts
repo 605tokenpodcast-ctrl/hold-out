@@ -61,6 +61,7 @@ import { Animals, facing } from './animals';
 import { Way, reach, round, standFor, type Aim } from './approach';
 import { FUR, beastsReady, type Creature } from './beasts';
 import { freeFur } from './fur';
+import { freeSkins } from './hides3d';
 import { Stalk, findPlace } from './stalk';
 import { handsOn } from '../../src/sim/hunting';
 import { shod } from '../../src/sim/hides';
@@ -242,7 +243,7 @@ export default class World3D implements World {
     this.drips = new Drips((x, z) => this.floor(x / S, z / S), (x, y, z) => this.dripped(x, y, z));
     this.shafts = new Shafts(() => this.crowns(), (x, z) => this.floor(x / S, z / S));
     this.animals = new Animals(g, {
-      floor: (x, y) => this.floor(x, y), tree: (x, y) => this.treeOn(x, y), raw: this.camp.mats.raw,
+      floor: (x, y) => this.floor(x, y), eased: (x, y) => this.land.eased(x, y), tree: (x, y) => this.treeOn(x, y), raw: this.camp.mats.raw,
       heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
     });
     this.grooves = new Grooves((x, y) => this.floor(x, y)); this.marks.group.add(this.grooves.mesh);
@@ -512,7 +513,7 @@ export default class World3D implements World {
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.soon.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
     this.land.dispose(); this.kept.dispose(); this.rays?.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.pressed.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.shimmer.dispose(); this.brush.dispose(); this.puffs.dispose(); this.wild.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.beam.dispose(); this.casts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
     for (const o of [this.mark, this.pilot.mesh]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
-    freeTextures(this.tex); freeModels(); freeFur(); freeRides();
+    freeTextures(this.tex); freeModels(); freeFur(); freeSkins(); freeRides();
   }
 
   // ---------- The map underfoot ----------
@@ -538,9 +539,9 @@ export default class World3D implements World {
     return null;
   }
   private place() {
-    const s = this.stalk?.place ?? this.g.s, G = this.gave, far = Math.hypot(s.x * S - this.me.x, s.y * S - this.me.z) > 3; this.me.set(s.x * S, this.floor(s.x, s.y), s.y * S);
+    const s = this.stalk?.place ?? this.g.s, G = this.gave, far = Math.hypot(s.x * S - this.me.x, s.y * S - this.me.z) > 3; this.me.set(s.x * S, this.floor(s.x, s.y) + this.land.eased(s.x, s.y), s.y * S);
     if (far || this.stalk || this.room || this.g.s.exit) { G.x = G.z = 0; this.coast.still(); } // (somewhere else all at once: the step you took for a job stays behind)
-    this.own.copy(this.me); if (G.x || G.z) { this.own.x += G.x; this.own.z += G.z; this.own.y = this.floor(this.own.x / S, this.own.z / S); }
+    this.own.copy(this.me); if (G.x || G.z) { this.own.x += G.x; this.own.z += G.z; this.own.y = this.floor(this.own.x / S, this.own.z / S) + this.land.eased(this.own.x / S, this.own.z / S); }
   }
 
   /** Paths you've packed, slush under the snow, and ground worn bare round your camp. */
@@ -1834,7 +1835,7 @@ export default class World3D implements World {
       const f = list[i];
       if (!f || Math.hypot(f.x - this.me.x, f.z - this.me.z) > 60) { l.intensity = 0; return; }
       l.position.set(f.x, f.y + 0.25, f.z); l.color.set(f.color); l.distance = f.reach * 1.5;
-      l.intensity = f.power * mix(0.12, 1, dark) * less * (1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.04 + Math.random() * 0.03) * (1 + 2.4 * f.flicker));
+      l.intensity = f.power * mix(0.02, 1, dark) * less * (1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.04 + Math.random() * 0.03) * (1 + 2.4 * f.flicker));
     });
     this.you.lamp.getWorldPosition(this.lamp.position);
     // Through your own eyes the beam starts past your hands, or it would blaze on them.

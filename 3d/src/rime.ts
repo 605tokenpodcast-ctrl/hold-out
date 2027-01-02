@@ -14,7 +14,7 @@ export const RIMED = {
         vec3 n = normalize(vWN); vec2 q = vWP.xy + vWP.zx * vec2(0.7, 1.3); float grey = dot(diffuseColor.rgb, vec3(0.3333));
         float fern = vnoise(q * 95.0) * 0.5 + vnoise(q.yx * 260.0 + 3.0) * 0.5, lie = 0.42 + 0.3 * n.y + 0.4 * (vnoise(q * 17.0 + 9.0) - 0.5);
         float on = uFrozen * smoothstep(1.35 - 0.6 * uFrozen, 1.75 - 0.6 * uFrozen, fern + lie);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey) * vec3(1.1, 1.16, 1.24) + 0.03, 0.42 * uFrozen);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.56, 0.62) * (0.7 + 0.5 * fern), on * 0.75);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey) * vec3(1.1, 1.16, 1.24) + 0.03, 0.22 * uFrozen);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.56, 0.62) * (0.7 + 0.5 * fern), on * 0.55);
       }`,
 };
