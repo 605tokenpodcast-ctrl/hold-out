@@ -10,6 +10,7 @@ import { Tile, dampOf, type WorldObject } from '../../src/sim/world';
 import { Noise, hashXY } from '../../src/game/art/noise';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
 import { groundLookFor } from '../../src/game/art/ground';
+import { CANOPY } from './canopy';
 import { Build, S, U, clamp, dispose, ease, mix, patch, rand, shadeOf, stillOf, trs, type Patch } from './kit';
 import type { Land } from './land';
 import { Mounds, moundsOn, type Mound } from './mounds';
@@ -92,7 +93,7 @@ export const brushDrift = (x: number, y: number) => clamp(0.5 + 0.9 * Math.sin(x
 const brushTone = (q: number): [[number, number, number], [number, number, number]] => { const v = 0.8 + ((q >>> 6) & 15) / 32, rust = ((q >>> 12) & 15) / 15, [r, g, b] = TURNS[(q >>> 9) % TURNS.length]; return [[v * r * (0.95 + 0.1 * rust), v * g * (0.85 + 0.3 * rust), v * b], [v * 1.5, v * 1.15, v * 1.1]]; };
 const TURNS: readonly (readonly [number, number, number])[] = [[1, 0.95, 1], [1, 0.7, 0.9], [1.05, 1.5, 1.1], [0.95, 2.0, 1.2], [0.72, 0.8, 1], [0.8, 2.7, 1.7]];
 /** How a birch stands on a day of the season: in leaf, with its last leaves, bare. */
-const leafOn = (day: number) => (day > 9 ? 'bare' : day > 4 ? 'thin' : 'full');
+export const leafOn = (day: number) => (day > 9 ? 'bare' : day > 4 ? 'thin' : 'full');
 export const isTree = (t: string) => t === 'spruce' || t === 'birch' || t === 'snag';
 
 /** The shade at the foot of each thing: half its length and width (metres), and how dark. */
@@ -603,7 +604,7 @@ export class Plants {
     const color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
     const amb = new THREE.HemisphereLight(0xffffff, 0x8a8a8a, Math.PI);
     renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = false;
-    U.cut.value = 0;
+    U.cut.value = 0; const deep = CANOPY.k.value.z; CANOPY.k.value.z = 0; // (where a tree stands is for its picture's own shader to see)
     const far = [...this.kinds.values()].filter((k) => k.far); scene.add(amb); // (their shaders are asked for all at once, as in World3D.makeShaders)
     for (const k of far) for (const p of k.near) scene.add(new THREE.Mesh(p.geo, stillOf(p.mat))); if (far.length) { renderer.setRenderTarget(far[0].far!.rt); renderer.compile(scene, new THREE.OrthographicCamera()); }
     for (const [name, k] of this.kinds) {
@@ -616,7 +617,7 @@ export class Plants {
       renderer.setRenderTarget(k.far.rt); renderer.clear(); renderer.render(scene, cam);
     }
     renderer.setRenderTarget(was); renderer.setClearColor(color, alpha);
-    renderer.toneMapping = tone; renderer.shadowMap.enabled = shadows; U.cut.value = 1; windy();
+    renderer.toneMapping = tone; renderer.shadowMap.enabled = shadows; U.cut.value = 1; CANOPY.k.value.z = deep; windy();
   }
 
   /** Every tree there is, for the shadows they throw far off (sunshade.ts): by kind, its picture, and where each stands and how big it is. `woodsKey` changes when they do. */

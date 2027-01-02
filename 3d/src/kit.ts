@@ -3,6 +3,7 @@
  * (world position, wind, snow, and the see-through cutaway round the player), and a small mesh
  * builder that merges logs, boxes and blobs into one mesh per material.
  */
+import { CANOPY, OVERHEAD } from './canopy';
 import * as THREE from 'three';
 import { O, OCC } from './frame';
 import { DOWN, asks } from './snowmap';
@@ -224,9 +225,9 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   const low = !!p.fade && p.fade[1] < 30;
   mat.onBeforeCompile = (sh) => {
     const home = !!p.cut && HOME.has(mat);
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSkyMid: SUN.mid, uSkyPic: SUN.sky, uSunFar: SUN.far, uSunWay: SUN.way }, home ? { uHome: U.home } : null, p.sway ? { ...BLOWS, ...wayOf(p.sway) } : null, p.aloof === undefined ? null : { uAloof: { value: p.aloof } }, low ? asks : null, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSkyMid: SUN.mid, uSkyPic: SUN.sky, uSunFar: SUN.far, uSunWay: SUN.way, uCanopy: CANOPY.map, uCanopyK: CANOPY.k }, home ? { uHome: U.home } : null, p.sway ? { ...BLOWS, ...wayOf(p.sway) } : null, p.aloof === undefined ? null : { uAloof: { value: p.aloof } }, low ? asks : null, p.uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;' + (p.sway ? BLOWN + (asksWay(p.sway) ? ' uniform vec4 uWay; uniform vec2 uWay2;' : '') : '') + ((p.near ?? p.tree) !== undefined ? ' uniform vec3 uEye;' : '') + (p.tree !== undefined ? ' uniform vec3 uWork; varying float vTree;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (low ? DOWN : '') + (p.vpars ?? ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; varying float vOverhead; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;\n' + OVERHEAD + '\n' + (p.sway ? BLOWN + (asksWay(p.sway) ? ' uniform vec4 uWay; uniform vec2 uWay2;' : '') : '') + ((p.near ?? p.tree) !== undefined ? ' uniform vec3 uEye;' : '') + (p.tree !== undefined ? ' uniform vec3 uWork; varying float vTree;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (low ? DOWN : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${p.fade ? `#ifdef USE_INSTANCING
           transformed *= 1.0 - smoothstep(${p.fade[0].toFixed(1)}, ${p.fade[1].toFixed(1)}, distance(instanceMatrix[3].xz, uMe.xz));
@@ -250,12 +251,12 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
             vec2 stem = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz - uEye.xz, toMe = uMe.xz - uEye.xz; float along = dot(stem, toMe) / max(1e-4, dot(toMe, toMe));
             if (uWork.z < 0.5 || distance(stem + uEye.xz, uWork.xy) > 0.35) vTree = (1.0 - smoothstep(${CUT.tree.path[0].toFixed(2)}, ${CUT.tree.path[1].toFixed(2)}, distance(stem, toMe * clamp(along, 0.0, 1.0)))) * (1.0 - smoothstep(0.92, 1.0, along))${typeof p.tree === 'string' ? ` * ${p.tree}` : p.tree ? ` * smoothstep(${p.tree.toFixed(2)}, ${(p.tree + 0.4).toFixed(2)}, position.y * length(instanceMatrix[1].xyz))` : ''};
           #endif`}
-          vWP = (modelMatrix * wpp).xyz; vWN = normalize(mat3(modelMatrix) * wnn);
+          vWP = (modelMatrix * wpp).xyz; vWN = normalize(mat3(modelMatrix) * wnn); vOverhead = overhead(vWP);
         }`);
     if (p.after) sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', `${p.before ?? ''}\n#include <skinning_vertex>\n${p.after}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform vec3 uWork; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC, uBounce, uAir; uniform float uGlowK, uHaze, uMist, uRained, uSheen, uShed, uGlaze, uThaw; float gGloss = 0.0, gGrain = 0.0, gPale = 0.0, gMetal = 0.0;
+        varying vec3 vWP; varying vec3 vWN; varying float vOverhead; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform vec3 uWork; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC, uBounce, uAir; uniform float uGlowK, uHaze, uMist, uRained, uSheen, uShed, uGlaze, uThaw; float gGloss = 0.0, gGrain = 0.0, gPale = 0.0, gMetal = 0.0;
         ${HEAVY} ${OCC}
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -376,7 +377,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     // What the last picture tells of how much sky and sun get to this spot (frame.ts).
     sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', `occluded(vWP);\n${THREE.ShaderChunk.lights_fragment_begin.replace(SUN_ASKS, 'directLight.color *= gOcc.y * ( !( directLight.visible && receiveShadow && directionalLightShadow.shadowIntensity > 0.0 ) ? 1.0 : sunnyHere( directionalShadowMap[ i ], vDirectionalShadowCoord[ i ], directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius / directionalLightShadow.shadowMapSize.x ) );')}`)
       .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${p.aloof === undefined ? '' : 'uniform float uAloof;\n#define ALOOF uAloof\n'}${SUNNY}`)
-      .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * creased(diffuseColor.rgb) + gBack * diffuseColor.rgb;`);
+      .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * vOverhead * creased(diffuseColor.rgb) + gBack * diffuseColor.rgb;`);
     if (p.glow) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `${p.glow}\n#include <opaque_fragment>`);
   };
   return mat;

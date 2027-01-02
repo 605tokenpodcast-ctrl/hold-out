@@ -6,12 +6,13 @@
 import * as THREE from 'three';
 import type { Action, Game } from '../../src/sim/game';
 import type { LogEntry, Structure } from '../../src/sim/state';
-import { ASIDE as OWN_TIME, Ahead, cardOf, playedIn, type Coming } from './ahead';
+import { ASIDE as OWN_TIME, Ahead, cardOf, hurry, playedIn, type Coming } from './ahead';
 import { Shafts, shaftsShow } from './shafts';
 import { Casts, castNow, finenessOf } from './casts';
 import { HOW, LAMP_SOFT, LAMP_WIDE } from './shade';
 import { Beam } from './beam';
 import { BeastAir, POOL, airMuch, looseAt } from './beastair';
+import { CANOPY, canopyMap, overheadAt } from './canopy';
 import { exposed, FIRE_DECAY, indoors, LAMP_DECAY } from './tone';
 import { START_MINUTE } from '../../src/sim/state';
 import { RESOURCES, SHELTER_TYPES } from '../../src/sim/data';
@@ -50,7 +51,7 @@ import { Build, S, U, clamp, cutMid, dispose, ease, mix, treeGone, WHOLE } from 
 import { freeTextures, makeTextures, type Textures } from './paint';
 import { CUTS, Land } from './land';
 import { UPRIGHT, fallenAs, fallenReady } from './logs';
-import { Plants, TURN, isTree, type Spot } from './plants';
+import { Plants, TURN, isTree, leafOn, type Spot } from './plants';
 import { BODY } from './figure';
 import { DETAIL, freeModels, modelReady } from './models';
 import { Sky } from './sky';
@@ -126,9 +127,9 @@ type Hit = { kind: 'me' | TapKind | 'spot'; id: number; at: Pt };
 /** Whether it's one of the small things that come without notice (your breath, sparks, drips, powder): their shaders are short, and asked for with the first picture's. */
 const brief = (m?: THREE.Material | THREE.Material[]) => (m as THREE.ShaderMaterial | undefined)?.isShaderMaterial && (m as THREE.ShaderMaterial).fragmentShader.length < 3000;
 /** One of each of what's in `root`, hidden or not, as far as its shader goes: there are hundreds of them, and a hundred kinds at the most. */
-function oneOfEach(root: THREE.Object3D): THREE.Object3D[] {
+function oneOfEach(root: THREE.Object3D, shown = false): THREE.Object3D[] {
   const kinds = new Map<string, THREE.Object3D>();
-  root.traverse((o) => {
+  (shown ? root.traverseVisible : root.traverse).call(root, (o) => {
     const m = o as THREE.InstancedMesh & THREE.SkinnedMesh; if (!m.material || !m.geometry?.attributes.position) return;
     const kind = [o.type, m.isInstancedMesh && !m.count, ...[m.material].flat().map((q) => q.uuid), m.customDepthMaterial?.uuid, !!m.isInstancedMesh, !!m.instanceColor, m.castShadow, m.receiveShadow, ...Object.keys(m.geometry.attributes), m.geometry.morphAttributes.position?.length].join();
     if (!kinds.has(kind)) kinds.set(kind, o);
@@ -136,14 +137,14 @@ function oneOfEach(root: THREE.Object3D): THREE.Object3D[] {
   return [...kinds.values()];
 }
 /** What three.js keeps of a shader: what it takes in, which it asks for at first use. */
-interface Program { getUniforms(): unknown; getAttributes(): unknown; isReady(): boolean }
+interface Program { program: WebGLProgram; getUniforms(): unknown; getAttributes(): unknown; isReady(): boolean }
 // A light whose shadow is turned all the way down doesn't look it up.
 THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(/receiveShadow \) \? (get\w+\( \w+\[ i \], (\w+)\.shadowMapSize)/g, 'receiveShadow && $2.shadowIntensity > 0.0 ) ? $1');
 /** The most the eye goes up (radians) to look down over a rise behind you. */
 const RISE = 0.36;
 const RADIO_MS = 5200;
 /** How long the lamps may be late at the first dusk of a run, while their shaders are being made, seconds. */
-const OWED = 8;
+const OWED = 30;
 /** How white the country is to the eye, by the depth of its snow (0..1): a first thin fall that leaves grass and bare patches throws back nearly as much of the moon and a fire as deep snow does. */
 export const whiteBy = (snow: number) => ease(0.03, 0.5, snow);
 /** A layer nothing is on but for what's drawn by itself, once (`drawOnly`). */
@@ -332,6 +333,7 @@ export default class World3D implements World {
   /** The sun's shadows, softer the further what throws them, far ones too, and the clouds' (sunshade.ts). */
   private rays: SunShade | null = null;
   private sunlight(r: THREE.WebGLRenderer) {
+    this.overhang();
     const k = SUN.k.value, { clouds, sun, air } = this.sky, on = this.deep() && this.lit && sun.intensity > 0.01, w = clouds.dapple, z = w > 0.01 ? 0.9 * (1 - ease(0.4, 0.9, air.grey)) : 0;
     // How the sun is where you stand, for what isn't lit spot by spot: the glint on the lake, and everything on a device short of time.
     this.overhead = (1 + 0.9 * w * z) * (1 - z * (1 - clouds.open)); this.land.wu.uSunCol.value.multiplyScalar(this.overhead * (1 - ease(0.75, 1, air.grey))); /* a sun that doesn't show lays no road of light on the water */ if (!on) { k.set(pace.level > 2 ? -1 : 0, 0, 0, 0); sun.intensity *= this.overhead; return; }
@@ -435,7 +437,9 @@ export default class World3D implements World {
     const made = () => r.info.programs as unknown as Program[], busy = () => made().reduce((n, p) => n + +!p.isReady(), 0);
     this.settled = this.trying = false; this.letShadesGo(); this.shimmer.ask(r, this.camera);
     let t = performance.now(), may = 4; const late = () => performance.now() - t > may, back = (had = t) => { t = performance.now(); may = clamp((t - had) / 10, 4, 40); }; // (what it may take of a picture's time: no more than is hardly noticed, and no less, or it'd take a slow device minutes)
-    for (const lit of [was, !was]) {
+    // (What's in sight as the lamps light it goes first: dusk, or a first fire, wants all of that at once, and what's hidden comes one thing at a time.)
+    const now = oneOfEach(this.scene, true), seen = new Set(now), later = all.filter((o) => !seen.has(o));
+    for (const [lit, all] of [[!was, now], [was, later], [!was, later]] as const) {
       for (let i = 0; i < all.length;) { if (busy() < few && !late()) { const some = all.slice(i, i += 4); as(lit, () => { this.ask((f) => { some.forEach(f); }); }, some); } else { yield; back(); } }
       for (const by of [lit, was]) as(by, () => { this.shades.push(...this.askShades(true)); }); yield;
     }
@@ -444,13 +448,13 @@ export default class World3D implements World {
     // (Not as you walk, nor as the plane that brought you goes by; under the page that tells how a run starts nothing moves.)
     this.settled = true; for (let fly = this.intro?.t ?? 0; !this.early && (this.walking || this.stalk || this.room || fly > 0 && fly <= 8); fly = this.intro?.t ?? 0) yield; this.trying = true;
     // Now each is drawn with once, one to a picture: what a graphics card leaves for a shader's first use is a second's stop for all of them together.
-    const now = this.everything(), things: THREE.Object3D[] = [], lights: THREE.Object3D[] = []; for (const o of now.bare) o.visible = true; for (const o of now.own) o.visible = false;
+    const whole = this.everything(), things: THREE.Object3D[] = [], lights: THREE.Object3D[] = []; for (const o of whole.bare) o.visible = true; for (const o of whole.own) o.visible = false;
     this.scene.traverse((o) => { if ((o as THREE.Light).isLight) lights.push(o); }); things.push(...oneOfEach(this.scene));
     for (const lit of [was, !was]) {
       for (const o of things) { while (this.stalk) yield; const some = [o]; as(lit, () => { this.drawOnly(some, lights); }, some); if (lit) this.casts.stale(); yield; }
       if (lit === was) this.shimmer.ready(r, this.camera);
     }
-    now.free(); this.trying = false;
+    whole.free(); this.trying = false;
     this.letShadesGo(); yield;
     if (this.untimed) { this.untimed = false; pace.again(this.timeFrame(400)); } // (it's awake by now)
   }
@@ -536,6 +540,13 @@ export default class World3D implements World {
   }
   private exposure(): number { return this.expo[this.g.idx(this.g.tx, this.g.ty)] ?? 0.5; }
   exposureHere(): number { return this.exposure(); }
+  /** How deep each place lies under the wood (canopy.ts), when its trees have changed. */
+  private overhang() {
+    const key = this.plants.woodsKey; if (key === this.overhung) return; this.overhung = key; const { world } = this.g, w = world.w * S, h = world.h * S, { spots, hidden } = this.plants, leaves = { full: 0.45, thin: 0.3, bare: 0.15 }[leafOn(this.g.season)];
+    const all = function* (g: Game) { for (const p of spots.values()) if (isTree(p.o.type) && p.o.type !== 'snag' && g.amountOf(p.o) > 0 && !hidden.has(p.o.id)) { const spruce = p.o.type === 'spruce'; yield { x: p.x, z: p.z, h: p.s * (spruce ? 8.6 : 7.6), r: p.s * (spruce ? 1.5 : 1.7), thick: spruce ? 0.85 : leaves }; } };
+    CANOPY.map.value = canopyMap(w, h, all(this.g), (x, z) => this.land.relief.at(x / S, z / S), CANOPY.map.value); CANOPY.k.value.set(1 / w, 1 / h, CANOPY.k.value.z, 0);
+  }
+  private overhung = '';
   /** Every tree with a crown to cut the light. */
   private *crowns() { for (const p of this.plants.spots.values()) if (isTree(p.o.type) && p.o.type !== 'snag' && this.g.amountOf(p.o) > 0 && !this.plants.hidden.has(p.o.id)) yield { x: p.x, z: p.z, h: p.s * (p.o.type === 'spruce' ? 8.6 : 7), r: p.s * (p.o.type === 'spruce' ? 2 : 1.6) }; }
   private treeOn(x: number, y: number): { x: number; z: number; h: number; /** Where the wind has pushed its trunk to, so high up. */ leans(h: number): { x: number; z: number } } | null {
@@ -1612,7 +1623,8 @@ export default class World3D implements World {
     const ins = this.ui.touring || s.exit ? { top: 0, bottom: 0 } : this.ui.mapInsets();
     C.setViewOffset(W, H, sway.x, (ins.bottom - ins.top) * (this.room ? 0.35 : 0.3) + sway.y, W, H);
     if (this.room) {
-      if (this.room.outlookDue(s.minute, this.now)) this.lookOut(this.room, this.inside!);
+      if (this.room.outlookDue(s.minute, this.now)) { CANOPY.k.value.z = mix(1, 0.6, this.sky.dark); this.lookOut(this.room, this.inside!); }
+      CANOPY.k.value.z = 0; // a room has its own light
       this.room.update(dt); const swung = this.room.knock(); if (swung) door(swung === 'shut'); this.room.camera(C, W / H, dt); C.updateMatrixWorld(); this.unseen(!this.room.showsYou);
       U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.shed.value = 0; U.glaze.value = 0; U.thaw.value = 0; U.damp.value = 0; U.mist.value = 0; U.glowK.value = 0; // no snow, rain or mist indoors, nor a low sun in the haze
       const by = this.room.casting; this.frames++; this.casts.lead.rest(); if (this.casts.draw(by.how, by.at, null, this.lit ? by.k : 0, castNow(this.frames, pace.step.shadows, by.how), this.you.root, by.among, null, this.stirs)) r.shadowMap.needsUpdate = true;
@@ -1714,7 +1726,9 @@ export default class World3D implements World {
     if (this.mark.visible) this.mark.scale.setScalar(1 + 0.08 * Math.sin(this.now / 160));
     // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
     // And under close trees they open up a little more, slowly.
-    this.wide += (mix(mix(1.2, 1.35, dark), 1, ease(0.2, 0.75, open)) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
+    // How far goes by how little of the sky reaches where you are and look (canopy.ts), and by how much of the light is the sky's: under cloud, all of it.
+    const sees = [0, 9, 20].reduce((k, d) => k + overheadAt(this.me.x + Math.sin(this.cam.yaw) * d, this.me.z - Math.cos(this.cam.yaw) * d), 0) / 3; CANOPY.k.value.z = mix(1, 0.6, dark);
+    this.wide += (mix(1 / mix(1, sees, mix(0.5, 0.95, this.sky.air.grey)), mix(1.35, 1, ease(0.2, 0.75, open)), dark) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
     // And by a fire on snow they close a little, or the snow round it is one blank glare.
     const hearth = this.fires[0], far = Math.hypot(hearth.position.x - this.camera.position.x, hearth.position.z - this.camera.position.z), lit = Math.min(1, hearth.intensity / 5);
     const white = whiteBy(U.snow.value);
@@ -1830,7 +1844,31 @@ export default class World3D implements World {
     this.you.root.visible = d > 1.0;
   }
 
-  private owed = 0;
+  private owed = 0; private due: Program[] | null = null; /** How far a light has come up that had to wait, 0..1. */ private kindled = 1;
+  /** Whether the lamps count in this picture, `want`ed or not: everything in sight has another shader with them than without, and stood still for all of those for ten seconds. So they come on (or go out) once those are made. */
+  private switched(was: boolean, want: boolean, dt: number): boolean {
+    if (want === was || !this.frames || this.rehearsing || !this.renderer.extensions.has(OWN_TIME)) { this.due = null; this.owed = 0; return want; }
+    this.owed += dt; if (want) this.kindled = 0;
+    const ready = () => this.due!.every((p) => p.isReady()); this.due ??= this.programs(this.scene, want);
+    if (this.owed < OWED && !(ready() && (this.due = this.programs(this.scene, want), ready()))) return was; // (asked once more: more may have come into sight meanwhile)
+    this.due = null; this.owed = 0; return want;
+  }
+  /** Asks for the shaders of all that shows in `root`, with the lamps on or off, and gives them. */
+  private programs(root: THREE.Object3D, lit: boolean): Program[] {
+    const was = this.lamps()[0].visible, all = new Set<Program>(), { properties } = this.renderer as unknown as { properties: { get(m: THREE.Material): { currentProgram?: Program } } }, kinds = oneOfEach(root, true), ask = () => this.ask((f) => { kinds.forEach(f); });
+    this.light(lit); try { ask(); for (const o of kinds) for (const m of [(o as THREE.Mesh).material].flat()) { const p = properties.get(m).currentProgram; if (p) all.add(p); } } finally { this.light(was); if (lit !== was) ask(); }
+    hurry(this.renderer, [...all].map((p) => p.program)); return [...all];
+  }
+  private knew = -1; private veiled: { mask: THREE.Layers; was: number; of: Program[]; till: number }[] = [];
+  /** What's new in camp shows once its shader is made: a moment late, and not after a stop. */
+  private unveil() {
+    if (!this.renderer.extensions.has(OWN_TIME)) return;
+    if (this.knew !== this.camp.built) {
+      this.knew = this.camp.built; for (const v of this.veiled.splice(0)) v.mask.mask = v.was; // (each thing's own, looked at afresh)
+      if (this.frames) for (const o of oneOfEach(this.camp.group, true)) { const of = this.programs(o, this.lamps()[0].visible); if (of.some((p) => !p.isReady())) this.camp.group.traverse((q) => { if ((q as THREE.Mesh).material === (o as THREE.Mesh).material) { this.veiled.push({ mask: q.layers, was: q.layers.mask, of, till: this.now + OWED * 1000 }); q.layers.mask = 0; } }); }
+    }
+    if (this.veiled.length) this.veiled = this.veiled.filter((v) => { if (v.till > this.now && v.of.some((p) => !p.isReady())) return true; v.mask.mask = v.was; return false; });
+  }
   private lamps(): THREE.Light[] { return [...this.fires, this.lamp]; }
   /** Fires nearest you light the ground; your headlamp shows where you're facing after dark. */
   private lights(dt: number, dark: number) {
@@ -1858,9 +1896,9 @@ export default class World3D implements World {
     const far = Math.hypot(hot.position.x - this.me.x, hot.position.z - this.me.z); U.bounce.value.copy(hot.color).multiplyScalar(Math.min(0.25, hot.intensity / less * dark * mix(0.11, 0.18, U.snow.value) / (far * far + 10)));
     U.bounce.value.r += 0.024 * dark; U.bounce.value.g += 0.029 * dark; U.bounce.value.b += 0.040 * dark; // and a little starlight, so you can always make yourself out
     // A light that's out still costs every pixel its sums: with none lit, leave them all out.
-    let lit = this.lamps().some((l) => l.intensity > 0);
-    if (this.rest && !this.settled) { const was = this.lamps()[0].visible; if (lit === was) this.owed = 0; else if ((this.owed += dt) < OWED) lit = was; } // (its shaders are still being made: a little late is better than a stop)
-    this.light(lit);
+    const was = this.lamps()[0].visible, lit = this.switched(was, this.lamps().some((l) => l.intensity > 0), dt);
+    if (lit && this.kindled < 1) { this.kindled = Math.min(1, this.kindled + dt * 2); for (const l of this.lamps()) l.intensity *= this.kindled; }
+    this.light(lit); this.unveil();
     this.night(dark, on);
   }
   /** The shadows of the light that leads after dark: the first fire's, or your headlamp's. None by day, when nobody would see them, nor in the picture of the country a room shows at its door. */
