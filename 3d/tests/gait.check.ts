@@ -22,6 +22,8 @@ function run(kind: Beast, secs: number, course: (t: number) => { v: number; turn
   }
   m.dispose(); return { slid, jump, who, joint, steps };
 }
+/** The middle of each hoof or paw. */
+const toes = (me: Inside) => LEGS.map((n, k) => { const L = me.legs[k]; return me.bones[`${n}3`].localToWorld(new THREE.Vector3(0, (L.p[4][0] - L.p[3][0]) / 2, (L.p[4][1] - L.p[3][1]) / 2)); });
 describe('how the animals go', () => {
   // The same chances every time.
   let r = 7; beforeAll(async () => { await loadBeasts(); vi.spyOn(Math, 'random').mockImplementation(() => (r = (r * 16807) % 2147483647) / 2147483647); }); afterAll(() => { vi.restoreAllMocks(); });
@@ -37,7 +39,6 @@ describe('how the animals go', () => {
     }
   });
   it('no leg goes through another: turning on the spot it steps round without crossing them, and a trotting hoof clears the one ahead', () => {
-    const toes = (me: Inside) => LEGS.map((n, k) => { const L = me.legs[k]; return me.bones[`${n}3`].localToWorld(new THREE.Vector3(0, (L.p[4][0] - L.p[3][0]) / 2, (L.p[4][1] - L.p[3][1]) / 2)); });
     for (const kind of KINDS) for (const rate of [0.4, -0.7, 1.4]) {
       const m = new Creature(kind), me = m as unknown as Inside; let gap = 9, when = 0;
       for (let i = 0; i < 360; i++) {
@@ -51,6 +52,17 @@ describe('how the animals go', () => {
       for (let i = 0; i < 480; i++) { m.root.position.z -= v / 120; m.update(1 / 120, v / 120); if (i < 180) continue; m.root.updateMatrixWorld(true); const t = toes(me); for (const k of [0, 1]) near = Math.min(near, t[k].distanceTo(t[k + 2])); }
       expect(near, `${kind} at ${v} m/s: hind foot to fore foot`).toBeGreaterThan(hoof); m.dispose();
     }
+  });
+  it('a moose setting off, wherever it is in its stride: each hind hoof goes round the fore one beside it', () => {
+    let least = 9, when = ''; for (let q = 0; q < 8; q++) {
+      const m = new Creature('moose'), me = m as unknown as Inside & { phase: number }, dt = 1 / 60; me.phase = q / 8;
+      for (let t = 0; t < 2.5; t += dt) {
+        const d = 4.2 * Math.min(1, t) * dt; m.root.position.z -= d; m.update(dt, d); m.root.updateMatrixWorld(true);
+        const at = toes(me); for (const k of [0, 1]) { const off = at[k].distanceTo(at[k + 2]); if (off < least) { least = off; when = `${LEGS[k]} from ${q}/8 at ${t.toFixed(2)} s`; } }
+      }
+      m.dispose();
+    }
+    expect(least, when).toBeGreaterThan(0.09);
   });
   it('a hare flat out: its hind legs stream out behind it between leaps, and no foot goes into the ground', () => {
     const m = new Creature('hare'), me = m as unknown as Inside, hip = new THREE.Vector3(), toe = new THREE.Vector3(); let far = 0, low = 1;

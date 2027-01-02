@@ -422,7 +422,9 @@ export class Creature {
       if (F.down) { const ax = X + F.x - dx, az = toe0[1] + F.z - dz; F.x = ax * cr - az * sr - X; F.z = ax * sr + az * cr - toe0[1]; if (Math.hypot(F.x, F.z) > H * 2 || !hang) { F.x = 0; F.z = 0; F.ground = null; } }
       // Never across the foot beside it: that one steps out of the way first.
       const beside = this.legs[i ^ 1].foot, clear = (x: number) => { if (!beside) return x; const on = beside.x - X * 1.1; return X > 0 ? Math.max(x, on) : Math.min(x, on); };
-      const own = slope, stand = own + (L.hind ? 0 : L.side * H * 0.17 * down * (G.bound ? 0 : 1)), lead = going ? 0 : this.turn * 0.35, most0 = H * 0.32, ahead = going ? own - reach * (G.bound && L.hind ? 0.3 : 0.5) + (L.hind && G.pass ? 0.05 * H * pace : 0) : stand - clamp(X * lead, -most0, most0), side = going ? X * (1 - run) * ((L.hind ? 1 : -1) * (G.pass ?? 0) * moving - 0.25 * trot) : clear(clamp(toe0[1] * lead, -most0, most0)); // turning where it stands, it steps on round
+      let side = 0; const own = slope, stand = own + (L.hind ? 0 : L.side * H * 0.17 * down * (G.bound ? 0 : 1)), lead = going ? 0 : this.turn * 0.35, most0 = H * 0.32, ahead = going ? own - reach * (G.bound && L.hind ? 0.3 : 0.5) + (L.hind && G.pass ? 0.05 * H * pace : 0) : stand - clamp(X * lead, -most0, most0); side = going ? X * (1 - run) * ((L.hind ? 1 : -1) * (G.pass ?? 0) * moving - 0.25 * trot) : clear(clamp(toe0[1] * lead, -most0, most0)); // turning where it stands, it steps on round
+      // Setting off, the forefoot on that side still is where it stood: the hind one goes round it, outside.
+      if (going && L.hind && G.pass) { const o = this.legs[i + 2], wide = Math.abs(X), from = Math.sign(X) * side + wide, to = Math.abs((o.out0 ?? 0) + (o.foot?.x ?? 0)) + 2 * G.pass * wide * (1 - run); side += Math.sign(X) * clamp(to - from, 0, 0.45 * wide); }
       const lift = (small: boolean) => { F.down = false; F.x0 = F.x; F.z0 = F.z; F.s = 0; F.small = small; F.out = small ? 0 : Math.max(0, sp); lifted++; };
       if (F.down) {
         if (going && u >= duty && sp < 0.55) lift(false);
