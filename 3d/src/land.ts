@@ -623,7 +623,7 @@ export class Land {
             gMelt = slush * cover * (1.0 + 0.3 * bare * smoothstep(0.75, 0.5, e)); cover *= 1.0 - bare;
           }
         }
-        if (dist < 24.0 && cover < 0.99) { float soft = 0.10 + 0.018 * dist, thin = smoothstep(0.5 - soft, 0.5 + soft, cover + (0.5 - tips) * 3.8 * cover * (1.0 - cover)); cover = mix(thin, cover, smoothstep(10.0, 24.0, dist)); snow *= 0.86 + 0.14 * cover; } // where it's thin, leaves and stones come up through it one by one: it's never thin paint over them
+        if (dist < 24.0 && cover < 0.99) { float soft = 0.10 + 0.018 * dist, thin = smoothstep(0.5 - soft, 0.5 + soft, cover + (0.6 - tips) * 3.8 * cover * (1.0 - cover)); cover = mix(thin, cover, smoothstep(10.0, 24.0, dist)); snow *= 0.86 + 0.14 * cover; } // where it's thin, leaves and stones come up through it one by one: it's never thin paint over them
         cover *= gBare; gDrift *= cover * gCalm; snow *= 1.0 - 0.17 * max(trod - sunk, 0.0);
         // Deep winter's thaw: heavy grey snow, water standing dark in its low places, and pocked under the trees. Then it all freezes: a smooth crust in broad plates, a skin of ice on it.
         if (uThaw + uGlaze > 0.0) {
