@@ -262,7 +262,7 @@ export default class World3D implements World {
     });
     this.grooves = new Grooves(snowy); this.marks.group.add(this.grooves.mesh);
     this.tracks = new Tracks(g, this.marks, run, (x, y) => !!this.treeOn(x, y), this.grooves); this.rubs = new Rubs(g, this.camp.mats, (x, y) => this.floor(x, y));
-    this.pressed = new Pressed(g, this.land, finer); this.land.group.add(this.pressed.group); for (const o of [this.marks, this.grooves]) { o.snow = this.pressed.layer(); this.pressed.ink(o.inks); }
+    this.pressed = new Pressed(g, this.land, (x, y) => this.land.finer(x, y), this.drifts); this.land.group.add(this.pressed.group); for (const o of [this.marks, this.grooves]) { o.snow = this.pressed.layer(); this.pressed.ink(o.inks); }
     this.mess = new Mess(g, (x, y) => this.floor(x, y), run, (x, y) => { const i = Math.floor(x), j = Math.floor(y); return !g.inBounds(i, j) || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(i, j)) || (g.objIndex.get(g.idx(i, j)) ?? []).some((o) => g.amountOf(o) > 0) || this.camp.solids.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + 0.3); }, () => this.camp.mats.scan);
     this.far = new FarCountry(g, this.land, this.plants, this.tracks, this.animals, this.camp, (x, y) => this.floor(x, y), () => this.crowns(), this.sky.fog, (x, y, off) => sound.call(off ? 'brush' : 'snap', { x, y }, off ? 0.8 : 0.4));
     this.far.worn.snow = this.pressed.layer(); this.pressed.ink(this.far.worn.inks); this.camp.wells.snow = this.pressed.layer(); this.pressed.ink(this.camp.wells.inks);

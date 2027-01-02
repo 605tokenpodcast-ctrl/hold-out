@@ -26,8 +26,10 @@ const FRAG = `varying vec2 at; varying vec4 g, w;
     if ( w.w > 0.0 ) {
       // Against a wall: highest a hand from it, where the wind turns back, and out from there in a long soft slope, here further and there less. (w: which way it runs, half how long, how high)
       vec2 p = g.xy + at; float along = dot( at, w.xy ), off = dot( at, vec2( -w.y, w.x ) ), n = vn( p * 1.3 ), m = vn( p * 3.7 + 5.0 ), wide = ${OUT} * ( 0.66 + 0.34 * n );
-      // Toward the ends of it the wind gets round, and it runs out long and low before the corner.
-      float fall = clamp( 1.0 - max( off - 0.07, 0.0 ) / wide, 0.0, 1.0 ) * smoothstep( -0.12, min( w.z, 1.1 ), w.z - abs( along ) + 0.25 * ( m - 0.5 ) );
+      // Toward the ends of it the wind gets round, and it runs out long and low before the corner. Where the next wall goes on from there (g.z, g.w: at the one end, at the other) it lies on round the corner, as high as it's near.
+      float left = w.z + along, right = w.z - along, past = max( g.z > 0.5 ? - left : 0.0, g.w > 0.5 ? - right : 0.0 ), ends = min( g.z > 0.5 ? 9.0 : left, g.w > 0.5 ? 9.0 : right );
+      if ( past > 0.0 ) off = length( vec2( past, off ) );
+      float fall = clamp( 1.0 - max( off - 0.07, 0.0 ) / wide, 0.0, 1.0 ) * smoothstep( -0.12, min( w.z, 1.1 ), ends + 0.25 * ( m - 0.5 ) );
       gl_FragColor = vec4( 0.0, w.w * ( 0.72 + 0.36 * n + 0.1 * ( m - 0.5 ) ) * fall * fall * ( 1.5 - 0.5 * fall ) * smoothstep( -0.16, 0.05, off ) * mix( 1.0, smoothstep( -0.03, 0.09, off ), 0.35 ), 0.0, 1.0 ); return;
     }
     // (g: where it is, how thick, and how deep the moat goes)
@@ -56,10 +58,11 @@ export class Wells {
     if (!this.snow) return;
     const now = this.snow.on && lies ? `${lies}|${feet.map((f) => `${f.x.toFixed(2)},${f.z.toFixed(2)},${f.r}`).join(' ')}|${walls.map((w) => [...w.from, ...w.to, w.high].map((v) => v.toFixed(2)).join()).join(' ')}` : ''; if (now === this.was && !anew) return; this.was = now; this.rev++;
     this.snow.begin(); let n = 0;
+    const ends = walls.flatMap((w) => [w.from, w.to]), meets = (x: number, z: number) => ends.filter(([u, v]) => Math.hypot(u - x, v - z) < 0.02).length > 1;
     if (now) for (const { from: [x, z], to: [u, v], high } of walls) {
       const long = Math.hypot(u - x, v - z), dx = (u - x) / long, dz = (v - z) / long; if (n === this.max || long < 0.1) continue;
       for (let i = 0, k = Math.ceil(long); i <= k; i++) this.snow.rise(x + (u - x) * i / k - dz * 0.45, z + (v - z) * i / k + dx * 0.45, 0.75);
-      this.foot.setXYZW(n, (x + u) / 2, (z + v) / 2, 0, 0); this.wall.setXYZW(n++, dx, dz, long / 2, high * lies);
+      this.foot.setXYZW(n, (x + u) / 2, (z + v) / 2, +meets(x, z), +meets(u, v)); this.wall.setXYZW(n++, dx, dz, long / 2, high * lies);
     }
     if (now) for (const { x, z, r } of feet) {
       if (n === this.max) break; const room = this.snow.take(x, z, r + PAST); if (!room) continue; this.snow.rise(x, z, 0.4); // (for its lip)
