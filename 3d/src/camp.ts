@@ -1447,6 +1447,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
       // Its foot follows the ground down where that falls away; where it rises, the heap runs into it.
       for (const [mat, name] of [[M.duff, 'debris'], [M.bark.mat, 'debrissticks'], [R.boughs, 'debrisboughs'], [R.bracken, 'debrisleaves'], ...(L.tarp ? [] : [[M.bark.mat, 'debrispokes'], [R.bracken, 'debrisbrush'], [R.boughs, 'debrisproud']] as const)] as const) {
         const g = laid(name), p = g.attributes.position; if (L.tarp) press(p); for (let i = 0; i < p.count; i++) p.setY(i, settled(p.getY(i), ground(p.getX(i), p.getZ(i))));
+        if (mat === R.bracken) { const u = g.attributes.uv, c = g.attributes.color; for (let i = 0; i < u.count; i++) if (u.getX(i) > 0.74 && u.getY(i) > 0.74) c.setXYZ(i, c.getX(i) * 0.9, c.getY(i) * 2, c.getZ(i) * 1.6); } // (its leaves are a scarlet bush's on their picture: raked up dead they've gone brown, and lay on the ground about it like blood)
         b.add(mat, g);
       }
     } else b.log(M.bark, [-0.4, -0.2, z0 + 0.05], [0.08, top + 0.15, z0 - 0.02], 0.05, WOOD).log(M.bark, [0.4, -0.2, z0 + 0.05], [-0.08, top + 0.15, z0 - 0.02], 0.05, WOOD).log(M.bark, [0, top, z0 + 0.25], [0, 0.15, z1], 0.07, WOOD, 0.05);

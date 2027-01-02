@@ -8,22 +8,32 @@ import { Build, STEEL, patch } from './kit';
 import { loadModel, model, picture, relief } from './models';
 import { RIMED } from './rime';
 
-export type Gear = 'bag' | 'blanket' | 'pad' | 'snowshoe' | 'fishraw' | 'joint' | 'hide' | 'hearth' | 'chimney' | Larder;
+export type Gear = Bedding | 'snowshoe' | 'fishraw' | 'joint' | 'hide' | 'hearth' | 'chimney' | Larder;
 /**
  * Food put by (../art/blender/larder): bags of cloth tied at the neck, each slumped its own way; a strip of dried meat over a pole, and three of them side by side
  * (`jerky`); a broad slice of fresh meat over a cord; a salmon split, scored and hung by its tail. They lie on the camp's picture (most of it on one plain spot, with their colours in their corners), so its stuff draws them. And the boughs stuck in beside a snare (`snarebrush`), on the trees' picture of them.
  */
 export type Larder = 'sack' | 'sack2' | 'sack3' | 'strip' | `jerky${1 | 2 | 3}` | `split${1 | 2 | 3}` | `slice${1 | 2 | 3}` | 'snarebrush';
+/** What you sleep in, on a picture of its own (../art/blender/bedding; `CampMats.gear.beds` draws it), each on the top of the bed at y = 0: a mummy bag lying empty, a wool blanket over that, or over the bed alone (`low`), and a foam pad. */
+export type Bedding = 'bag' | 'blanket' | 'blanketlow' | 'pad';
+const BEDS = /^(bag|blanket|pad|robe)/;
 const LARDER = /^(sack|strip|slice|jerky|split|snarebrush)/;
-export const loadGear = () => Promise.all([loadModel('camp'), loadModel('larder')]);
-export const gearReady = () => !!model('camp') && !!model('larder');
+export const loadGear = () => Promise.all([loadModel('camp'), loadModel('larder'), loadModel('bedding')]);
+export const gearReady = () => !!model('camp') && !!model('larder') && !!model('bedding');
+/** How a robe of hides lies over the bed, with the bag under it or not: where a place on it is, across (0..1) and down from its head, over the top of the bed. */
+export function robeLies(low: boolean): (u: number, v: number) => [number, number, number] {
+  const p = copy('bedding', low ? 'robelow' : 'robe').attributes.position, W = 15, H = p.count / W - 1;
+  return (u, v) => { const x = Math.min(1, Math.max(0, u)) * (W - 1), y = Math.min(1, Math.max(0, v)) * H, i = Math.min(W - 2, Math.floor(x)), j = Math.min(H - 1, Math.floor(y)), a = x - i, b = y - j, at = (k: number) => (1 - b) * ((1 - a) * p.getComponent(j * W + i, k) + a * p.getComponent(j * W + i + 1, k)) + b * ((1 - a) * p.getComponent(j * W + W + i, k) + a * p.getComponent(j * W + W + i + 1, k)); return [at(0), at(1), at(2)]; };
+}
+/** What's drawn up over you as you lie down, a net for each moment of it (./spread.ts): x, y, z of every place. */
+let net: Float32Array | null = null; export const bedNet = () => net ??= copy('bedding', 'drawn').attributes.position.array as Float32Array;
 
 /** One of them in its own size (metres), a copy to merge with others. Food put by brings its own colours, so what it's tinted with goes here (`Build.add` leaves colours that are there alone). */
 export function gear(name: Gear, tint?: THREE.ColorRepresentation) {
-  const put = LARDER.test(name), g = copy(put ? 'larder' : 'camp', name), a = g.attributes.color; if (!put || !tint || !a) return g;
+  const put = LARDER.test(name), g = copy(put ? 'larder' : BEDS.test(name) ? 'bedding' : 'camp', name), a = g.attributes.color; if (!put || !tint || !a) return g;
   const c = new THREE.Color(tint); for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getX(i) * c.r, a.getY(i) * c.g, a.getZ(i) * c.b); return g;
 }
-function copy(from: 'camp' | 'larder' | 'tools' | 'fishing' | 'stores' | 'roofs' | 'wood' | 'handtools' | 'cabinfront' | 'lodge', name: string): THREE.BufferGeometry {
+function copy(from: 'camp' | 'bedding' | 'larder' | 'tools' | 'fishing' | 'stores' | 'roofs' | 'wood' | 'handtools' | 'cabinfront' | 'lodge', name: string): THREE.BufferGeometry {
   const g = model(from)!.groups.get(name)!, out = new THREE.BufferGeometry();
   for (const [n, a] of Object.entries(g.attributes)) { const v = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) v[i * a.itemSize + k] = a.getComponent(i, k); out.setAttribute(n, new THREE.BufferAttribute(v, a.itemSize)); }
   out.setIndex([...g.parts[0].index[0]]);
@@ -134,14 +144,16 @@ const TAR = `
       #endif`;
 /** `cool`: everything as it is; `stone`: the same, with a rock's own pits and specks close to, from its photo. (A fire's own ring, ash and coals: firebed.ts.) */
 export function gearMats(rock: THREE.Texture) {
-  const mat = () => new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('camp'), ...relief('camp_n') });
+  const on = (pics: THREE.MeshLambertMaterialParameters) => new THREE.MeshLambertMaterial({ vertexColors: true, ...pics }), mat = () => on({ map: picture('camp'), ...relief('camp_n') }), cool = { key: 'gear', snow: true, lie: [0.5, 0.95] as [number, number], hold: 0.85, cut: true, shine: { wet: 0.7 } };
   const pits = { uniforms: { uStone: { value: rock } }, pars: 'uniform sampler2D uStone;', color: `{
         vec3 an = abs(normalize(vWN)); an /= an.x + an.y + an.z;
         float t = dot(texture2D(uStone, vWP.zy * 1.7).rgb * an.x + texture2D(uStone, vWP.xz * 1.7).rgb * an.y + texture2D(uStone, vWP.xy * 1.7).rgb * an.z, vec3(0.333));
         diffuseColor.rgb *= 0.25 + t * t * 3.2;
       }` };
   return {
-    cool: patch(mat(), { key: 'gear', snow: true, lie: [0.5, 0.95], hold: 0.85, cut: true, shine: { wet: 0.7 } }),
+    cool: patch(mat(), cool),
+    /** Bedding: the same, on its own picture. */
+    beds: patch(on({ map: picture('bedding'), ...relief('bedding_n'), normalScale: new THREE.Vector2(0.55, -0.55) }), cool),
     /** Food hung up or set down: rimed when it's frozen (#294). */
     food: patch(mat(), { key: 'gear-food', snow: true, lie: [0.5, 0.95], hold: 0.85, cut: true, shine: { wet: 0.7 }, ...RIMED }),
     // Only the cabin's: no snow stays where the smoke comes out and has blackened it.

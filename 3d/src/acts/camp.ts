@@ -3,9 +3,10 @@ import * as THREE from 'three';
 import { DOWN, between, bump, down, hand, path, ramp, swell, type Act, type Beat, type Clock, type Hands } from '../acts';
 import { BONE, BONES } from '../figure';
 import { HOLDS, RESTS, shouldered } from '../carry';
-import { gear, tool } from '../gear';
+import { gear, gearReady, tool } from '../gear';
 import { REST, type Hold } from '../hold';
 import { Build, mix, trs } from '../kit';
+import { draw, spread, type Cover } from '../spread';
 import { carvedMan, harmonica as harp } from '../things';
 import type { Job } from './index';
 import type { Make } from './props';
@@ -373,28 +374,25 @@ const both = (logs: readonly string[]) => once([200, 2320, 860], film(...UNLOADS
 // ---- Sleep
 
 /** Bedtime: the pack off, down on a knee and a hand, round onto the seat; the blanket pulled off the pack and thrown over the feet; back, with the edge of it drawn up after you to the chin; and still. Then morning: up on an elbow, over onto the feet, and the pack on. */
-const BED = { into: 1700, beat: 1500, out: 2300 }, LIE: Part = { ...DOWN.lie, py: 0.13, pz: 0.3, fxL: -0.1, fzL: -0.66, fxR: 0.13, fzR: -0.62, fpL: -0.98, fpR: -1.02, faL: 0.5, faR: 0.58, kL: 0.12, kR: 0.16 };
+const BED = { into: 1700, beat: 1500, out: 2300 }, LIE: Part = { ...DOWN.lie, lean: -1.52, py: 0.115, pz: 0.3, fxL: -0.1, fzL: -0.66, fxR: 0.13, fzR: -0.62, fpL: -0.98, fpR: -1.02, faL: 0.5, faR: 0.58, kL: 0.12, kR: 0.16 };
 const NIGHT = film([0, {}], [0.09, strap(0.17, 1.26, -0.08, 0.8)], [0.18, { ...strap(0.38, 1.12, 0.08), off: 0.4, lean: 0.4, nod: 0.3, turn: -0.2, twist: -0.16, py: 0.89, pz: 0.05, roll: -0.05 }], [0.4, { ...strap(0.5, 0.66, 0.08), off: 1, lean: 0.72, nod: 0.25, turn: 0.05, twist: 0.05, roll: 0.06, py: 0.64, pz: 0.06, fxL: -0.15, fzL: -0.26, fxR: 0.14, fzR: 0.36, fpR: 1.15, fpL: 0, kL: 0.22, kR: 0.06, uL: 0, uR: -0.36, vL: 1, vR: 1, ...L(-0.3, 0.36, -0.2, 0.7, -0.1, -0.7, 0.6) }],
   [0.48, { hR: 0.5, gR: 0.8 }], [0.6, { gR: 0, lean: 0.82, nod: 0.12, twist: 0.22, roll: 0.16, turn: 0.1, py: 0.5, pz: 0.08, px: -0.01, ppitch: 0, ...L(-0.36, 0.2, -0.16, 0.8, 0, -0.6, 0.8), fzR: 0.42, fxR: 0.17, fpR: 1.2, vR: 0.9 }], [0.74, { ly: 0.065, lx: -0.34, lz: -0.08, lean: 0.84, py: 0.35, roll: 0.24 }], [0.86, { lean: 0.5, twist: 0.2, roll: 0.16, turn: -0.1, py: 0.23, pz: 0.17, ppitch: -0.15, gL: 1, lx: -0.38, ly: 0.06, lz: 0.04, fxR: 0.42, fzR: 0.02, fpR: 0.2, fzL: -0.32, kR: 1.1, uR: 0.35, vR: 0.5, kL: 0.3, uL: 0.6, vL: 0.85 }],
   [1.04, { lean: 0.26, twist: -0.32, roll: 0, turn: -0.5, nod: 0.15, py: 0.165, pz: 0.22, ppitch: -0.24, gL: 1, ...L(0.12, 0.5, -0.12, 0.8, 0.3, 0.5, 0.4), ...R(0.42, 0.66, 0.02, -0.9, 0, 0.4, 0.4), fxR: 0.18, fzR: -0.34, fpR: 0, kR: 0.4, uR: 0.85, vR: 0.8, uL: 0.85, vL: 0.8 }], [1.12, { hR: 0, rx: 0.43, ry: 0.68, rz: 0.04, lx: 0.24, ly: 0.58, lz: -0.04, hL: 0.2 }],
   [1.34, { ...L(-0.2, 0.5, -0.24, 0.7, 0.2, -0.6, 0), ...R(0.22, 0.52, -0.2, -0.7, 0.2, -0.6, 0), lean: 0.4, twist: 0.08, turn: 0, nod: 0.3 }], [1.52, { ...L(-0.21, 0.42, -0.42, 0.8, 0, -0.5, 0), ...R(0.21, 0.42, -0.42, -0.8, 0, -0.5, 0), lean: 0.66, twist: 0, nod: 0.16, py: 0.16, pz: 0.22, fxL: -0.12, fzL: -0.34, fxR: 0.14, fzR: -0.4, fpL: 0 }],
   [1.7, { ...L(-0.21, 0.44, -0.22, 0.8, 0.2, -0.3, 0), ...R(0.21, 0.44, -0.22, -0.8, 0.2, -0.3, 0), lean: 0.2, nod: 0.2, ppitch: -0.45, py: 0.15, pz: 0.26, fpL: -0.4, fpR: -0.4 }], [2.12, { ...LIE, lean: -1.22, nod: -0.3, ppitch: -0.9, ...L(-0.2, 0.45, 0.34, 0.9, 0.3, 0, 0), ...R(0.2, 0.45, 0.34, -0.9, 0.3, 0, 0) }],
-  [2.4, { ...LIE, lean: -1.42, nod: -0.62, ...L(-0.14, 0.42, 0.66, 0.9, 0.35, 0, 0), ...R(0.14, 0.42, 0.66, -0.9, 0.35, 0, 0), turn: 0, roll: 0, twist: 0 }], [2.62, { turn: 0.25, tilt: 0.1, roll: 0.07, twist: 0.07, hL: 0.2, hR: 0.2, lx: -0.12, rx: 0.1 }], [2.9, { turn: 0.36, tilt: 0.12, nod: -0.68, gL: 1, gR: 1, ly: 0.41, ry: 0.415 }],
-  [3.2, { ...LIE, turn: 0.36, tilt: 0.12, nod: -0.68, roll: 0.07, twist: 0.07, off: 1, ...L(-0.12, 0.41, 0.66, 0.9, 0.35, 0, 0.2), ...R(0.1, 0.415, 0.66, -0.9, 0.35, 0, 0.2) }], [3.52, { lean: -1.02, nod: -0.05, turn: 0.2, tilt: 0, roll: 0.34, twist: 0.26, ppitch: -0.95, ...L(-0.34, 0.09, 0.52, 0.8, 0, -0.6, 0.6), ...R(0.06, 0.4, 0.24, -0.9, 0.3, -0.2, 0.4), uL: 1, uR: 1 }],
+  [2.4, { ...LIE, nod: -0.9, ...L(-0.14, 0.35, 0.66, 0.9, 0.35, 0, 0), ...R(0.14, 0.35, 0.66, -0.9, 0.35, 0, 0), turn: 0, roll: 0, twist: 0 }], [2.62, { turn: 0.25, tilt: 0.1, roll: 0.07, twist: 0.07, hL: 0.2, hR: 0.2, lx: -0.12, rx: 0.1 }], [2.9, { turn: 0.36, tilt: 0.12, nod: -0.95, gL: 1, gR: 1, ly: 0.34, ry: 0.345 }],
+  [3.2, { ...LIE, turn: 0.36, tilt: 0.12, nod: -0.95, roll: 0.07, twist: 0.07, off: 1, ...L(-0.12, 0.34, 0.66, 0.9, 0.35, 0, 0.2), ...R(0.1, 0.345, 0.66, -0.9, 0.35, 0, 0.2) }], [3.52, { lean: -1.02, nod: -0.05, turn: 0.2, tilt: 0, roll: 0.34, twist: 0.26, ppitch: -0.95, ...L(-0.34, 0.09, 0.52, 0.8, 0, -0.6, 0.6), ...R(0.06, 0.4, 0.24, -0.9, 0.3, -0.2, 0.4), uL: 1, uR: 1 }],
   [3.84, { lean: -0.1, nod: 0.22, roll: 0.24, twist: 0.3, turn: 0, ppitch: -0.56, py: 0.15, pz: 0.26, gL: 1, lx: -0.36, ly: 0.06, lz: 0.38, hL: 0.8, ...R(0.02, 0.42, -0.12, -0.8, 0.3, -0.5, 0.4), fxL: -0.14, fzL: -0.36, fxR: 0.16, fzR: -0.3, fpL: 0, fpR: 0, kL: 0.45, kR: 0.5, uL: 0.85, uR: 0.8, vL: 0.8, vR: 0.8 }], [4.1, { lean: 0.62, nod: 0.14, roll: 0.14, twist: 0.2, ppitch: -0.2, py: 0.27, pz: 0.2, gL: 1, lx: -0.34, ly: 0.06, lz: 0.2, gR: 0.6, ...R(0.3, 0.5, -0.02, -0.85, 0.2, -0.2, 0.4), fzL: -0.14, fzR: -0.1, fpL: 0.15, fpR: 0.25 }],
   [4.36, { lean: 0.9, nod: 0.05, roll: 0.02, twist: -0.1, turn: -0.1, ppitch: 0, py: 0.55, pz: 0.12, gL: 0.4, ...strap(0.5, 0.66, 0.06), off: 1, fzL: -0.08, fzR: -0.02, kL: 0.35, kR: 0.4, uL: 0.35, uR: 0.35, vL: 1, vR: 1 }], [4.62, { lean: 0.62, twist: -0.3, roll: -0.06, turn: -0.15, py: 0.8, pz: 0.07, gL: 0, ...strap(0.51, 0.87, 0.08), off: 0.72, fpL: 0, fpR: 0 }], [4.8, strap(0.37, 1.16, 0.06)], [4.95, { ...strap(0.17, 1.28, -0.1), off: 0.08, lean: 0.16, twist: 0.1, roll: 0.04, turn: 0, nod: 0.05, py: 0.95, pz: 0.01 }],
   [5.2, { off: 0, lean: -0.05, twist: 0, roll: 0, nod: -0.1, py: 0.968 }], [5.5, { ...FREE, lean: REST.lean, nod: 0, py: REST.py, pz: 0, px: 0, ppitch: 0, fxL: REST.fxL, fzL: REST.fzL, fxR: REST.fxR, fzR: REST.fzR, kL: REST.kL, kR: REST.kR, uL: 0, uR: 0, vL: 1, vR: 1, faL: REST.faL, faR: REST.faR }]);
-/** How much higher than flat on the ground a cover lies over the feet, shins, knees, belly and chest, and how it slopes there. */
-const LIES = [[0.05, 0], [0.04, 0], [0.07, 0], [0.115, 0.03], [0.135, -0.06]];
-/** `with`: what's pulled over you, in folds (null: nothing but your coat, held shut across you). */
+/** `cover`: what's pulled over you (../spread.ts; null: nothing but your coat, held shut across you). */
 const sleep = (cover: string | null): Act => once([BED.into, BED.beat, BED.out], (h, t) => { NIGHT(h, t); const br = Math.sin((t - 2.3) * 2.6) * swell(2.3, 2.7, 3.2, 3.3, t); h.lean += 0.014 * br; h.ly += 0.006 * br; h.ry += 0.006 * br; }, {
   low: 'lie', heard: [[0.05, 0.6, 'buckle'], [0.17, 0.5, 'pack'], [0.4, 1, 'pack', 'place'], [0.62, 0.7, undefined, 'shift'], [0.86, 0.6, 'cloth'], ...(cover ? [[1.12, 0.5, 'rummage'], [1.38, 0.6, 'curtain', 'swing'], [1.74, 0.9, 'bed'], [2.32, 0.6, 'bed']] : [[1.1, 0.4], [1.74, 0.7, 'cloth'], [2.2, 0.6, 'cloth']]) as Heard[], [2.62, 0.4, 'cloth'], [2.84, 1, 'breathcalm'],
     [3.5, 0.7, cover ? 'bed' : 'cloth'], [4.05, 0.5, undefined, 'shift'], [4.4, 0.5, 'pack'], [4.93, 0.8, 'pack'], [5.05, 0.6, 'buckle']],
   with(x, t) {
     if (!cover || t < 1.1 || t >= 3.2) return; // (it's dark by then: in the morning it's rolled up on the pack again)
-    // In a heap over the feet to begin with, then the edge of it comes up with the hands, and the folds are drawn flat one after another, and lie as you do under them; and it goes up and down with your breath.
-    const out = ramp(1.12, 1.36, t), size = mix(0.22, 0.66, ramp(1.1, 1.4, t)) + 0.34 * ramp(1.62, 1.95, t), top = path(t, [[1.12, 0.05], [1.36, -0.2], [1.54, -0.52], [1.72, -0.36], [2.12, 0.18], [2.42, 0.51], [3.2, 0.51]])[0], foot = path(t, [[1.12, -0.05], [1.36, -0.34], [1.6, -0.67], [3.2, -0.67]])[0], n = 5, tight = 1 - ramp(0.04, 0.25, (top - foot) / (n - 1)), up = 0.12 * swell(1.2, 1.38, 1.46, 1.66, t), br = 0.007 * Math.sin((t - 2.3) * 2.6) * swell(2.3, 2.7, 3.2, 3.3, t);
-    for (let i = 0; i < n; i++) { const k = i / (n - 1), p = ((i % 2 ? 0.35 : -0.35) * tight + LIES[i][1] * ramp(1.9, 2.25, t)) * out; x.props.push({ what: cover + (i ? i === n - 1 ? '-hem' : '' : '-foot'), at: between([0.43, 0.6, 0.06], [0.012 * Math.sin(i * 2), 0.03 * tight + LIES[i][0] * ramp(1.9, 2.25, t) + br * k * 2 + (up + 0.07 * swell(1.62, 1.76, 1.95, 2.15, t)) * (0.4 + 0.6 * k), mix(foot, top, k)], out), dir: [0.12 * Math.sin(i * 3) * tight * out, Math.sin(p), -Math.cos(p)], up: [0, Math.cos(p), Math.sin(p)], size: size * mix(0.88, 1.03, k) }); }
+    // Out of the pack, or from the foot of the bed, in a heap over the shins; then the edge of it comes up with the hands.
+    const out = ramp(1.1, 1.34, t); x.props.push({ what: cover, at: between([0.43, 0.6, 0.06], [0, 0, 0], out), size: mix(0.2, 1, out), age: t });
   },
 });
 
@@ -407,15 +405,10 @@ const round = (pts: [number, number][], sides = 14) => new THREE.LatheGeometry(p
 const slab = (long: V, color: string, seed: number, off = 0.055, k = 0.16): Make => (S) => new Build().add(S.plain, lump(long, seed, k), color, trs([0, 0, -off]));
 /** Half of an open book, its back along z at 0: `s` which way from there its leaves lie. */
 const book = (S: Stuffs, s: number) => new Build().add(S.hide, new THREE.BoxGeometry(0.155, 0.004, 0.222), '#38271b', trs([s * 0.0775, 0, 0])).add(S.plain, new THREE.BoxGeometry(0.146, 0.011, 0.208), '#aa9f86', trs([s * 0.075, 0.0075, 0])).add(S.plain, new THREE.BoxGeometry(0.002, 0.0112, 0.208), '#8f8468', trs([s * 0.001, 0.0075, 0]));
-const covers = (name: string, a: string, b: string, c: string): Record<string, Make> => Object.fromEntries([['', 0], ['-foot', -1], ['-hem', 1]].map(([part, end]) => [name + part, (S: Stuffs) => {
-  const g = new THREE.PlaneGeometry(1, 0.42, 16, 5), p = g.attributes.position, col = new Float32Array(p.count * 3), C = new THREE.Color();
-  for (let i = 0; i < p.count; i++) {
-    const u = p.getX(i) * 2, v = p.getY(i) / 0.42, hang = Math.abs(u) ** (end === 1 ? 2.4 : 2.05), dive = 0.045 * (2 * v) ** 4, mid = 1 - (2 * v) ** 2, legs = end === 1 ? 0 : 0.06 * Math.exp(-((u / 0.16) ** 2)), off = end === -1 ? 1 - Math.max(0, v * 2) ** 2.4 : 1; // (over the feet it goes down to the ground; and each fold's edges dip into the next)
-    p.setXYZ(i, u * 0.46 + 0.03 * Math.sin(u * 3), (0.46 * (1 - hang) - legs + 0.012 * Math.sin(u * 7) + 0.008 * Math.sin(u * 13 + 1) + mid * (0.02 * Math.sin(u * 8 + v * 9) + 0.013 * Math.sin(u * 17 - v * 11))) * off - 0.05 - dive, -v * 0.42);
-    C.set(end === 1 && Math.abs(v + 0.24) < 0.12 ? c : Math.sin(u * 8 + v * 9) * mid > 0.1 ? b : a); col.set([C.r, C.g, C.b], i * 3);
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return new Build().add(S.cloth, g);
-}]));
+/** One sheet, whose shape is drawn anew as it's pulled over you (`COVERS`). */
+const sheet = (kind: Cover): Make => (S) => (S.beds ? new Build().add(S.beds, spread(kind)) : new Build().add(S.cloth, new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.35, 0), { wool: '#7d2925', quilt: '#625d4b', fur: '#33291f' }[kind]));
+/** What changes its shape as it goes: as it is so many seconds into the act. */
+export const COVERS: Record<string, (o: THREE.Object3D, t: number) => void> = Object.fromEntries((['wool', 'quilt', 'fur'] as const).map((k) => ['camp-' + k, (o, t) => { if (gearReady()) draw((o.children[0] as THREE.Mesh).geometry, k, t); }]));
 const card = (S: Stuffs, c: string) => { const b = new Build().add(S.plain, new THREE.BoxGeometry(0.063, 0.0016, 0.088), '#bdb6a4'); for (const [x, z, k] of [[0, 0, 1], [-0.022, -0.032, 0.5], [0.022, 0.032, 0.5]]) b.add(S.plain, new THREE.BoxGeometry(0.018 * k, 0.0022, 0.018 * k), c, trs([x, 0, z], [0, 0.785, 0])); return b; };
 export const props: Record<string, Make> = {
   // Food: jerky, a side of smoked fish, a piece of roast meat, a cake of pemmican or fat, a bar half out of its foil, a peeled cattail root.
@@ -452,8 +445,8 @@ export const props: Record<string, Make> = {
   ...Object.fromEntries(['log', 'green_birch', 'green_spruce'].flatMap((k) => [0, 1, 2, 3].map((i): [string, Make] => [`camp-log-${k}-${i}`, (S) => shouldered(S, ['', '', '', ''].fill(k, i, i + 1))]))),
   'camp-hide': (S) => { const b = new Build().add(S.cloth, new THREE.CylinderGeometry(0.068, 0.072, 0.4, 12, 1).rotateX(Math.PI / 2), '#46372a'); for (const z of [-0.11, 0.12]) b.add(S.plain, new THREE.TorusGeometry(0.072, 0.006, 4, 12).translate(0, 0, z), '#33271c'); for (const e of [-1, 1]) b.add(S.plain, new THREE.TorusGeometry(0.036, 0.013, 5, 12).translate(0, 0, e * 0.2), '#7a6a52'); return b; },
   'camp-sack': (S) => (S.gear ? new Build().add(S.gear, gear('sack', '#cdb48a'), 0xffffff, trs([0, -0.075, 0])) : new Build().ball(S.cloth, [0, 0.03, 0], [0.09, 0.11, 0.085], '#b8a27c', [0, 0, 0], 12)),
-  // A fold of a blanket over you, from one side to the other: red wool with a pale stripe, a sleeping bag's quilting, or fur.
-...covers('camp-wool', '#7d2925', '#8f2f2a', '#d8ccb2'), ...covers('camp-quilt', '#625d4b', '#6e6854', '#4a4638'), ...covers('camp-fur', '#33291f', '#3d3226', '#271f18'),
+  // What's pulled over you: red wool with a pale stripe, a sleeping bag's quilting, or a robe of hides.
+  'camp-wool': sheet('wool'), 'camp-quilt': sheet('quilt'), 'camp-fur': sheet('fur'),
   // A tin mug, its mouth to the thumb; water falling out of it, and off the arm.
   'camp-mug': (S) => S.tool ? new Build().add(S.tool, tool('mug').rotateX(Math.PI / 2)) : new Build().add(S.plain, round([[0, 0.045], [0.036, 0.045], [0.039, 0.04], [0.041, -0.045], [0.0425, -0.047], [0.039, -0.045], [0.036, 0.036], [0, 0.036]], 16), '#8f979a').add(S.plain, new THREE.TorusGeometry(0.022, 0.004, 5, 10, Math.PI).rotateZ(-Math.PI / 2).rotateX(Math.PI / 2), '#7f878a', trs([0.041, 0, 0])),
   'camp-pour': (S) => new Build().log(S.plain, [0, 0, 0], [0.004, 0, -0.1], 0.009, '#b9cdd6', 0.006, 6).log(S.plain, [0.004, 0, -0.1], [0, 0.004, -0.23], 0.006, '#c8d8de', 0.007, 6),

@@ -10,6 +10,7 @@ import peltPic from './art/pelt.webp';
 import peltHigh from './art/pelt_h.webp';
 import peltLean from './art/pelt_n.webp';
 import { SHADED } from './fur';
+import { gearReady, robeLies } from './gear';
 import { Build, clamp, ease, mix, patch, rand, type Stuff } from './kit';
 
 type V = [number, number, number];
@@ -252,9 +253,10 @@ export const swayOf = (t: number, wind: number, sheltered = false) => { const k 
 export function robe(b: Build, skins: Skins, cord: THREE.Material, L: number, lift: number, padded: boolean) {
   const from = -L * 0.2, to = L * 0.5 + 0.045, half = 0.47, high = padded ? 0.245 : 0.09, seams = [0.36, 0.7];
   const y = (q: number, v: number) => (lift * (1 - ease(0.62, 1, Math.abs(q)) * 0.85) + high * Math.pow(Math.max(0, 1 - Math.abs(q) ** 3.2), 0.7) * (padded ? 0.93 + 0.07 * Math.sin(v * 3 + 0.6) : 0.8 + 0.2 * Math.sin(v * 3 + 0.6)) + 0.014 * Math.sin(q * 9 + v * 11) + 0.012 * Math.sin(q * 4 - v * 17)) * (1 - 0.9 * ease(0.955, 1, v)) + 0.02 + 0.035 * ease(0.8, 0.94, v) * ease(1, 0.955, v) * (1 - Math.abs(q) ** 3); // (it hangs down over the foot)
-  const at = (u: number, v: number): V => { const q = u * 2 - 1; return [q * half * (1 + 0.03 * Math.sin(v * 13)), y(q, v), mix(from, to, v) + 0.02 * Math.sin(u * 9) * (1 - v)]; }, tone = ['#6b5640', '#5c4a38', '#735d46', '#524233', '#665340', '#5d4c3b'], c1 = new THREE.Color();
+  const lies = gearReady() ? robeLies(!padded) : null; // as it fell in Blender (../art/blender/bedding), once that's come
+  const at = (u: number, v: number): V => { if (lies) { const p = lies(u, v); return [p[0], p[1] + lift + 0.014, p[2]]; } const q = u * 2 - 1; return [q * half * (1 + 0.03 * Math.sin(v * 13)), y(q, v), mix(from, to, v) + 0.02 * Math.sin(u * 9) * (1 - v)]; }, tone = ['#6b5640', '#5c4a38', '#735d46', '#524233', '#665340', '#5d4c3b'], c1 = new THREE.Color();
   bareSide(b, skins.bare, { nu: 30, nv: 30, at, on: (u, v) => [0.1 + 0.8 * u, 0.9 - 0.8 * v], paint: (u, v, c) => { const row = v < seams[0] ? 0 : v < seams[1] ? 1 : 2, edge = Math.min(Math.abs(u - 0.5) * 0.95, ...seams.map((s) => Math.abs(v - s) * 1.3)); c.copy(c1.set(tone[row * 2 + (u > 0.5 ? 1 : 0)])).multiplyScalar(1 - 0.45 * ease(0.035, 0.008, edge)); } }, 0);
   // Turned back: a fold of fur across the chest.
-  furSide(b, skins.fur, { nu: 30, nv: 9, on: (u, v) => [u * 2 * half, -v * 0.26], at: (u, v) => { const q = u * 2 - 1, a = v * 4.3 - 0.55, p = at(u, 0.03), R = 0.05 * (1 + 0.14 * Math.sin(q * 13) + 0.1 * Math.sin(q * 31)); return [p[0] * 1.02, p[1] + 0.012 + R * Math.sin(a), from + 0.075 - R * 1.7 * Math.cos(a) + 0.014 * Math.sin(q * 8)]; }, paint: (u, v, c) => { if (u > 0.5) coats.beaver.paint(0.3 + 0.3 * Math.sin(u * 9), v, c); else coats.deer.paint(Math.abs(u - 0.25) * 1.6, 0, c); } }, 0.022);
+  furSide(b, skins.fur, { nu: 30, nv: 9, on: (u, v) => [u * 2 * half, -v * 0.26], at: (u, v) => { const q = u * 2 - 1, a = v * 4.3 - 0.55, p = at(u, 0.03), R = 0.05 * (1 + 0.14 * Math.sin(q * 13) + 0.1 * Math.sin(q * 31)); return [p[0] * 1.02, p[1] + 0.012 + R * Math.sin(a), (lies ? p[2] + 0.03 : from + 0.075) - R * 1.7 * Math.cos(a) + 0.014 * Math.sin(q * 8)]; }, paint: (u, v, c) => { if (u > 0.5) coats.beaver.paint(0.3 + 0.3 * Math.sin(u * 9), v, c); else coats.deer.paint(Math.abs(u - 0.25) * 1.6, 0, c); } }, 0.022);
   for (const s of seams) for (let i = 0; i < 13; i++) { const u = 0.06 + i * 0.073, p = at(u, s - 0.008), q = at(u + 0.012, s + 0.008); b.log(cord, [p[0], p[1] + 0.004, p[2]], [q[0], q[1] + 0.004, q[2]], 0.003, '#cbb98c', 0.003, 4); }
 }
