@@ -1320,9 +1320,10 @@ export function boughWall(b: Build, M: CampMats, foot: [V, V], top: [V, V], out:
 const BED = [1.5, 1.9, 0.16] as const;
 /** Spruce boughs laid for a bed, `w` by `l`, humped in the middle, `high` at the most; `lie` is how high the ground is there. With something lying flat on them they're pressed down to less than `under`; and nothing of it comes above `lid` (a roof that slopes down over it). */
 export function boughBed(b: Build, M: CampMats, w: number, l: number, seed: number, high = 0.12, at: V = [0, 0, 0], lie: (x: number, z: number) => number = () => 0, under = 0, lid: (x: number, z: number) => number = () => Infinity) {
-  const nu = 12, nv = 18, g = new THREE.PlaneGeometry(w, l, nu, nv).rotateX(-Math.PI / 2), p = g.attributes.position, uv = g.attributes.uv, col = new Float32Array(p.count * 3);
+  // (Whole boughs lie out over the edge of the pad, or it would end in a clean cut.)
+  const nu = 12, nv = 18, drawn = !M.laid ? 0 : w > l ? 0.2 : 0.3, short = !M.laid ? 0 : w > l ? 0.42 : 0.2, g = new THREE.PlaneGeometry(w - drawn, l - short, nu, nv).rotateX(-Math.PI / 2), p = g.attributes.position, uv = g.attributes.uv, col = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i), u = Math.abs(x / w * 2), v = Math.abs(z / l * 2), e = Math.max(0, (1 - u ** 4) * (1 - v ** 8)), rag = 0.05 * sway(x * 7, z * 6, seed), c = 1 / Math.max(1, (u ** 3.5 + v ** 5) ** 0.25), X = at[0] + x * c + rag * u ** 3 * Math.sign(x), Z = at[2] + z * c + rag * v ** 6 * Math.sign(z), foot = 1 - Math.min(1, e / 0.2), k = 0.75 + 0.6 * e + 0.16 * sway(x * 5, z * 4, seed + 2);
+    const x = p.getX(i), z = p.getZ(i), u = Math.abs(x / (w - drawn) * 2), v = Math.abs(z / (l - short) * 2), e = Math.max(0, (1 - u ** 4) * (1 - v ** 8)), rag = 0.05 * sway(x * 7, z * 6, seed), c = 1 / Math.max(1, (u ** 3.5 + v ** 5) ** 0.25), X = at[0] + x * c + rag * u ** 3 * Math.sign(x), Z = at[2] + z * c + rag * v ** 6 * Math.sign(z), foot = 1 - Math.min(1, e / 0.2), k = 0.75 + 0.6 * e + 0.16 * sway(x * 5, z * 4, seed + 2);
     p.setXYZ(i, X, Math.min(lid(X, Z), at[1] + lie(X, Z) + 0.012 - (at[1] + 0.05) * foot * foot + (under ? Math.min(high, under - 0.015) : high) * Math.sqrt(e) * (0.8 + 0.2 * sway(x * 6, z * 5, seed + 4))), Z); uv.setXY(i, (x + seed * 0.37) / TILE * 1.25, -z / TILE * 1.25); col.set([k * 1.05, k * 0.95, k * 0.72], i * 3);
   }
   // Wound the other way about, since it lies under a roof: no snow is drawn on a back face.

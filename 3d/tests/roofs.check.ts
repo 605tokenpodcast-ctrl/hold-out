@@ -63,6 +63,14 @@ describe('boughs laid on the shelters', () => {
     const low = (c: ReturnType<typeof camp>) => Math.min(...c.at(c.M.heap).filter((q) => q.z < -4).map((q) => q.y)), flat = camp('quinzhee'), steep = camp('quinzhee', { slope: (x: number, y: number) => 0.4 * x - 0.3 * y }); expect(low(steep)).toBeLessThan(low(flat) - 0.3); flat.camp.dispose(); steep.camp.dispose();
   });
 
+  it("the snow shelter's foot runs out into the snow it stands in: its rim is in the ground all round, as white as the ground, and it's dark down its way in", () => {
+    const g = laid('snowheap'), p = g.attributes.position, c = g.attributes.color, ix = g.index!.array, key = (i: number) => `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`, edges = new Map<string, [number, number, number]>();
+    for (let i = 0; i < ix.length; i += 3) for (let j = 0; j < 3; j++) { const a = ix[i + j], b = ix[i + (j + 1) % 3], k = [key(a), key(b)].sort().join('|'); const e = edges.get(k); if (e) e[2]++; else if (key(a) !== key(b)) edges.set(k, [a, b, 1]); }
+    const rim = [...edges.values()].filter(([a, b, n]) => n === 1 && Math.hypot(p.getX(a) - p.getX(b), p.getY(a) - p.getY(b), p.getZ(a) - p.getZ(b)) > 0.025).flatMap(([a, b]) => [a, b]); expect(rim.length).toBeGreaterThan(60); expect(Math.max(...rim.map((i) => p.getY(i)))).toBeLessThan(0.02);
+    const out = rim.filter((i) => Math.abs(p.getX(i)) > 0.8); expect(Math.min(...out.map((i) => c.getY(i)))).toBeGreaterThan(0.85);
+    const q = camp('quinzhee', { day: 50 }), dark = [...q.camp.footing()].filter((f) => f.dark > 0.8); expect(dark.length).toBe(2); q.camp.dispose(); const up = camp('quinzhee', { day: 50, built: false, progress: 60 }); expect([...up.camp.footing()].filter((f) => f.dark > 0.8).length, 'there is none before it is dug').toBe(0); up.camp.dispose();
+  });
+
   it("a cabin has a roof of moss over its poles, not boughs, and the moss keeps to that shape too", () => {
     const c = camp('cabin'), hull = hullOf('cabin', 3, 0, 0, 0, 0, -1)!; expect(c.count(c.M.laid!.boughs) + c.count(c.M.laid!.bracken)).toBe(0); for (const m of [c.M.sod, c.M.tufts]) expect(c.M.all, 'made ahead of being seen').toContain(m);
     const moss = c.at(c.M.sod); expect(moss.length).toBeGreaterThan(300); expect(moss.filter((p) => !hull.solid(p.x, -p.z, p.y, 0.25)).length / moss.length).toBeLessThan(0.01); c.camp.dispose();
