@@ -486,7 +486,7 @@ export class Land {
           hue = mix(hue, mix(vec3(0.060, 0.072, 0.026), vec3(0.085, 0.062, 0.030), smoothstep(0.1, -0.2, g3)), he.x * k);
           hue = mix(hue, vec3(0.28, 0.265, 0.185), he.z * k * 0.7);
           hue = mix(hue, mix(vec3(0.16, 0.055, 0.025), vec3(0.07, 0.075, 0.03), step(0.0, g3)), he.z * k * off * leaf * 0.75);
-          hue = mix(hue, mix(mix(vec3(0.21, 0.050, 0.020), vec3(0.23, 0.115, 0.030), smoothstep(-0.05, 0.2, g3 + a1)), vec3(0.115, 0.070, 0.045), uLate), he.y * k * mix(0.55, 1.0, leaf));
+          hue = mix(hue, mix(mix(vec3(0.20, 0.036, 0.008), vec3(0.23, 0.108, 0.016), smoothstep(-0.14, 0.12, g3 * 1.5 + a1)), vec3(0.115, 0.070, 0.045), uLate), he.y * k * mix(0.55, 1.0, leaf));
           float much = max(max(he.x, he.y), max(he.z, he.w)) * k; t = mix(t, vec3(dot(t, vec3(0.3, 0.59, 0.11))), 0.75 * much); diffuseColor.rgb = hue;
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.16, 0.145), steep * 0.8);
