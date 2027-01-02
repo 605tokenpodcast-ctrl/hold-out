@@ -158,6 +158,29 @@ describe('what acts have in the hands', () => {
   });
 });
 
+describe("what's in the hands", () => {
+  /** Shows an act, and at each tenth of a second from `from` to `to` (s) hands over the body, the bones' places, and what's in its hands. */
+  const show = (name: string, from: number, to: number, see: (at: (bone: keyof typeof BONE) => THREE.Vector3, thing: (o: string | null) => THREE.Object3D[], n: number) => void) => {
+    const p = new Person('you'), me = p as unknown as { body: { mesh: THREE.SkinnedMesh }; tools: Map<string, THREE.Object3D>; things: Map<string, THREE.Object3D>; inHand: string | null }, st = { stride: null, speed: 0 }, doing = begin(name, ACTS[name], 4000);
+    p.update(1 / 60, 0, st as never); for (let n = 1; n < to * 30; n++) {
+      p.update(1 / 30, 1000 + n * 33, { ...st, act: { doing, ms: n * 33 } } as never); if (n % 3 || n < from * 30) continue; p.root.updateMatrixWorld(true);
+      see((b) => new THREE.Vector3().setFromMatrixPosition(me.body.mesh.skeleton.bones[BONE[b]].matrixWorld), (o) => (o ? [...me.things].filter(([k, t]) => t.visible && k.startsWith(o)).map(([, t]) => t) : me.inHand ? [me.tools.get(me.inHand)!] : []), n);
+    }
+  }, near = (q: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3) => new THREE.Line3(a, b).closestPointToPoint(q, true, new THREE.Vector3()).distanceTo(q);
+  for (const [name, to] of [['spear-hatchet', 3.2], ['bonehook-hatchet', 3]] as const) it(`${name}: the end of the helve goes by your side, not into you`, () => {
+    let least = 9, when = 0, seen = 0; show(name, 1.3, to, (at, thing, n) => { for (const t of thing(null)) { const box = new THREE.Box3(); t.traverse((m) => { if (m instanceof THREE.Mesh) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox!); } }); const d = near(t.localToWorld(new THREE.Vector3(0, box.min.y, 0)), at('pelvis'), at('neck')); seen++; if (d < least) { least = d; when = n / 30; } } });
+    expect(seen).toBeGreaterThan(8); expect(least, `at ${when.toFixed(1)} s`).toBeGreaterThan(0.2);
+  });
+  it('broken branches lie on the sleeve, not in it', () => {
+    let least = 9, seen = 0; show('deadfall-hand', 1.75, 2.25, (at, thing) => { for (const t of thing('gather-half')) { const e = at('foreL'), w = at('handL'); seen++; for (let z = -0.2; z <= 0.2; z += 0.05) least = Math.min(least, near(t.localToWorld(new THREE.Vector3(0, 0, z)), e, w)); } });
+    expect(seen).toBeGreaterThan(5); expect(least).toBeGreaterThan(0.04);
+  });
+  it('a slab of bark is held by its edges', () => {
+    let worst = 0, seen = 0; show('build-heap-bark', 1, 3, (at, thing) => { for (const t of thing('build-slab')) for (const h of ['handL', 'handR'] as const) { seen++; worst = Math.max(worst, 0.13 - Math.abs(t.worldToLocal(at(h)).x)); } });
+    expect(seen).toBeGreaterThan(20); expect(worst).toBeLessThan(0.06);
+  });
+});
+
 describe('every job', () => {
   it('in the rules is shown as an act there is', () => {
     const dir = new URL('../../src/sim/', import.meta.url), ids = new Set<string>(['eat', 'drink', 'treat', 'fish', 'sleep', 'wait', 'fuel-gbirch', 'fuel-gspruce', ...RECIPES.map((r) => 'build-' + r.type)]);

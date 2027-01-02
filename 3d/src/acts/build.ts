@@ -177,7 +177,7 @@ const raise: Act = {
 };
 /** Snow heaped up: down into it on the right with a shovel, up with the back and the legs, and over onto the heap in front, the last of it shaken off; and at the end the heap's slapped firm with the flat of the blade. `on`: onto a heap begun just now, one that's there already, or up on a roof. */
 const heaping = (scoop: 'build-shovel' | 'build-slab', on_: 'new' | 'heap' | 'roof'): Act => {
-  const long = scoop === 'build-shovel', grip = long ? -0.06 : 0.02, low = long ? 0.32 : 0.2, tip = long ? 0.8 : 0.5, fresh = on_ === 'new', high = on_ === 'roof' ? 0.3 : 0, H = fresh ? 0.44 : 0.7 + high * 1.25, reach = fresh ? 0 : 0.12 + high * 0.15, bend = clamp(1.2 - H, 0, 0.76);
+  const long = scoop === 'build-shovel', grip = long ? -0.06 : -0.05, low = long ? 0.32 : 0.13, tip = long ? 0.8 : 0.5, fresh = on_ === 'new', high = on_ === 'roof' ? 0.3 : 0, H = fresh ? 0.44 : 0.7 + high * 1.25, reach = fresh ? 0 : 0.12 + high * 0.15, bend = clamp(1.2 - H, 0, 0.76);
   return {
     into: 460, beat: 1000, out: 700, least: high ? 2 : 3, most: 3, spot: [-0.05, 0.4, -1.12], flies: 'ice',
     start: [{ at: 0.3, what: 'reach', say: 'cloth', k: 0.8 }], beats: [{ at: 0.12, what: 'dig', say: 'scoop', k: 1, not: 'last' }, { at: 0.36, what: 'pull', say: 'cloth', k: 0.8, not: 'last' }, { at: 0.86, what: 'place', say: 'scoop', k: 0.6, not: 'last' },
@@ -198,9 +198,11 @@ const heaping = (scoop: 'build-shovel' | 'build-slab', on_: 'new' | 'heap' | 'ro
       if (!long) { G[1] -= 0.14; G[2] -= 0.1; T[1] -= pat ? 0 : next ? 0.06 * (1 - ramp(0.76, 1, u)) : 0.06; }
       if (long) G[0] += 0.34; // (its handle's end goes by your right hip)
       const d: V = [T[0] - G[0], T[1] - G[1], T[2] - G[2]], tilt = pat ? 0 : path(u, [[0, 0], [0.5, 0], [0.6, 1.1], [0.72, 0.8], [0.9, 0]])[0], up: V = [Math.sin(tilt) * -0.9, Math.cos(tilt), 0.1];
-      // It comes off the back of the pack, by the right hip, and goes back there.
-      const l = Math.hypot(...d), out = ramp(0.34, 0.86, c.go), at = between([0.24, 0.98, 0.2], G, out), dir = between([0.1, -0.8, 0.6], d.map((q) => q / l), out), g = between([0.6, 0, 0.8], up, out);
-      if (c.go > 0.33) x.props.push({ what: scoop, at, dir, up: g }); hand(h, 'L', on(at, dir, low), dir, ramp(0.5, 0.92, c.go), 0, 0.1); hand(h, 'R', on(at, dir, grip), dir, ramp(0, 0.32, c.go), 0, 0.2);
+      // It comes off the back of the pack, by the right hip, and goes back there (the broad slab of bark swung out round it).
+      const l = Math.hypot(...d); if (!long) G.splice(0, 3, ...on(G, d, 0.07)); // (its near end clear of your coat)
+      const out = ramp(0.34, 0.86, c.go), at = between([0.24, 0.98, 0.2], G, out), dir = between([0.1, -0.8, 0.6], d.map((q) => q / l), out), g = between([0.6, 0, 0.8], up, out);
+      if (!long) at[0] += 0.3 * Math.sin(Math.PI * out); if (c.go > 0.33) x.props.push({ what: scoop, at, dir, up: g }); const side: V = [dir[1] * g[2] - dir[2] * g[1], dir[2] * g[0] - dir[0] * g[2], dir[0] * g[1] - dir[1] * g[0]], sl = long ? 0 : 0.125 / Math.hypot(...side), edge = (d: number, q: number): V => on(on(at, dir, d), side, q * sl); // (the slab is held by its two edges)
+      hand(h, 'L', edge(low, -1), dir, ramp(0.5, 0.92, c.go), 0, 0.1); hand(h, 'R', edge(grip, 1), dir, ramp(0, 0.32, c.go), 0, 0.2);
       const B = on(G, d, tip); B[1] += 0.03;
       const fly = clamp((u - 0.57) / 0.33), off = long ? 0 : 1 - fly, Q: V = fly > 0 ? [mix(-0.05, -0.06, fly) + v, 1.4 + high + fly * 0.5 - fly * fly * (fresh ? 1.75 : high ? 0.62 : 1.2) - 0.12 * off, mix(-1.18, high ? -1.75 : -1.48, fly) + 0.28 * off] : B, S_ = between(B, Q, ramp(0, 0.2, fly));
       if (!pat && u > 0.15 && u < 0.9) x.props.push({ what: 'build-snow', at: S_, dir: d, size: (0.55 + 0.6 * ramp(0.15, 0.25, u)) * (1 + 0.15 * v) });
