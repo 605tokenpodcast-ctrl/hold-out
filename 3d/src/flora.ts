@@ -4,6 +4,7 @@
  * it draws its own.
  */
 import * as THREE from 'three';
+import { GROUND } from './scans';
 import { ease, mix, patch, rand, type Patch } from './kit';
 import { BIRCH, SNAG, stirred, type Sway } from './wind';
 import { groupShape, model, picture, relief, tiered, type Model, type Picture } from './models';
@@ -51,6 +52,25 @@ export function level(geo: THREE.BufferGeometry): THREE.BufferGeometry {
     p.setXYZ(i, cx - x * k, my, cz - z * k); p.setXYZ(i + 1, cx + x * k, my, cz + z * k);
   }
   geo.computeBoundingBox(); return geo;
+}
+/**
+ * Round the foot of a tuft, near you: last year's blades, fanned out on the ground all round it. A tussock is as much dead grass lying as green grass standing, and without it the lowest blades, which bend out and up,
+ * ended over the ground in a dark bowl with an edge to it. `square`: whose picture. They lie as the ground does (`RESTS`).
+ */
+export function skirted(geo: THREE.BufferGeometry, square: number, n = 7): THREE.BufferGeometry {
+  geo.computeBoundingBox(); const b = geo.boundingBox!, wide = (b.max.x - b.min.x + b.max.z - b.min.z) / 4, r = rand(90 + square), at = geo.attributes.position.count, [first, ...rest] = geo.userData.runs as [number, number][], old = geo.index!.array;
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], skirt: number[] = [], ix: number[] = Array.from(old.slice(first[0], first[0] + first[1]));
+  for (let i = 0; i < n; i++) {
+    const a = (i + 0.7 * r()) / n * 6.2832, long = wide * (0.50 + 0.62 * r()), c = Math.cos(a), s = Math.sin(a), from = wide * 0.03, flip = r() < 0.5 ? -1 : 1, bend = (r() - 0.5) * 0.5, k = 0.95 + 0.5 * r(), low = 0.05 + 0.06 * r(), high = (square === SQUARE.fescue ? 0.58 : 0.82) + 0.08 * r(), o = at + pos.length / 3;
+    for (const v of [0, 0.5, 1]) for (const q of [-1, 1]) {
+      const d = from + (long - from) * v, half = long * (0.30 + 0.26 * v), side = q * half + bend * long * v * v; pos.push(c * d - s * side, wide * (0.10 * (1 - v) * (1 - v) + 0.012 + 0.02 * r()), s * d + c * side); nor.push(0, 1, 0); skirt.push(1);
+      uv.push((square % 4 + 0.5 + q * (0.24 + 0.16 * v) * flip) / 4, (Math.floor(square / 4) + 0.985 - mix(low, high, v)) / 4); col.push(...Array(3).fill(k * (0.60 + 0.55 * v)));
+    }
+    for (const q of [0, 2]) ix.push(o + q, o + q + 2, o + q + 1, o + q + 1, o + q + 2, o + q + 3);
+  }
+  const runs: [number, number][] = [[0, ix.length]]; for (const [a, m] of rest) { runs.push([ix.length, m]); for (let i = a; i < a + m; i++) ix.push(old[i]); }
+  const g = new THREE.BufferGeometry(); for (const [name, more, m] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as const) { const was = geo.attributes[name], all = new Float32Array(was.count * m + more.length); for (let i = 0; i < was.count; i++) for (let c = 0; c < m; c++) all[i * m + c] = was.getComponent(i, c); all.set(more, was.count * m); g.setAttribute(name, new THREE.BufferAttribute(all, m)); }
+  const marks = new Float32Array(at + skirt.length); marks.fill(1, at); g.setAttribute('aSkirt', new THREE.BufferAttribute(marks, 1)); g.computeBoundingBox(); geo.dispose(); return tiered(g, Uint16Array.from(ix), runs);
 }
 /**
  * A birch's crown: each twig of it (../art/blender/flora2.py) ends in a spray of leaves. `squares`: what the two lots of sprays look at, more than half of them the first. `share`: how many of them
@@ -236,11 +256,27 @@ export function cushion(top: number, side: readonly [number, number], high: numb
   const g = twoWays(pos, nor, uv, col, near, far); g.setAttribute('aLift', new THREE.Float32BufferAttribute(Float32Array.from({ length: pos.length / 3 }, (_, i) => lift[i] ?? 0), 1));
   return g;
 }
-/** A fern: fronds in a ring that go up like the sides of a vase and arch over, each folded a little along its rib, the oldest already lying low round it. A metre and a half across; further off, fewer and plainer. */
-export function ferns(n = 13, few = 7): THREE.BufferGeometry {
-  const r = rand(71), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], near: number[] = [], far: number[] = [];
+/** A fern: fronds in a ring that go up like the sides of a vase and arch over, each folded a little along its rib, the oldest already lying low round it. A metre and a half across; further off, fewer and plainer.
+ * `fine`: for the few you stand among: each frond's side shoots are strips of their own (the picture has two of them, large, beside the frond), turned a little this way and that and hanging at their tips.
+ */
+export function ferns(n = 13, few = 7, fine = false): THREE.BufferGeometry {
+  const r = rand(71), own = rand(72), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], near: number[] = [], far: number[] = [], U0 = LOW.frond % 4, V0 = Math.floor(LOW.frond / 4);
+  const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), put = (p: THREE.Vector3, m: THREE.Vector3, u: number, v: number, k: number, old: number) => { const l = m.length(); pos.push(p.x, Math.max(0.012, p.y), p.z); nor.push(m.x / l, m.y / l, m.z / l); uv.push((U0 + u) / 4, (V0 + 0.995 - v) / 2); col.push(k, k * (1 - 0.2 * old), k * (1 - 0.1 * old)); return pos.length / 3 - 1; };
+  /** A frond shoot by shoot, along the same line as the one that's a single strip. */
+  const shoots = (to: number[], a: number, long: number, up: number, over: number, side: number, tone: number, old: number) => {
+    const c = Math.cos(a), s = Math.sin(a), N = 44, line: [THREE.Vector3, THREE.Vector3, THREE.Vector3][] = []; let x = 0.03, y = -0.02, tilt = up, lay = 0;
+    for (let j = 0; j <= N; j++) { const v = j / N; line.push([V3(c * x - s * lay, y, s * x + c * lay), V3(Math.cos(tilt) * c, Math.sin(tilt), Math.cos(tilt) * s), V3(-Math.sin(tilt) * c, Math.cos(tilt), -Math.sin(tilt) * s)]); x += Math.cos(tilt) * long / N; y += Math.sin(tilt) * long / N; lay += side * long / N * v; tilt -= 0.84 * over / N * (0.5 + v); }
+    const across = V3(-s, 0, c), face = V3(Math.cos(a) * 0.25, 0.97, Math.sin(a) * 0.25);
+    for (let j = 0; j < 4; j++) { const [p, , n] = line[j * 11], [q] = line[j * 11 + 11], w = 0.0042 * (1 - j * 0.24), w2 = 0.0042 * (1 - (j + 1) * 0.24), k = tone * (0.45 + 0.1 * j), i = put(p.clone().addScaledVector(across, -w), n, 0.5, 0.06, k, old); put(p.clone().addScaledVector(across, w), n, 0.5, 0.06, k, old); put(q.clone().addScaledVector(across, -w2), n, 0.5, 0.06, k, old); put(q.clone().addScaledVector(across, w2), n, 0.5, 0.06, k, old); to.push(i, i + 1, i + 2, i + 1, i + 3, i + 2); }
+    for (let j = 0; j < 20; j++) for (const e of [-1, 1]) {
+      const t = 0.155 + 0.80 * (j + 0.25 * (e + 1)) / 20, [p, d, n] = line[Math.round(t * N)], l = long * 0.25 * Math.min(1, Math.max(0.04, (1.02 - t) / 0.72)) ** 0.8 * Math.min(1, (t + 0.10) / 0.35) ** 0.6 * (0.88 + 0.2 * own()), half = l * 0.118 * (1 + 0.25 * t), worn = own() < 0.16 + 0.5 * old, mid = worn ? 0.885 : 0.115, flip = own() < 0.5 ? -1 : 1;
+      const way = across.clone().multiplyScalar(e).addScaledVector(d, 0.34 + 0.45 * t).addScaledVector(n, 0.16 + 0.3 * (own() - 0.5)).normalize(), flat = way.clone().cross(n).normalize(), turn = (own() - 0.5) * 0.9 + (worn ? (own() - 0.5) * 1.2 : 0), wide = flat.clone().multiplyScalar(Math.cos(turn)).addScaledVector(n, Math.sin(turn)), sag = l * (0.16 + 0.22 * own() + (worn ? 0.3 * own() : 0)), m = face.clone().multiplyScalar(0.7).addScaledVector(n, 0.5).addScaledVector(way, 0.25), k = tone * (0.78 + 0.4 * own()) * (0.62 + 0.38 * Math.min(1, t * 2));
+      const i = pos.length / 3; for (const f of [0, 0.5, 1]) { const o = p.clone().addScaledVector(way, l * f); o.y -= sag * f * f; for (const q of [-1, 1]) put(o.clone().addScaledVector(wide, half * q), m, mid + 0.112 * q * flip, 0.02 + 0.965 * f, k * (0.8 + 0.2 * f), old); }
+      for (const q of [0, 2]) to.push(i + q, i + q + 1, i + q + 2, i + q + 1, i + q + 3, i + q + 2);
+    }
+  };
   const frond = (to: number[], a: number, long: number, up: number, over: number, rows: number, tone: number, old: number) => {
-    const at = pos.length / 3, c = Math.cos(a), s = Math.sin(a), side = (r() - 0.5) * 0.5; let x = 0.03, y = -0.02, tilt = up, lay = 0;
+    const at = pos.length / 3, c = Math.cos(a), s = Math.sin(a), side = (r() - 0.5) * 0.5; if (fine && to === near) return shoots(to, a, long, up, over, side, tone, old); let x = 0.03, y = -0.02, tilt = up, lay = 0;
     for (let j = 0; j <= rows; j++) {
       const v = j / rows, half = long * 0.235, cx = c * x - s * lay, cz = s * x + c * lay, nx = -Math.sin(tilt) * c, ny = Math.cos(tilt), nz = -Math.sin(tilt) * s;
       for (const q of [-1, 0, 1]) {
@@ -452,6 +488,16 @@ export const GRASS: Sway = { as: 'low', lean: 0.62 }, HERBS: Sway = { as: 'low',
 const leaf = (p: { key: string; sway?: Sway; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; map?: Picture; more?: Partial<Patch> }) => patch(
   new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(p.map ?? 'flora'), ...(p.relief ? relief('flora_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
   { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, near: p.near, color: DUSTED(p.snow), ...p.more });
+/** How high the ground is at a place in metres, on the same two triangles to a square that it's drawn with (`uGround`: scans.ts). */
+export const LAY = `float lay(vec2 p) { ivec2 q = ivec2(floor(p)); vec2 b = p - vec2(q); bool far = b.x + b.y > 1.0; if (far) b = 1.0 - b.yx; float g = texelFetch(uGround, far ? q + 1 : q, 0).r; return g + (texelFetch(uGround, q + ivec2(1, 0), 0).r - g) * b.x + (texelFetch(uGround, q + ivec2(0, 1), 0).r - g) * b.y; }`;
+/** A tuft's foot, and the dead blades round it (`skirted`), lie as the ground lies there, and not level over a slope. Where the ground is cut finer than its one-metre squares (a creek's banks) they stay as they stand. */
+const RESTS: Partial<Patch> = { ...COLLARED, uniforms: { uGround: GROUND }, vpars: `${COLLARED.vpars} attribute float aSkirt; varying float vSkirt; uniform highp sampler2D uGround; ${LAY}`, pars: `${COLLARED.pars} varying float vSkirt;`, vmain: `vSkirt = aSkirt; ${COLLARED.vmain}
+      #ifdef USE_INSTANCING
+        { vec3 stands = instanceMatrix[3].xyz; float tall = length(instanceMatrix[1].xyz), was = lay(stands.xz), low = max(aSkirt, 1.0 - smoothstep(0.0, 0.45, transformed.y));
+          if (low > 0.0 && abs(stands.y - was) < 0.3) transformed.y += low * clamp(lay((instanceMatrix * vec4(transformed, 1.0)).xz) - was, -0.3, 0.3) / tall;
+          transformed.y += aSkirt * clamp(was - stands.y + 0.012, 0.0, 0.3) / tall;
+          transformed = mix(transformed, vec3(0.0), aSkirt * max(smoothstep(0.03, 0.12, uSnow), smoothstep(13.0, 17.0, distance(stands.xz, uMe.xz)))); wpp = instanceMatrix * vec4(transformed, 1.0); }
+      #endif`, color: COLLARED.color!.replace('float foot =', 'float foot = vSkirt > 0.5 ? 0.8 :') };
 /** Between which distances (m) the patches on open ground (`drift`) shrink to nothing: by how much the device can do (plants.ts). */
 export const REACH = { value: new THREE.Vector4(46, 60, 19, 27) };
 /** And where the brush beyond them comes up, as they go (plants.ts `makeBeyond`). */
@@ -487,7 +533,7 @@ export function floraMats(moss: THREE.Texture | null = null): Record<'spray' | '
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
     spray: leaf({ key: 'spray', sway: BIRCH, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { tree: 1.2, full: 0, haze: `step(0.75, ${BARE})`, ...TURNING, ...bitten(0.5), stir: stirred.leaves(0.0023) } }), reed: leaf({ key: 'reed', sway: REEDS, through: 0.6, near: [1.4, 2.8], snow: 0, more: REED_SNOW }),
-    under: leaf({ ...UNDER, more: CRUMBED(0) }), lingon: leaf({ ...UNDER, map: 'floor', more: CRUMBED(0) }), fireweed: leaf({ ...UNDER, map: 'fireweed', more: CRUMBED(0) }), frond: leaf({ ...UNDER, map: 'heath', more: CRUMBED(1) }), low: leaf({ ...UNDER, near: undefined, key: 'low', map: 'heath', more: { ...MOSSY, color: MOSSY.color + COVERED, uniforms: { uMossy: { value: moss } } } }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: COLLARED }),
+    under: leaf({ ...UNDER, more: CRUMBED(0) }), lingon: leaf({ ...UNDER, map: 'floor', more: CRUMBED(0) }), fireweed: leaf({ ...UNDER, map: 'fireweed', more: CRUMBED(0) }), frond: leaf({ ...UNDER, map: 'heath', more: CRUMBED(1) }), low: leaf({ ...UNDER, near: undefined, key: 'low', map: 'heath', more: { ...MOSSY, color: MOSSY.color + COVERED, uniforms: { uMossy: { value: moss } } } }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: RESTS }),
     drift: drifts(REACH), brush: drifts(AFTER), lying: leaf({ ...LYING, map: 'floor' }),
     wild: solid('wild'), dead: solid('dead', undefined, { ...WEATHERED, sway: SNAG, tree: 0.7 }), loose: solid('loose', [18, 28]),
   };

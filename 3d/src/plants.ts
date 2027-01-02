@@ -17,7 +17,7 @@ import { Mounds, moundsOn, type Mound } from './mounds';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
-import { AFTER, GRASS, HERBS, REACH, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, redBerries, bitten, LOW, cushion, drift, sward, fallenLeaves, ferns, fireweed, floraMats, floraReady, posed, grassSinks, leaved, level, lingonberry, mushrooms, plant, wild } from './flora';
+import { AFTER, GRASS, HERBS, REACH, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, redBerries, bitten, LAY, LOW, cushion, drift, sward, fallenLeaves, ferns, fireweed, floraMats, floraReady, posed, grassSinks, leaved, skirted, level, lingonberry, mushrooms, plant, wild } from './flora';
 import { DETAIL, model, modelReady, ranged, tiered, type Model } from './models';
 import { needleMat } from './needles';
 import { Felled, wayDown, type Fell, type Tree } from './felled';
@@ -60,8 +60,6 @@ function board({ w, h, foot, top, cut }: Shot): THREE.BufferGeometry {
   return g;
 }
 /** Half of them are turned round, so two side by side aren't the same tree. */
-/** How high the ground is at a place in metres, on the same two triangles to a square that it's drawn with (`uGround`: scans.ts). */
-const LAY = `float lay(vec2 p) { ivec2 q = ivec2(floor(p)); vec2 b = p - vec2(q); bool far = b.x + b.y > 1.0; if (far) b = 1.0 - b.yx; float g = texelFetch(uGround, far ? q + 1 : q, 0).r; return g + (texelFetch(uGround, q + ivec2(1, 0), 0).r - g) * b.x + (texelFetch(uGround, q + ivec2(0, 1), 0).r - g) * b.y; }`;
 const BOARD = `vec2 spot = instanceMatrix[3].xz, to = normalize(uEye.xz - spot), aside = vec2(-to.y, to.x), ix = instanceMatrix[0].xz, iz = instanceMatrix[2].xz; float turned = fract(spot.x * 0.37 + spot.y * 0.61) > 0.5 ? 1.0 : -1.0;
           transformed.xz = position.x * turned * vec2(dot(ix, aside), dot(iz, aside)) / length(ix); wpp = instanceMatrix * vec4(transformed, 1.0);
           wnn = vec3(aside * normal.x * turned + to * normal.z, normal.y).xzy; vNormal = normalize((viewMatrix * vec4(wnn, 0.0)).xyz);`;
@@ -317,16 +315,17 @@ export class Plants {
   private floraSmall() {
     const M = this.mats, small = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => this.inst(geo, mat, n, false, 1), far = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => ranged(small(geo, mat, n), () => 1);
     for (const m of [...this.small.splice(0, this.plain), ...this.smallLow.splice(0, this.plain)]) if (m) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
-    const young = M.young ?? M.sapling, sapling = M.young ? plant('young', undefined, 'spruce') : null, grass = level(plant('grass')), moss = cushion(LOW.moss, [LOW.moss, 1], 0.12, 9, 0, 1.5, 3), fern = ferns(), stones = heap(COBBLES, SMALLER(COBBLES)), shards = heap(SHARDS, SMALLER(SHARDS));
+    const young = M.young ?? M.sapling, sapling = M.young ? plant('young', undefined, 'spruce') : null, grass = skirted(level(plant('grass')), SQUARE.grass), moss = cushion(LOW.moss, [LOW.moss, 1], 0.12, 9, 0, 1.5, 3), fern = ferns(), stones = heap(COBBLES, SMALLER(COBBLES)), shards = heap(SHARDS, SMALLER(SHARDS));
     this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.low, 600), small(fern, M.frond, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.cobble, 700));
     this.smallLow.unshift(far(grass, M.turf, 2600), far(moss, M.low, 600), far(fern, M.frond, 700), sapling && far(sapling, young, 420), far(stones, M.cobble, 700));
     this.more = this.small.length;
     const lichen = cushion(LOW.lichen, [LOW.lichenSide, 0.5], 0.06, 7, 46, 1.9), lingon = lingonberry(), weed = fireweed(), leaves = fallenLeaves();
-    for (const [geo, mat, n] of [[upNormals(level(plant('sedge'))), M.turf, 1600], [lichen, M.low, 700], [lingon, M.lingon, 700], [weed, M.fireweed, 260]] as const) { this.small.push(small(geo, mat, n)); this.smallLow.push(geo === lichen || geo === lingon || geo === weed ? far(geo, mat, n) : null); }
+    for (const [geo, mat, n] of [[upNormals(skirted(level(plant('sedge')), SQUARE.sedge)), M.turf, 1600], [lichen, M.low, 700], [lingon, M.lingon, 700], [weed, M.fireweed, 260]] as const) { this.small.push(small(geo, mat, n)); this.smallLow.push(geo === lichen || geo === lingon || geo === weed ? far(geo, mat, n) : null); }
     this.small.push(small(leaves, M.lying, LEAF_LOTS)); this.smallLow.push(far(leaves, M.lying, LEAF_LOTS));
     this.small.push(small(shards, M.shard, 500)); this.smallLow.push(far(shards, M.shard, 500));
+    this.smallNear[2] = small(ferns(13, 7, true), M.frond, NEAR_BRUSH / 2);
     for (const [name, square] of [['heath', SQUARE.bushRed], ['heath', SQUARE.bushBare], ['heath2', SQUARE.bushRed]] as const) { const low = plant(name, [square]); this.small.push(small(low, M.under, 1100)); this.smallLow.push(far(low, M.under, 1100)); if (square === SQUARE.bushRed) this.smallNear[this.small.length - 1] = small(leaved(name, square, 24, 0.030, false), M.under, NEAR_BRUSH); }
-    for (const [name, n] of [['plumes', 900], ['fescue', 2400]] as const) { const geo = upNormals(level(plant(name))); this.small.push(small(geo, M.turf, n)); this.smallLow.push(far(geo, M.turf, n)); }
+    for (const [name, n] of [['plumes', 900], ['fescue', 2400]] as const) { const geo = upNormals(skirted(level(plant(name)), SQUARE[name])); this.small.push(small(geo, M.turf, n)); this.smallLow.push(far(geo, M.turf, n)); }
     for (const geo of [cushion(LOW.red, [LOW.redSide, 0.66], 0.055, 4, 46, 2.7, 3), cushion(LOW.crow, [LOW.crowSide, 0.62], 0.05, 5, 46, 2.3)]) { this.small.push(small(geo, M.low, 1300)); this.smallLow.push(far(geo, M.low, 1300)); }
     this.small.push(small(sward(16), M.turf, 3200)); this.smallLow.push(far(sward(7), M.turf, 3200));
     // And what goes on where those leave off: grass, tall grass, brush in leaf, brush bare.
