@@ -21,7 +21,7 @@ export interface Carry { load: number; pace: number; deep: number; shoes: boolea
 /** A foot as it's drawn: over the map (metres), the way it points, how high over the ground there, heel up; how it's moving; and what's left of how it was when something new took it over. */
 export interface Foot { x: number; z: number; a: number; y: number; heel: number; held: boolean; since: number; go: number[]; left: number[]; slip: number[]; soon: number; tip: [number, number] }
 /** A foot that has come down: the left is 0. `v`: how fast you were going, metres a second. */
-export interface Landing { foot: number; x: number; z: number; a: number; v: number }
+export interface Landing { foot: number; x: number; z: number; a: number; v: number; /** Only its toes are on the ground: you're getting down on that knee. */ toes?: boolean }
 
 /** What a difference counts for: a foot's place, height and motion; how you go; where you'll be, and how you'll face; and how fast you'll be going by then. */
 const WEIGH = { foot: 5, high: 6, step: 1.1, go: 1.1, at: [3.4, 2.6, 1.9], face: [1, 1.3, 1.5], pace: 1.3 };
@@ -53,7 +53,7 @@ export class Walker {
   get playing(): string { return !this.on ? 'standing' : this.clip ? `${this.mirror ? '-' : '+'}${this.i.toFixed(1)}` : 'stride'; }
   get speed() { return Math.hypot(this.go.x, this.go.z); }
   get recorded() { return this.on && this.clip; }
-  land(foot: number, x: number, z: number, a: number, v: number) { this.landed.push({ foot, x, z, a, v }); if (this.landed.length > 8) this.landed.shift(); }
+  land(foot: number, x: number, z: number, a: number, v: number, toes = false) { this.landed.push({ foot, x, z, a, v, ...(toes ? { toes } : {}) }); if (this.landed.length > 8) this.landed.shift(); }
   /** Down tools: whatever it is you do next, it isn't walking. */
   stop() { this.on = false; this.clip = false; this.was = null; this.go.x = this.go.z = 0; }
 

@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import type { Group } from './models';
+import { SLANT } from './wrists';
 
 type P = readonly [number, number, number];
 /** Where a hand is on the figure as it was made: its wrist, and down the arm, toward the palm and forward (figure.ts). */
@@ -18,14 +19,18 @@ const finger = (i: number, bent: number[], lean: number): P[] => { const out: P[
 const LAID = [0, 1, 2, 3].map((i) => finger(i, [8, 17, 25], [10, 3, -4.5, -12.5][i])), OPEN = [0, 1, 2, 3].map((i) => finger(i, [12 + 4 * i, 27 + 4 * i, 42 + 4 * i], [6, 2, -2.5, -7.5][i])), LOOSE = [0, 1, 2, 3].map((i) => finger(i, [24 + 4 * i, 62 + 4 * i, 92 + 4 * i], [2.5, 0.8, -1, -3][i]));
 const SHUT = KNUCKLE.map((k, i): P[] => [k, ...[2.05, 0.92, -0.3].map((a, j): P => { const R = i < 3 ? 0.0262 : 0.0245; return [0.03 + Math.cos(a) * R * 1.03, 0.088 + Math.sin(a) * R + (i === 1 || i === 2 ? 0.003 : 0), [0.031, 0.0103, -0.0103, -0.03][i] * (0.98 - 0.05 * j)]; })]);
 LAID.push([[0.004, 0.02, 0.024], [0.015, 0.042, 0.05], [0.0235, 0.066, 0.065], [0.03, 0.0885, 0.074]]); OPEN.push([[0.004, 0.02, 0.024], [0.0165, 0.043, 0.0485], [0.028, 0.068, 0.0595], [0.038, 0.091, 0.064]]);
-LOOSE.push([[0.004, 0.02, 0.024], [0.019, 0.044, 0.046], [0.036, 0.068, 0.0515], [0.0505, 0.0905, 0.05]]); SHUT.push([[0.004, 0.02, 0.024], [0.02, 0.045, 0.0455], [0.044, 0.064, 0.0405], [0.06, 0.08, 0.0225]]);
+LOOSE.push([[0.004, 0.02, 0.024], [0.019, 0.044, 0.046], [0.036, 0.068, 0.0515], [0.0505, 0.0905, 0.05]]); SHUT.push([[0.004, 0.02, 0.024], [0.019, 0.0445, 0.046], [0.042, 0.065, 0.053], [0.054, 0.089, 0.0505]]);
+
+/** Shut round a handle that lies aslant across the palm, as far as it ever does (`SLANT`, wrists.ts): further down the first finger, and by the heel of the hand at the little one. */
+const ASLANT = KNUCKLE.map((k, i): P[] => [k, ...SHUT[i].slice(1).map((p): P => [p[0], 0.088 + (p[1] - 0.088) * 1.1 + p[2] * Math.tan(SLANT), p[2]])]);
+ASLANT.push([[0.004, 0.02, 0.024], [0.0175, 0.0465, 0.047], [0.0375, 0.075, 0.0555], [0.0515, 0.104, 0.053]]);
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), SIDE = new THREE.Vector3(0, 0, 1);
 const v3 = (p: P) => new THREE.Vector3(...p);
 /** Each length of a finger: where it starts as sculpted, which way and how long it runs, and for each way of holding it where it goes, how it turns and how much longer it gets. */
 const lengths = (i: number) => [0, 1, 2].map((j) => {
   const way = (pose: P[][]) => { const d = v3(pose[i][j + 1]).sub(v3(pose[i][j])); return { at: v3(pose[i][j]), l: d.length(), d: d.normalize() }; }, basis = (y: THREE.Vector3) => { const x = new THREE.Vector3().crossVectors(y, SIDE).normalize(); return new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y)); }, was = way(LAID);
-  return { from: was.at, d: was.d, l: was.l, to: [SHUT, LOOSE, OPEN].map((q) => { const w = way(q); return { at: w.at, grow: w.l / was.l - 1, turn: new THREE.Quaternion().setFromRotationMatrix(basis(w.d).multiply(basis(was.d).invert())) }; }) };
+  return { from: was.at, d: was.d, l: was.l, to: [SHUT, LOOSE, OPEN, ASLANT].map((q) => { const w = way(q); return { at: w.at, grow: w.l / was.l - 1, turn: new THREE.Quaternion().setFromRotationMatrix(basis(w.d).multiply(basis(was.d).invert())) }; }) };
 });
 const CHAINS = THICK.map((r, i) => ({ r, segs: lengths(i) }));
 /** Ways of holding it, as `bend` counts them. */
@@ -47,16 +52,16 @@ export function bend(p: THREE.Vector3, n: THREE.Vector3, on: { chain: number; at
   p.lerp(_b, w); n.lerp(_c, w).normalize();
 }
 
-/** Shuts a model's gloves, and gives them four more shapes to pull: `looseL`, `openL`, `looseR` and `openR`. */
+/** Shuts a model's gloves, and gives them more shapes to pull, three a hand: `looseL`, `openL`, `slantL` (round a handle that lies aslant), and so for the right. */
 export function spread(g: Group, hands: Hand[]) {
   const glove = g.parts.find((q) => q.name === 'glove'); if (!glove || g.morphs?.position.some((m) => m.name === 'openL')) return;
   const A = g.attributes, pos = A.position, nor = A.normal, n3 = g.corners * 3, own = hands.map((H) => { const m = new THREE.Matrix4().makeBasis(H.palm, H.down, H.fwd); return { H, m, back: m.clone().invert(), side: Math.sign(H.wrist.x) }; });
-  const p = new THREE.Vector3(), n = new THREE.Vector3(), o = new THREE.Vector3(), q = new THREE.Vector3(), shape = (name: string) => { const t = new THREE.BufferAttribute(new Float32Array(n3), 3); t.name = name; return t; }, at = own.map((h) => ['loose', 'open'].map((s) => shape(s + (h.side < 0 ? 'L' : 'R')))), to = own.map((h) => ['loose', 'open'].map((s) => shape(s + (h.side < 0 ? 'L' : 'R'))));
+  const p = new THREE.Vector3(), n = new THREE.Vector3(), o = new THREE.Vector3(), q = new THREE.Vector3(), shape = (name: string) => { const t = new THREE.BufferAttribute(new Float32Array(n3), 3); t.name = name; return t; }, at = own.map((h) => ['loose', 'open', 'slant'].map((s) => shape(s + (h.side < 0 ? 'L' : 'R')))), to = own.map((h) => ['loose', 'open', 'slant'].map((s) => shape(s + (h.side < 0 ? 'L' : 'R'))));
   for (let k = glove.at; k < glove.at + glove.corners; k++) {
     const i = pos.getX(k) < 0 === own[0].side < 0 ? 0 : 1, { H, m, back } = own[i]; o.fromBufferAttribute(pos, k).sub(H.wrist).applyMatrix4(back); q.fromBufferAttribute(nor, k).applyMatrix4(back).normalize(); const on = fingerAt(o);
     const held = (pose: number) => { p.copy(o); n.copy(q); bend(p, n, on, pose); p.applyMatrix4(m).add(H.wrist); n.applyMatrix4(m); };
     held(SHUTS); const x = p.x, y = p.y, z = p.z, nx = n.x, ny = n.y, nz = n.z;
-    for (const s of [0, 1]) { held(s + HANGS); at[i][s].setXYZ(k, p.x - x, p.y - y, p.z - z); to[i][s].setXYZ(k, n.x - nx, n.y - ny, n.z - nz); }
+    for (const s of [0, 1, 2]) { held(s + HANGS); at[i][s].setXYZ(k, p.x - x, p.y - y, p.z - z); to[i][s].setXYZ(k, n.x - nx, n.y - ny, n.z - nz); }
     pos.setXYZ(k, x, y, z); nor.setXYZ(k, nx, ny, nz);
   }
   const M = g.morphs; g.morphs = { position: [...(M?.position ?? []), ...at.flat()], normal: [...(M?.normal ?? M?.position.map((m) => shape(m.name)) ?? []), ...to.flat()] };

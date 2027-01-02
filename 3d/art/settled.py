@@ -53,14 +53,26 @@ go = np.maximum(go, -.075); d = np.linalg.norm(p[:, None] - p[None], axis=2); w 
 # ---- how it bends: over the shoulder the sleeve and the body of the coat share the turn (it was a ball in a socket), and the belt goes with the cloth it's on (it stood off as a hoop)
 g, a0 = where['cloth']; c = g['corners']; aw = a0 + pad(c * 6) + pad(c * 4) + pad(c * 3) * (1 + bool(g['bright']) + bool(g['tone']) + g.get('stains', 0)); J = np.frombuffer(b, 'u1', c * 4, aw).reshape(-1, 4).astype(int); W = np.frombuffer(b, 'u1', c * 4, aw + pad(c * 4)).reshape(-1, 4) / 255
 names = head['bones']; full = np.zeros((c, len(names))); np.add.at(full, (np.arange(c)[:, None], J), W); first = full.copy(); rig = {q[0]: np.array(q[2:5]) for q in json.load(open(os.path.join(HERE, '../src/art/figure.json')))['bones']}
+PIT = [float(v) for v in os.environ.get('PIT', '1.21,.11,.20,200').split(',')]                # how high the armpit is, how far round it all gives and how far none does, and for how long it's evened out
 s, tri = part('cloth', 'coat'); p = P['cloth'][s]; spot = {}; at_ = np.array([spot.setdefault(tuple(q), len(spot)) for q in np.round(p / .0004).astype(int)]); k = len(spot); own = np.zeros((k, len(names))); many = np.bincount(at_, minlength=k)[:, None]; np.add.at(own, at_, full[s]); own /= many; mid = np.zeros((k, 3)); np.add.at(mid, at_, p); mid /= many
 t = at_[tri - s.start]; e = np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1), axis=0); e = e[e[:, 0] != e[:, 1]]; near = np.exp(-(np.min([np.linalg.norm(mid - rig['upper' + q], axis=1) for q in 'LR'], axis=0) / float(os.environ.get('WIDE', .15))) ** 4)[:, None]
 for _ in range(int(os.environ.get('SOFT', 45))):
     new = np.zeros_like(own); deg = np.zeros((k, 1)); np.add.at(new, e[:, 0], own[e[:, 1]]); np.add.at(new, e[:, 1], own[e[:, 0]]); np.add.at(deg, e[:, 0], 1); np.add.at(deg, e[:, 1], 1); own += (new / np.maximum(deg, 1) - own) * .6 * near
+# Under the arm the whole side of the coat goes up with a raised arm, down to the ribs, as a real one does. (From arm to body was a hand's breadth, and the cloth there was drawn out to six times its length as you reached.)
+L = 1 / np.maximum(np.linalg.norm(mid[e[:, 0]] - mid[e[:, 1]], axis=1), .003)[:, None]; far = np.linalg.norm((np.c_[np.abs(mid[:, 0]), mid[:, 1:]] - [.175, PIT[0], 0]) * [1, .8, 1], axis=1); pit = step(PIT[2], PIT[1], far)[:, None]; deg = np.zeros((k, 1)); np.add.at(deg, e[:, 0], L); np.add.at(deg, e[:, 1], L)
+for _ in range(int(PIT[3])): new = np.zeros_like(own); np.add.at(new, e[:, 0], own[e[:, 1]] * L); np.add.at(new, e[:, 1], own[e[:, 0]] * L); own += (new / np.maximum(deg, 1e-9) - own) * .5 * pit
+own /= own.sum(1)[:, None]
 full[s] = own[at_]; arms = [i for i, q in enumerate(names) if q[:-1] in ('upper', 'fore', 'hand')]; s = part('cloth', 'harness')[0]; q = P['cloth'][s]; lent = own.copy(); lent[:, arms] = 0; good = lent.sum(1) > .5; lent, by = lent[good] / lent[good].sum(1)[:, None], mid[good]
 for i in np.where(q[:, 1] < 1.065)[0]: d = np.linalg.norm(by - q[i], axis=1); w = np.exp(-(d / .03) ** 2) + 1e-9 * (d == d.min()); full[s.start + i] = w @ lent / w.sum()
 go = np.abs(full - first).max(1) > .002; J2 = np.argsort(-full, axis=1)[:, :4]; W2 = np.take_along_axis(full, J2, 1); W2 = np.round(W2 / W2.sum(1)[:, None] * 255).astype(int); W2[:, 0] += 255 - W2.sum(1); J[go] = J2[go]; W = np.round(W * 255).astype(int); W[go] = W2[go]; print('corners that bend otherwise:', go.sum())
 b[aw:aw + c * 4] = J.astype('u1').tobytes(); b[aw + pad(c * 4):aw + pad(c * 4) + c * 4] = W.astype('u1').tobytes()
+# ---- the shoulders: as the arms hang they slope down from the neck (they stood up in two humps, for the coat was made with its arms held out). Shaped as it hangs, and turned back from there
+s, tri = part('cloth', 'coat'); p = P['cloth'][s]; was = p.copy(); M = np.tile(np.eye(3), (len(p), 1, 1)); hung = p.copy()
+for q, sg in (('L', -1), ('R', 1)):
+    w = full[s][:, [names.index(k + q) for k in ('upper', 'fore', 'hand')]].sum(1); a_ = -sg * np.radians(33.); R = np.array([[np.cos(a_), -np.sin(a_), 0], [np.sin(a_), np.cos(a_), 0], [0, 0, 1]]); M += w[:, None, None] * (R - np.eye(3)); hung += w[:, None] * ((p - rig['upper' + q]) @ (R - np.eye(3)).T)
+x_ = np.abs(hung[:, 0]); drop = np.interp(x_, [.095, .12, .145, .17, .20, .225, .25, .27], [0, .006, .0175, .028, .033, .033, .025, .012]) * step(1.30, 1.475, hung[:, 1]); d = np.zeros_like(p); d[:, 1] = -drop; p = p + np.linalg.solve(M, d[..., None])[..., 0]; P['cloth'][s] = p; print('the shoulders come down by, mm at most:', round(drop.max() * 1e3, 1))
+def facing(p): t = at_[tri - s.start]; q = np.zeros((k, 3)); q[at_] = p; f = np.cross(q[t[:, 1]] - q[t[:, 0]], q[t[:, 2]] - q[t[:, 0]]); n_ = np.zeros((k, 3)); [np.add.at(n_, t[:, j], f) for j in range(3)]; return (n_ / np.maximum(np.linalg.norm(n_, axis=1), 1e-12)[:, None])[at_]
+an = a0 + pad(c * 6) + pad(c * 4) + s.start * 3; n_ = np.frombuffer(b, 'i1', len(p) * 3, an).reshape(-1, 3) / 127; n2 = n_ + facing(p) - facing(was); n2 /= np.linalg.norm(n2, axis=1)[:, None]; n2[drop < 1e-5] = n_[drop < 1e-5]; b[an:an + len(p) * 3] = np.round(n2 * 127).astype('i1').tobytes()
 # ---- the laces: one lace, crossing from eyelet to eyelet, not a row of crosses
 s = part('cloth', 'laces')[0]; p = P['cloth'][s]
 for side in (p[:, 0] < 0, p[:, 0] >= 0):

@@ -34,8 +34,8 @@ const DRAWN = 300;
 const SINKS: Partial<Record<PrintKind, number>> = { boot: 0.75, snowshoe: 0.24, hoof: 0.95, bear: 0.7, paw: 0.5, hare: 0.2, lope: 0.22, bird: 0.1, drag: 0.35 };
 /** An animal that has just put a foot down: what it leaves, how long that is (metres), and how much of its weight comes on it beside others that leave the like. */
 const FEET: Partial<Record<string, { kind: PrintKind; len: number; k: number }>> = { moose: { kind: 'hoof', len: 0.165, k: 1.05 }, deer: { kind: 'hoof', len: 0.085, k: 0.8 }, bear: { kind: 'bear', len: 0.3, k: 1 }, wolf: { kind: 'paw', len: 0.13, k: 1 }, fox: { kind: 'paw', len: 0.065, k: 0.6 }, otter: { kind: 'paw', len: 0.07, k: 0.7 }, hare: { kind: 'paw', len: 0.055, k: 0.35 } };
-/** The most of those kept, and of the places where you've stood. */
-const FELL = 420, STOOD = 90;
+/** The most of those kept, of the places where you've stood, and of those where you've knelt. */
+const FELL = 420, STOOD = 90, KNELT = 16;
 /** Half as wide as you stand, heel to heel, and how near another print of yours has to be for a foot to be in it (metres). */
 const STANCE = 0.1, SAME = 0.17;
 /** Whether a print is a left foot's: it fell to the left of the one before. */
@@ -204,6 +204,19 @@ export class Tracks {
     }
   }
 
+  /** Where you've knelt: a trough for each shin that lay in the snow, no deeper than that gives. */
+  private knelt: { at: Bed[]; minute: number }[] = [];
+  /** A shin lies there, from the knee to the toes, so far down at each place (metres). */
+  kneel(shin: { x: number; z: number; deep: number }[]) {
+    if (!this.loose) return; const loose = this.loose(shin[1].x / S, shin[1].z / S) * 0.9, at = shin.map((p) => ({ ...p, deep: clamp(p.deep, 0, loose), born: this.now })), by = (a: Bed, b: Bed) => Math.hypot(a.x - b.x, a.z - b.z) < 0.09; if (Math.max(...at.map((p) => p.deep)) < 0.015) return;
+    const had = this.knelt.find((k) => by(k.at[1], at[1]) && by(k.at[3], at[3]));
+    if (had) { if (at.every((p, i) => p.deep < had.at[i].deep + 0.008)) return; at.forEach((p, i) => { const q = had.at[i]; q.deep = Math.max(q.deep, p.deep); }); this.dirty ||= CAN_WAIT / 2; return; }
+    this.knelt.push({ at, minute: this.g.s.minute }); if (this.knelt.length > KNELT) this.knelt.shift(); this.dirty = 1;
+  }
+  private *knees(): Iterable<Groove> {
+    for (const k of this.knelt) { const left = printAlpha(this.clock, { x: 0, y: 0, ang: 0, minute: k.minute, soft: false }, this.g.s.minute) / PRINT_ALPHA.snow; if (left > 0.05) yield { ...CUTS.knee, at: k.at.map((p) => ({ ...p, deep: p.deep * fills(left), left })) }; }
+  }
+
   /** Seconds of play since you sat down to it. */
   get played() { return this.now; }
   private t = 0;
@@ -244,7 +257,7 @@ export class Tracks {
     }
     stood(-Infinity);
     if (snow) for (const p of this.fell) if (near({ x: p.x * PX, y: p.y * PX })) { const a = printAlpha(this.clock, { ...p, soft: false }, s.minute), left = a / PRINT_ALPHA.snow; if (a > 0.03) M.add(p.kind, p.x, p.y, p.ang, p.len, a, true, p.left, p.into * fills(left), 1 - left); }
-    this.grooves?.lay([...furrows(steps, { x: s.x * S, z: s.y * S }), ...slid.track]);
+    this.grooves?.lay([...furrows(steps, { x: s.x * S, z: s.y * S }), ...slid.track, ...(snow ? this.knees() : [])]);
     for (const q of [...this.trod, ...this.sign] as Tracks['sign']) for (let i = 0; i < q.prints.length; i++) { const p = q.prints[i], ang = p.rot - Math.PI / 2; if (near(p)) M.add(q.kind, p.x / PX, p.y / PX, ang, q.len, q.dark ?? (snow ? 0.75 : 0.45), snow && !q.mud, isLeft(q.prints[i - 1], p, ang), snow && !q.mud && this.loose ? this.loose(p.x / PX, p.y / PX) * (SINKS[q.kind] ?? 0) * 0.85 : 0, 0.25); }
     M.done();
   }

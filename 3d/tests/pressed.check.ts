@@ -4,11 +4,14 @@ import * as THREE from 'three';
 import { Game, newGame } from '../../src/sim/game';
 import { packTrail } from '../../src/sim/winter';
 import { Tile } from '../../src/sim/world';
+import { begin } from '../src/acts';
+import { ACTS } from '../src/acts/index';
 import { Creature, beastsReady, loadBeasts } from '../src/beasts';
 import { Marks } from '../src/fx';
-import { Grooves } from '../src/grooves';
+import { Grooves, type Groove } from '../src/grooves';
 import { patch } from '../src/kit';
 import { Land } from '../src/land';
+import { Person } from '../src/people';
 import type { Textures } from '../src/paint';
 import { Layer, Pressed, loose, lying, pressedGround } from '../src/pressed';
 import { EDGE, FAR, LEFT_FLAT, P } from '../src/snowmap';
@@ -133,6 +136,19 @@ describe('animals in the snow', () => {
   it('a foot comes down at the bottom of its hole, and the snow it throws up is at the top', () => {
     const m = new Creature('moose', true), ys: number[] = []; m.ground = () => 1; m.sinks = () => 0.2; let x = 4; for (let i = 0; i < 120; i++) { x -= 0.05; m.root.position.set(4, 1, x); m.update(0.04, 0.05); for (let k = 1; k < m.fell.length; k += 3) ys.push(m.fell[k]); }
     expect(ys.length).toBeGreaterThan(4); for (const y of ys) expect(y).toBeCloseTo(1, 5); m.dispose();
+  });
+});
+
+describe('kneeling in it', () => {
+  it('presses a trough under the shin that lies in the snow, once for each place, and none where it stands on top', () => {
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} }); let laid: Groove[] = [];
+    const g = meadow(), M = { clear() {}, done() {}, add() {} }, t = new Tracks(g, M as never, '', () => false, { tick() {}, lay: (all: Groove[]) => { laid = [...all]; } } as never), at = { x: g.s.x * 3, z: g.s.y * 3 };
+    const act = ACTS['skin-moose'], p = new Person('you'), doing = begin('skin-moose', act, 4000), down = 0.05; p.root.position.set(at.x, -down, at.z);
+    const kneel = (sec: number, top: number) => { for (let i = 0; i < sec * 30; i++) { p.update(1 / 30, i * 33.3, { stride: null, speed: 0, act: { doing, ms: Math.min(1500, i * 33.3) } }); for (const s of p.kneeling()) { expect(s[0].y, 'not under the ground').toBeGreaterThan(-down - 0.08); t.kneel(s.map((q) => ({ x: q.x, z: q.z, deep: top - q.y }))); } t.update(0.2); } };
+    kneel(2, 0); expect([...p.kneeling()].length).toBeGreaterThan(0); expect(laid, 'where no snow is pressed down').toHaveLength(0);
+    t.loose = () => 0.2; kneel(2, -0.2); expect(laid, 'over the snow').toHaveLength(0);
+    kneel(3, 0); const n = [...p.kneeling()].length; expect(laid.length).toBeGreaterThanOrEqual(n); expect(laid.length).toBeLessThanOrEqual(n + 2); for (const k of laid) { const most = Math.max(...k.at.map((q) => q.deep)); expect(most).toBeGreaterThan(0.03); expect(most).toBeLessThanOrEqual(0.18); }
+    p.dispose();
   });
 });
 
