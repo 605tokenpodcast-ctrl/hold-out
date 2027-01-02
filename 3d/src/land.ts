@@ -781,7 +781,7 @@ export class Land {
           // Over the shallows each ripple bends the sun into bright threads that wander on the stones.
           if (uFine > 0.5 && depth < 1.0 && away < 26.0) {
             vec2 q = vWP.xz * (uCreek > 0.5 ? 1.9 : 0.9) + r * 0.25; float n1 = texture2D(uRipple, A * q + uTime * vec2(0.037, 0.023)).b, n2 = texture2D(uRipple, B * q * 0.83 - uTime * vec2(0.031, -0.034)).b;
-            wNet = pow(1.0 - min(1.0, abs(n1 + n2 - 1.0) * 2.6), 3.0) * smoothstep(0.02, 0.25, depth) * smoothstep(1.0, 0.4, depth) * (1.0 - away / 26.0) * (uCreek > 0.5 ? 0.07 * (1.0 - vRun.w) : 1.0);
+            wNet = pow(1.0 - min(1.0, abs(n1 + n2 - 1.0) * 2.6), 3.0) * smoothstep(0.02, 0.25, depth) * smoothstep(1.0, 0.4, depth) * (1.0 - away / 26.0) * (uCreek > 0.5 ? 0.07 * (1.0 - vRun.w) : 1.0 - 0.75 * pond); // (a pond has hardly a ripple to gather the sun, and is too brown to let it far down)
           }
           if (uRain > 0.02) {
             // Rain beats the small waves down and roughens what's left, so it shines less and shows less.
