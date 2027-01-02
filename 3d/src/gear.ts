@@ -11,13 +11,13 @@ import { RIMED } from './rime';
 export type Gear = Bedding | 'snowshoe' | 'fishraw' | 'joint' | 'hide' | 'hearth' | 'chimney' | Larder;
 /**
  * Food put by (../art/blender/larder): bags of cloth tied at the neck, each slumped its own way; a strip of dried meat over a pole, and three of them side by side
- * (`jerky`); a broad slice of fresh meat over a cord; a salmon split, scored and hung by its tail. They lie on the camp's picture (most of it on one plain spot, with their colours in their corners), so its stuff draws them. And the boughs stuck in beside a snare (`snarebrush`), on the trees' picture of them.
+ * (`jerky`); a broad slice of fresh meat over a cord; a salmon split, scored and hung by its tail. They lie on the camp's picture (most of it on one plain spot, with their colours in their corners), so its stuff draws them.
  */
-export type Larder = 'sack' | 'sack2' | 'sack3' | 'strip' | `jerky${1 | 2 | 3}` | `split${1 | 2 | 3}` | `slice${1 | 2 | 3}` | 'snarebrush';
+export type Larder = 'sack' | 'sack2' | 'sack3' | 'strip' | `jerky${1 | 2 | 3}` | `split${1 | 2 | 3}` | `slice${1 | 2 | 3}`;
 /** What you sleep in, on a picture of its own (../art/blender/bedding; `CampMats.gear.beds` draws it), each on the top of the bed at y = 0: a mummy bag lying empty, a wool blanket over that, or over the bed alone (`low`), and a foam pad. */
 export type Bedding = 'bag' | 'blanket' | 'blanketlow' | 'pad';
 const BEDS = /^(bag|blanket|pad|robe)/;
-const LARDER = /^(sack|strip|slice|jerky|split|snarebrush)/;
+const LARDER = /^(sack|strip|slice|jerky|split)/;
 export const loadGear = () => Promise.all([loadModel('camp'), loadModel('larder'), loadModel('bedding')]);
 export const gearReady = () => !!model('camp') && !!model('larder') && !!model('bedding');
 /** How a robe of hides lies over the bed, with the bag under it or not: where a place on it is, across (0..1) and down from its head, over the top of the bed. */

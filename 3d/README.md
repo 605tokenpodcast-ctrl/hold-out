@@ -233,7 +233,8 @@ all but the darkening is dropped from the fifth pace step down (`U.shine`).
 
 Whatever is built of wood is made of a `Grain` (`kit.ts`): a strip of `src/art/timber.webp`, bark or peeled, with rings on the
 sawn ends, so a whole camp's wood is one mesh. `CampMats.bark` and `.wood` go wherever `Build` takes a material.
-The peeled wood was painted over by `art/logs.py` after photographs of old log cabins. A cabin's roof is poles under moss and turf, what the rules say it's built of (`sod` and `tufts` in `camp.ts`).
+The peeled wood was painted over by `art/logs.py` after photographs of old log cabins. A cabin's roof is poles under moss and turf, what the rules say it's built of (`sod` and `tufts` in `camp.ts`). What grows on it is the meadow's own grasses (`roofGrass` in `flora.ts`), thickest along the ridge and the eaves, tinted as the meadow is (`straw` in `plants.ts`): the picture of them is pale, and untinted it looks like lichen.
+The sticks and boughs that shut the ways round a snare are put together in the game (`brush` in `camp.ts`), each snare's its own; its wire is the Blender one made thinner (`thin`).
 
 Some things are worked out from the run's own record, for looks only: `mess.ts` lays out what a raid leaves (from the log's
 wording, so a reworded raid line needs its pattern there; a test checks them), and `pot.ts` blackens the pot by how often
