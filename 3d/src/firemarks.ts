@@ -114,7 +114,8 @@ export const FIRE_GROUND = `${PARS} uniform float uFireNight;
     for (int i = 0; i < ${MOST}; i++) {
       vec2 d = p - uMelt[i].xy; float r = length(d), R = uMelt[i].z; if (R <= 0.0 || r > R + 0.5) continue;
       float t = atan(d.y, d.x) + uMelt[i].x * 3.1; R *= 1.0 + 0.10 * sin(2.0 * t) + 0.07 * sin(3.0 * t + 1.7) + 0.045 * sin(5.0 * t + 0.6); // (it eats out further to one side than another)
-      float in0 = 0.50 + (R - 0.66) * 0.35, wide = R + 0.24 - in0, k = clamp((R + 0.24 + n * 0.30 * smoothstep(0.6, 1.0, r) - r - 1.1 * max(0.0, r - R - 0.16)) / wide, 0.0, 1.0); // (past its rim it dies away soon, or single holes melted through further out, as if something had been spilt)
+      float in0 = 0.50 + (R - 0.66) * 0.35, most = R + 0.24, wide = most - in0; if (wide > 0.5) { most -= (wide - 0.5) * 0.5; wide = 0.5; } // (its edge is as steep round an old fire as round a new one)
+      float k = clamp((most + n * 0.30 * smoothstep(0.6, 1.0, r) - r - 1.1 * max(0.0, r - R - 0.16)) / wide, 0.0, 1.0); // (past its rim it dies away soon, or single holes melted through further out, as if something had been spilt)
       float back = smoothstep(0.0, 1.0, uMelt[i].w * 1.7 - 0.35 - 0.45 * n + 0.45 * (r - 1.0)), s = k * k * (3.0 - 2.0 * k) * (1.0 - back);
       if (s > o.x) o = vec3(s, d / max(r, 0.01) * 6.0 * k * (1.0 - k) * (1.0 - back) / wide);
     }
