@@ -64,7 +64,7 @@ export type Fallen = typeof FALLEN[number];
 /** Which of them a fallen tree is, by its id: few still have the ground standing up in their roots. */
 export const fallenAs = (id: number): Fallen => (['sunk', 'snapped', 'sunk', 'snapped', 'torn'] as const)[id % 5];
 /** What stands up at one end of them, for a tap to find: how far along x, how high, and how far out from there (metres). */
-export const UPRIGHT: Partial<Record<Fallen, { x: number; high: number; r: number }>> = { torn: { x: -1.5, high: 1.15, r: 0.6 }, snapped: { x: -1.25, high: 0.85, r: 0.35 } };
+export const UPRIGHT: Partial<Record<Fallen, { x: number; high: number; r: number }>> = { torn: { x: -1.5, high: 1.5, r: 0.9 }, snapped: { x: -1.25, high: 0.85, r: 0.35 } };
 export const fallenReady = () => !!model('fallen');
 /** One of those built in Blender, about the middle of its tile, along x: whole, and simpler for further off and its shadow. And the tree that died on its feet (`standing`), with the lichened twigs in its limbs. */
 export function fallen(name: Fallen | 'standing' | 'lichen'): THREE.BufferGeometry {

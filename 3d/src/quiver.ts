@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
 import type { Stray } from '../../src/sim/arrows';
 import { EYE, dropAt, wander, type Quarry, type Shot } from '../../src/sim/hunting';
+import { tool, toolsReady } from './gear';
 import { Build, S, dispose, rand } from './kit';
 
 type V = [number, number, number];
@@ -74,11 +75,14 @@ const LEATHER = '#41342a', TRIM = '#251b14', LONG = 0.5;
  * The quiver, its foot at the origin and its mouth up: stitched leather with a strap, and the ends of the shafts that are in it. `big` makes the
  * feathers a little fuller than they are, to tell at a few paces.
  */
-export function quiverShape(b: Build, mat: THREE.Material, shafts: boolean[], big = 1.25): Build {
-  const ring = (y: number, w: number, c: string) => ({ y, w, d: w * 0.78, c });
-  b.skin(mat, [ring(0, 0.03, TRIM), ring(0.012, 0.043, TRIM), ring(0.05, 0.045, LEATHER), ring(0.26, 0.05, '#4a3b2e'), ring(LONG - 0.05, 0.055, LEATHER), ring(LONG - 0.045, 0.0585, TRIM), ring(LONG, 0.06, TRIM), ring(LONG - 0.002, 0.05, '#20160e'), ring(LONG - 0.07, 0.044, '#120c08')], { sides: 16, steps: 3, paint: (c, a, t) => { c.multiplyScalar(0.94 + 0.12 * Math.sin(a * 2 + t * 5) + 0.07 * Math.sin(a * 7 + t * 23) - 0.3 * Math.exp(-(((a - 1.6) / 0.09) ** 2))); } }); // scuffed, and darker along its seam
-  b.ball(mat, [0, LONG - 0.07, 0], [0.045, 0.012, 0.035], '#120c08', [0, 0, 0], 8);
-  for (const y of [0.13, 0.37]) b.add(mat, new THREE.TorusGeometry(1, 0.09, 5, 16).rotateX(Math.PI / 2).scale(0.052 + y * 0.012, 0.12, 0.041 + y * 0.01), TRIM, new THREE.Matrix4().makeTranslation(0, y, 0));
+export function quiverShape(b: Build, mat: THREE.Material, shafts: boolean[], big = 1.25, made: THREE.Material | null = null): Build {
+  if (made && toolsReady()) b.add(made, tool('quiver'));
+  else {
+    const ring = (y: number, w: number, c: string) => ({ y, w, d: w * 0.78, c });
+    b.skin(mat, [ring(0, 0.03, TRIM), ring(0.012, 0.043, TRIM), ring(0.05, 0.045, LEATHER), ring(0.26, 0.05, '#4a3b2e'), ring(LONG - 0.05, 0.055, LEATHER), ring(LONG - 0.045, 0.0585, TRIM), ring(LONG, 0.06, TRIM), ring(LONG - 0.002, 0.05, '#20160e'), ring(LONG - 0.07, 0.044, '#120c08')], { sides: 16, steps: 3, paint: (c, a, t) => { c.multiplyScalar(0.94 + 0.12 * Math.sin(a * 2 + t * 5) + 0.07 * Math.sin(a * 7 + t * 23) - 0.3 * Math.exp(-(((a - 1.6) / 0.09) ** 2))); } }); // scuffed, and darker along its seam
+    b.ball(mat, [0, LONG - 0.07, 0], [0.045, 0.012, 0.035], '#120c08', [0, 0, 0], 8);
+    for (const y of [0.13, 0.37]) b.add(mat, new THREE.TorusGeometry(1, 0.09, 5, 16).rotateX(Math.PI / 2).scale(0.052 + y * 0.012, 0.12, 0.041 + y * 0.01), TRIM, new THREE.Matrix4().makeTranslation(0, y, 0));
+  }
   shafts.forEach((rough, i) => {
     const [x, z] = slot(i), r = rand(i * 31 + 7), foot = new THREE.Vector3(x * 0.026, LONG - 0.1, z * 0.02), top = 0.215 + 0.03 * r() - (rough ? 0.012 : 0), nock = new THREE.Vector3(x * 0.058 + (r() - 0.5) * 0.01, LONG + top, z * 0.046 + (r() - 0.5) * 0.01);
     b.log(mat, foot.toArray() as V, nock.toArray() as V, rough ? 0.0052 : 0.0042, rough ? PEELED : '#8a7350', rough ? 0.005 : 0.0042, 6);

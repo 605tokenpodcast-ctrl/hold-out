@@ -30,8 +30,8 @@ const PLAN = {
   larder: ['sack', 'sack2', 'sack3', 'jerky1', 'jerky2', 'jerky3', 'strip', 'split1', 'split2', 'split3', 'snarebrush'].map((name) => ({ name, parts: [name] })),
   fox: beast('fox', ['body', 'ear', 'claw'], ['eye', 'nose'], [0.62, 0.24]), hare: beast('hare', ['body', 'ear'], ['eye'], [0.62, 0.24]), otter: beast('otter', ['body', 'ear'], ['eye', 'nose'], [0.62, 0.24]),
   ...Object.fromEntries(['owl', 'grouse', 'jay', 'loon'].map((n) => [n, [{ name: 'hide', tone: n, keep: [0.45, 0.16], parts: ['body', 'beak', ...(n === 'loon' ? [] : ['feet'])] }, { name: 'wing', tone: n, keep: [0.5, 0.2], parts: ['folded'] }, ...['eye', ...(n === 'owl' ? ['pupil'] : [])].map((name) => ({ name, keep: [0.5, 0.2], parts: [name] })), { name: 'coat', keep: [0.6, 0.3], parts: [['coat', 4]] }, { name: 'wingcoat', keep: [0.6, 0.35], parts: [['wingcoat', 4]] }, { name: 'tail', parts: ['tail'] }, ...(n === 'loon' ? [] : [{ name: 'spread', parts: ['spread'] }])]])),
-  // Only ever seen on the wing, so it has no folded ones.
-  raven: [{ name: 'hide', tone: 'raven', keep: [0.45, 0.16], parts: ['body', 'beak', 'feet'] }, { name: 'eye', keep: [0.5, 0.2], parts: ['eye'] }, { name: 'coat', keep: [0.6, 0.3], parts: [['coat', 4]] }, { name: 'tail', parts: ['tail'] }, { name: 'spread', parts: ['spread'] }],
+  // Only ever seen on the wing, so they have no folded ones.
+  ...Object.fromEntries(['raven', 'eagle'].map((n) => [n, [{ name: 'hide', tone: n, keep: [0.45, 0.16], parts: ['body', 'beak', 'feet'] }, { name: 'eye', keep: [0.5, 0.2], parts: ['eye'] }, { name: 'coat', keep: [0.6, 0.3], parts: [['coat', 4]] }, { name: 'tail', parts: ['tail'] }, { name: 'spread', parts: ['spread'] }]])),
   flora: [['birchwood', '_shade', '_low'], ['birchcrown', '_shade', '_low'], ['birchwood2', '_shade', '_low'], ['birchcrown2', '_shade', '_low'], ['sapling', '_low'], ['grass', '_low'], ['sedge', '_low'], ['bush', '_low'], ['heath', '_low'], ['heath2', '_low'], ['berries'], ['cattail'], ['plumes', '_low'], ['fescue', '_low']].map(([name, ...ends]) => ({ name, parts: [name, ...ends.map((e) => name + e)] })),
   wild: [['snag', 0.4, 0.14], ['stump', 0.45, 0.2], ['shrooms', 0.45, 0.2], ['moss', 0.5, 0.25]].map(([name, ...keep]) => ({ name, tone: 'wild', keep, parts: [name] })),
   birchstump: ['cut', 'bark'].map((n) => ({ name: 'birchstump_' + n, parts: ['', '_shade', '_low'].map((e) => `birchstump_${n}${e}`) })),
@@ -39,7 +39,7 @@ const PLAN = {
   bow: ['riser', 'limb_up', 'limb_low', 'arrow', 'fork', 'pouch', 'glove_left', 'glove_right'].map((name) => ({ name, turns: name.startsWith('limb'), parts: [name] })),
   rides: ['plane', 'plane_glass', 'prop', 'floats', 'skis', 'ski', 'tailski', 'heli', 'heli_glass', 'rotor', 'tailrotor', 'boat'].map((name) => ({ name, parts: [name] })),
   medic: [{ name: 'headgear', tone: 'medic', keep: [0.5, 0.2], parts: ['helmet', 'goggles', 'chinstrap'] }],
-  tools: ['axe', 'hatchet', 'knife', 'saw', 'lash'].map((name) => ({ name, parts: [name] })),
+  tools: ['axe', 'hatchet', 'knife', 'saw', 'lash', 'bowgrip', 'bowlimb', 'bowtip', 'bowstring', 'quiver', 'pot', 'potup', 'pan', 'mug'].map((name) => ({ name, parts: [name] })),
   handtools: ['chisel', 'rod', 'stick', 'whittle', 'radio'].map((name) => ({ name, parts: [name] })),
   sled: ['sled', 'load'].map((name) => ({ name, weighed: name === 'sled', parts: [name] })),
   fishing: ['rim', 'water', 'skin', 'sticks', 'set', 'up', 'net', 'netice', 'weed1', 'weed2', 'weed3'].map((name) => ({ name, parts: [name] })),

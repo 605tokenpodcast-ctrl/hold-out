@@ -11,7 +11,7 @@ import { CUT, S, U, patch, clamp, ease, mix, rand, type Patch } from './kit';
 import { DETAIL, groupShape, model, modelReady, ranged } from './models';
 import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
-import { banks, dressBanks, stream } from './banks';
+import { banks, dressBanks, stream, type Squares } from './banks';
 import { Stones, creekStones, shoreStones } from './stones';
 import { BODY } from './eye';
 import { Ledges } from './ledges';
@@ -19,6 +19,7 @@ import { troddenShape, type Trodden } from './yard3d';
 import { FIRES, FIRE_GROUND } from './firemarks';
 import { FLECKS, FLECK_GROUND } from './flecks';
 import { HEATH_GROUND, Heath, heathed } from './heath';
+import { CARPET, fallen } from './leaves';
 import { SEA, SEA_U, SEA_V, Sea, ponds, reach } from './sea';
 
 const CHUNK = 16, FINELY = 2; // (and its finely cut squares in so many pieces a side)
@@ -155,13 +156,22 @@ export class Relief {
     this.cuts = new Cuts(w * 2, h * 2, (i, j, out) => this.carve(i, j, out));
     for (const o of world.objects) if (o.type === 'rocks' && this.stony(o.x * 2, o.y * 2)) { const q = hashXY(o.x, o.y, o.id), x = o.x + 0.5 + ((q & 15) / 15 - 0.5) * 0.54, y = o.y + 0.5 + (((q >>> 4) & 15) / 15 - 0.5) * 0.54; this.lies.set(o.y * w + o.x, [x, y, this.ledges.at(x, y)]); } // (where plants.ts puts it)
   }
-  /** How much of a shingle beach the ground is at a spot (0..1): along lakes, but for bogs, as far up as the waves of a fall storm reach. */
+  private still: Float32Array | null = null;
+  /** Corner by corner, whether the water nearest to it is a pond (1) or the lake (0): see sea.ts. */
+  get ponds(): Float32Array { return this.still ??= ponds(this); }
+  /** The same at a place in tiles. */
+  pond(x: number, y: number): number { return this.on(this.ponds, x, y); }
+  /** The same for its edge: most of a pond's is soft, but here and there a stretch is stony all the same. */
+  soft(x: number, y: number): number { const p = this.pond(x, y); return p && p * ease(0.68, 0.60, this.shingle.at(x * 0.085 + 210, y * 0.085 + 77)); }
+  /** How much of a pond's soft edge the ground is at a spot (0..1): peat in the water and by it, and wet moss a stride or two back from that. */
+  mire(x: number, y: number): number { const d = this.sample(this.toLake, x, y); return d > 3 ? 0 : this.soft(x, y) * ease(2.3, 1.1, d + (this.shingle.at(x * 0.45 + 31, y * 0.45 + 12) - 0.5) * 1.1); }
+  /** How much of a shingle beach the ground is at a spot (0..1): along lakes, but for bogs and ponds, where no wave is high enough to wash one clean, as far up as the waves of a fall storm reach. */
   beach(x: number, y: number): number {
     const { w, h, tiles } = this.world, D = this.toLake, t = tiles[clamp(Math.floor(y), 0, h - 1) * w + clamp(Math.floor(x), 0, w - 1)];
     const u = clamp(x - 0.5, 0, w - 1.001), v = clamp(y - 0.5, 0, h - 1.001), i = Math.floor(u), j = Math.floor(v), k = j * w + i, a = u - i, b = v - j;
     if (D[k] > 2 || t === Tile.Bog || t === Tile.Rock) return 0;
     const d = mix(mix(D[k], D[k + 1], a), mix(D[k + w], D[k + w + 1], a), b);
-    return ease(1.5, 0.95, d + (this.shingle.at(x * 0.45 + 31, y * 0.45 + 12) - 0.5) * 1.1);
+    return ease(1.5, 0.95, d + (this.shingle.at(x * 0.45 + 31, y * 0.45 + 12) - 0.5) * 1.1) * (1 - this.soft(x, y));
   }
   /** Tile-centre values, blended between centres, at a point in tiles. */
   private sample(a: ArrayLike<number>, x: number, y: number): number {
@@ -422,7 +432,7 @@ export class Land {
     this.marks = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h);
     this.marks.magFilter = this.marks.minFilter = THREE.LinearFilter;
     this.marks.needsUpdate = true;
-    this.heath = new Heath(w, h, (x, y) => x >= 0 && y >= 0 && x <= w && y <= h ? R.at(x, y) : this.beyond(x, y), world.seed); this.lean = heathed(tex.lean, this.heath);
+    this.heath = new Heath(w, h, (x, y) => x >= 0 && y >= 0 && x <= w && y <= h ? R.at(x, y) : this.beyond(x, y), world.seed); this.lean = heathed(tex.lean, this.heath, tex.strewn && { carpet: tex.strewn, lie: fallen(256, this.heath.x0, this.heath.wide, this.heath.high, world.objects.filter((o) => o.type === 'birch')) });
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), this.spec = {
       key: 'ground',
       uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: this.lean }, uHeath: { value: new THREE.Vector4(this.heath.x0 * S, this.heath.x0 * S, this.heath.wide * S, this.heath.high * S) }, uLate: this.late, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uRing: this.wu.uRing, uMelt: FIRES.melt, uAsh: FIRES.ash, uFireNight: FIRES.night, uFleck: FLECKS, uSize: { value: new THREE.Vector2(w * S, h * S) } },
@@ -545,6 +555,14 @@ export class Land {
         // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
         vec3 even = vec3(dot(t, vec3(0.33))); diffuseColor.rgb *= mix(even, t, 0.85) * mix(even, t, 0.2) * mix(vec3(5.2), vec3(5.35, 5.0, 5.9), w.x + w.y) * (0.55 + g2 * 0.95);
         diffuseColor.rgb *= max(0.12, 1.0 + 2.6 * (tuft.r - 0.5) * off); if (off > 0.01) gLie += (texture(uLean, vec3(vWP.xz * 0.13, 1.0)).rg - 0.502) * off * 1.2;
+        // Under the birches and round them lie their leaves, over each other: the last to fall yellow yet, those under them brown, and whole ones left out where there are fewer.
+        if (dist < 90.0 && uSnow < 0.9) {
+          float lie = texture(uLean, vec3((vWP.xz - uHeath.xy) / uHeath.zw, 8.0)).r * mix(0.72, 1.1, uLate) + (g1 - 0.5) * 0.85 + (g2 - 0.5) * 1.5 - 0.1 - 0.45 * w.w, soft = 0.04 + 0.4 * smoothstep(8.0, 45.0, dist);
+          if (lie > 0.02 - soft && steep < 0.9) {
+            vec2 lf = texture(uLean, vec3(turned * ${(1 / 0.52 / CARPET).toFixed(4)}, 7.0)).rg; float on = smoothstep(-soft, soft, min(lie, 0.94) - lf.g) * smoothstep(0.0, 0.1, lie) * (1.0 - steep) * (1.0 - 0.7 * mk.b) * smoothstep(0.02, 0.10, vWP.y);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.46, 0.25, 0.035), vec3(0.15, 0.078, 0.034), smoothstep(0.02, 0.42, lf.g + 0.35 * uLate + (g1 - 0.5) * 0.3 - (g2 - 0.5) * 0.5)) * lf.r * 2.0, on); gLie *= 1.0 - 0.6 * on;
+          }
+        }
         // Wet at the water's edge, and dark under it.
         float wet = max(1.0 - smoothstep(0.0, 0.3, vWP.y), brook); // (brook: in and along a creek's water, banks.ts)
         diffuseColor.rgb *= 1.0 - 0.56 * wet;
@@ -675,7 +693,7 @@ export class Land {
     this.wu.uMarks.value = this.marks;
     this.wu.uSize.value.set(w * S, h * S);
     // The lake's depth, for its colour and its edge; how far it is to a pressure ridge in the ice; how big the wind's waves come there; and whether it's the lake at all or a pond.
-    const n = R.n, m = h * 2 + 1, n2 = n * 2 - 1, m2 = m * 2 - 1, dep = new Uint8Array(n2 * m2 * 4), ridges = pressureRidges(R), push = ridges.near, grown = reach(R), still = ponds(R);
+    const n = R.n, m = h * 2 + 1, n2 = n * 2 - 1, m2 = m * 2 - 1, dep = new Uint8Array(n2 * m2 * 4), ridges = pressureRidges(R), push = ridges.near, grown = reach(R), still = R.ponds;
     for (let j = 0, i = 0; j < m2; j++) for (let k = 0; k < n2; k++, i++) { // (twice as fine as the land's corners, as its edge is)
       const a = (j >> 1) * n + (k >> 1), x = k & 1, y = (j & 1) * n, two = (f: Float32Array) => (f[a] + f[a + x] + f[a + y] + f[a + x + y]) / 4;
       dep[i * 4] = clamp(-R.at(k / 4, j / 4) / 4 * 255 + 32, 0, 255); dep[i * 4 + 1] = two(push) / RIDGE * 255; dep[i * 4 + 2] = two(grown) * 255; dep[i * 4 + 3] = two(still) * 255;
@@ -1005,7 +1023,20 @@ export class Land {
       const m: THREE.Mesh = ranged(new THREE.Mesh(g, this.ground), () => this.near(m, 6, 18)); m.receiveShadow = true; m.renderOrder = GROUND; this.group.add(m); this.cut[c].push(m);
       if (this.seasonNow >= 0) this.dress(g);
     }
+    for (const [s, had] of [...this.holes]) if (had && Math.floor(Math.floor(s / (this.world.w * 2)) / (CHUNK * 2)) * Math.ceil(this.world.w / CHUNK) + Math.floor(s % (this.world.w * 2) / (CHUNK * 2)) === c) { this.holes.delete(s); this.hole(s, true); this.wornRev++; } // (whoever draws one of them has to ask again)
   }
+  /** The piece a finely cut square is drawn in, and where in it that is. */
+  private cutOf(s: number): { g: THREE.BufferGeometry; runs: [number, number][] } | null {
+    const m = CHUNK * 2, wide = this.world.w * 2, i = s % wide, j = Math.floor(s / wide); if (!this.relief.cuts.has(i, j)) return null;
+    for (const { geometry: g } of this.cut[Math.floor(j / m) * Math.ceil(this.world.w / CHUNK) + Math.floor(i / m)] ?? []) { const q = g.userData.squares as Squares, n = q.nth.get(s); if (n !== undefined) return { g, runs: q.runs.map((r) => [r[n], r[n + 1]]) }; } return null;
+  }
+  /** What `corner` tells, for each point of a finely cut square, row by row. False if it's no such square. */
+  points(s: number, out: Float32Array): boolean {
+    const at = this.cutOf(s); if (!at) return false; const { position: p, normal: n, cover: v, color: c } = at.g.attributes, N = CUTS, ix = this.holes.get(s)?.[0] ?? (at.g.index!.array as Uint32Array).subarray(...at.runs[0]);
+    for (let b = 0; b <= N; b++) for (let a = 0; a <= N; a++) { const k = ix[(Math.min(b, N - 1) * N + Math.min(a, N - 1)) * 6 + (b === N ? (a === N ? 5 : 1) : a === N ? 2 : 0)], o = (b * (N + 1) + a) * 12; out[o] = p.getY(k); for (let q = 0; q < 3; q++) { out[o + 1 + q] = n.array[k * 3 + q]; out[o + 8 + q] = c.array[k * 3 + q]; } for (let q = 0; q < 4; q++) out[o + 4 + q] = v.array[k * 4 + q]; out[o + 11] = 0; } return true;
+  }
+  /** Squares somebody else draws now; of those cut finely, the corners they'd have here. */
+  private holes = new Map<number, Uint32Array[] | null>();
   /** Keeps broken rock level under what stands on it: see `Relief.level`. */
   level(standing: readonly { x: number; y: number; type: string }[]) {
     const m = CHUNK * 2, across = Math.ceil(this.world.w / CHUNK), at = this.relief.level(standing.map((s) => ({ x: s.x + 0.5, y: s.y + 0.5, r: s.type in BODY ? BODY[s.type].far / S : 0.8 })));
@@ -1094,6 +1125,12 @@ export class Land {
   }
   /** Leaves out one of its squares, which someone else draws (pressed.ts), or puts it back. */
   hole(s: number, open: boolean) {
+    const cut = this.cutOf(s), had = this.holes.get(s); if (open && !cut) this.holes.set(s, null); if (!open) this.holes.delete(s);
+    if (cut) {
+      const ix = cut.g.index!, all = ix.array as Uint32Array; if (open && !had) this.holes.set(s, cut.runs.map(([a, b]) => all.slice(a, b)));
+      cut.runs.forEach(([a, b], k) => { if (open) all.fill(0, a, b); else if (had) all.set(had[k], a); ix.addUpdateRange(a, b - a); }); ix.needsUpdate = true; return;
+    }
+    if (this.relief.cuts.has(s % (this.world.w * 2), Math.floor(s / (this.world.w * 2)))) return;
     const m = CHUNK * 2, wide = this.world.w * 2, i = s % wide, j = Math.floor(s / wide), at = this.fine[Math.floor(j / m) * Math.ceil(this.world.w / CHUNK) + Math.floor(i / m)].index!, q = (j % m * m + i % m) * 6, a = j % m * (m + 1) + i % m;
     [a, a + m + 1, a + 1, a + 1, a + m + 1, a + m + 2].forEach((v, k) => at.setX(q + k, open ? 0 : v)); at.addUpdateRange(q, 6); at.needsUpdate = true;
   }
@@ -1128,6 +1165,8 @@ export class Land {
         // Lakes have worn a beach of pale shingle all along their shores, wider here and narrower there.
         const beach = R.beach(x, y);
         if (beach) { const o = (j * m + i) * 4, k = by[Tile.Sand], v = (q[o] + q[o + 1]) * beach; q[o] *= 1 - beach; q[o + 1] *= 1 - beach; q[o + 3] += v; r = mix(r, k.r, v); g = mix(g, k.g, v); b = mix(b, k.b, v); }
+        const mire = R.mire(x, y); // (what lies on it finer than this: `dressBanks`)
+        if (mire) { const o = (j * m + i) * 4, k = by[Tile.Bog], v = 1 - q[o + 2]; q[o] = mix(q[o], 0.3 * v, mire); q[o + 1] = mix(q[o + 1], 0.7 * v, mire); q[o + 3] *= 1 - mire; r = mix(r, k.r, mire * v); g = mix(g, k.g, mire * v); b = mix(b, k.b, mire * v); }
         const o = (j * m + i) * 4, z = q[o + 2] * (lee.get((cy * 2 + j) * R.n + cx * 2 + i) ?? 0), duff = by[Tile.Forest];
         if (z) { q[o] += z; q[o + 2] -= z; r = mix(r, duff.r, z); g = mix(g, duff.g, z); b = mix(b, duff.b, z); }
         const open = q[(j * m + i) * 4 + 1];

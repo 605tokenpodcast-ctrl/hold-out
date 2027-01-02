@@ -12,7 +12,7 @@ import { stirred, type Lain } from './stones';
 import type { Noise } from '../../src/game/art/noise';
 
 const srgb = (v: string) => new THREE.Color(v).toArray() as [number, number, number];
-const STONES = srgb('#7a7160'), WEED = srgb('#4f4a2c'), EARTH = srgb('#4b3a29'), FACE = [0.17, 0.16, 0.145];
+const STONES = srgb('#7a7160'), WEED = srgb('#4f4a2c'), EARTH = srgb('#4b3a29'), PEAT = srgb('#33271c'), MOSS = srgb('#566327'), RUSTY = srgb('#6e3f24'), FACE = [0.17, 0.16, 0.145];
 
 /** How many of their points they're drawn with: every one close to, every other one, every fourth. */
 const STEPS = [1, 2, 4];
@@ -23,7 +23,7 @@ type Corner = (i: number, j: number, out: Float32Array, o: number) => void;
 
 /** The finely cut squares of a piece of the map (half tiles, `size` across), or null if it has none. `skip`: ones somebody else draws. */
 export function banks(R: Relief, i0: number, j0: number, size: number, skip?: ReadonlySet<number>): THREE.BufferGeometry | null {
-  const C = R.cuts, N = CUTS, W = R.w * 2, pos: number[] = [], nor: number[] = [], all: number[][] = STEPS.map(() => []), at: number[] = [], made = new Int32Array((size * N + 1) ** 2).fill(-1);
+  const C = R.cuts, N = CUTS, W = R.w * 2, pos: number[] = [], nor: number[] = [], all: number[][] = STEPS.map(() => []), at: number[] = [], made = new Int32Array((size * N + 1) ** 2).fill(-1), squares: Squares = { nth: new Map(), runs: STEPS.map(() => [0]) };
   const is = (i: number, j: number) => C.has(i, j) && !skip?.has(j * W + i);
   const G = R.grid, n = R.n, K = S / N; // (`K`: metres between the points either side of one)
   const put = (x: number, y: number, h: number, nx: number, ny: number, nz: number) => { pos.push(x * S, h, y * S); nor.push(nx, ny, nz); at.push(x, y); return pos.length / 3 - 1; };
@@ -39,13 +39,17 @@ export function banks(R: Relief, i0: number, j0: number, size: number, skip?: Re
     // A hem where it meets a plain square, so no light shows through the join.
     const hem = (to: [number, number], f: (k: number) => number) => { if (is(...to) && to[0] >= i0 && to[1] >= j0 && to[0] < i0 + size && to[1] < j0 + size) return; const low = Array.from({ length: N + 1 }, (_, k) => { const a = f(k); return put(at[a * 2], at[a * 2 + 1], pos[a * 3 + 1] - 0.08, nor[a * 3], nor[a * 3 + 1], nor[a * 3 + 2]); }); STEPS.forEach((e, n) => { for (let k = e; k <= N; k += e) { const a = f(k), b = f(k - e); all[n].push(b, low[k - e], a, a, low[k - e], low[k]); } }); };
     hem([i - 1, j], (k) => point(0, k)); hem([i, j + 1], (k) => point(k, N)); hem([i + 1, j], (k) => point(N, N - k)); hem([i, j - 1], (k) => point(N - k, 0));
+    squares.nth.set(j * W + i, squares.nth.size); all.forEach((l, n) => squares.runs[n].push(l.length));
   }
   if (!all[0].length) return null;
   const g = new THREE.BufferGeometry(), many = pos.length / 3;
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(many * 3), 3)); g.setAttribute('cover', new THREE.BufferAttribute(new Float32Array(many * 4), 4));
-  g.userData.at = Float32Array.from(at); return tiers(g, all);
+  let o = 0; all.forEach((l, n) => { squares.runs[n] = squares.runs[n].map((k) => k + o); o += l.length; });
+  g.userData.at = Float32Array.from(at); g.userData.squares = squares; return tiers(g, all);
 }
+/** Where each of them is in its piece: the how manieth it is, and for each step of detail where the corners of that one start (and the last one's end). */
+export interface Squares { nth: Map<number, number>; runs: number[][] }
 
 /** What they wear, this season. */
 export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N: Noise, damp = 0.25) {
@@ -60,6 +64,12 @@ export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N
     const bed = ease(0.20, 0.02, h + (s1 - 0.5) * 0.16 + (s2 - 0.5) * 0.14) * by, earth = ease(0.90, 0.66, up + (s1 - 0.5) * 0.1) * by * (1 - bed), keep = 1 - bed - earth, wet = ease(0.10, -0.03, h) * by;
     const weed = ease(0.5, 0.75, s2) * ease(-0.08, -0.3, h) * 0.7, sum = has[0] + has[1] + has[2] + has[3] || 1, all = 6 + wet, f = (0.8 + 0.4 * s1) ;
     v[k * 4] = (has[0] / sum * keep + earth * 0.55) * all; v[k * 4 + 1] = has[1] / sum * keep * all; v[k * 4 + 2] = has[2] / sum * keep * all; v[k * 4 + 3] = (has[3] / sum * keep + bed + earth * 0.45) * all;
+    const mire = rock || by ? 0 : R.mire(x, y); if (mire) {
+      // A pond's edge: black peat in the water and a hand's breadth above it, soaked; then wet moss, green with rusty hummocks in it, which thins out as it gets drier.
+      const y0 = P.getY(k) + (s1 - 0.5) * 0.14 + (s2 - 0.5) * 0.12, peat = ease(0.2, 0.06, y0) * mire, soaked = ease(0.24, 0.0, y0) * mire, to = 6 + soaked * 0.75;
+      const s3 = N.at(x * 2.6 + 70, y * 2.6 + 10), moss = ease(0.75, 0.3, y0 + (s3 - 0.5) * 0.7) * mire * 0.85, red = ease(0.56, 0.68, N.at(x * 3.4 + 7, y * 3.4 + 90));
+      for (let q = 0; q < 3; q++) has[4 + q] = mix(mix(has[4 + q], mix(MOSS[q], RUSTY[q], red) * (0.75 + 0.5 * s1), moss), PEAT[q] * f, peat); v[k * 4] = mix(v[k * 4] / all, 1, peat) * to; for (let q = 1; q < 4; q++) v[k * 4 + q] = v[k * 4 + q] / all * (1 - peat) * to;
+    }
     if (rock) {
       // A face too steep for soil is bare, as the ground's own shader has it elsewhere, and damp and dark, the more so late in the year. Soil and shade lie in the crack at its foot, and its brink is worn clean.
       const e = 0.5 / CUTS, C = R.cuts, dip = C.at(x - e, y) + C.at(x + e, y) + C.at(x, y - e) + C.at(x, y + e) - 4 * C.at(x, y), foot = ease(0.05, 0.22, dip), steep = ease(0.88, 0.7, up), t = (1 - 0.62 * foot) * (1 - ease(0.86, 0.6, up) * damp) * (1 + 0.12 * ease(-0.05, -0.2, dip));

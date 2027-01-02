@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { DOWN, between, bump, down, hand, path, ramp, swell, type Act, type Beat, type Clock, type Hands } from '../acts';
 import { BONE, BONES } from '../figure';
 import { HOLDS, RESTS, shouldered } from '../carry';
-import { gear } from '../gear';
+import { gear, tool } from '../gear';
 import { REST, type Hold } from '../hold';
 import { Build, mix, trs } from '../kit';
 import { carvedMan, harmonica as harp } from '../things';
@@ -455,7 +455,7 @@ export const props: Record<string, Make> = {
   // A fold of a blanket over you, from one side to the other: red wool with a pale stripe, a sleeping bag's quilting, or fur.
 ...covers('camp-wool', '#7d2925', '#8f2f2a', '#d8ccb2'), ...covers('camp-quilt', '#625d4b', '#6e6854', '#4a4638'), ...covers('camp-fur', '#33291f', '#3d3226', '#271f18'),
   // A tin mug, its mouth to the thumb; water falling out of it, and off the arm.
-  'camp-mug': (S) => new Build().add(S.plain, round([[0, 0.045], [0.036, 0.045], [0.039, 0.04], [0.041, -0.045], [0.0425, -0.047], [0.039, -0.045], [0.036, 0.036], [0, 0.036]], 16), '#8f979a').add(S.plain, new THREE.TorusGeometry(0.022, 0.004, 5, 10, Math.PI).rotateZ(-Math.PI / 2).rotateX(Math.PI / 2), '#7f878a', trs([0.041, 0, 0])),
+  'camp-mug': (S) => S.tool ? new Build().add(S.tool, tool('mug').rotateX(Math.PI / 2)) : new Build().add(S.plain, round([[0, 0.045], [0.036, 0.045], [0.039, 0.04], [0.041, -0.045], [0.0425, -0.047], [0.039, -0.045], [0.036, 0.036], [0, 0.036]], 16), '#8f979a').add(S.plain, new THREE.TorusGeometry(0.022, 0.004, 5, 10, Math.PI).rotateZ(-Math.PI / 2).rotateX(Math.PI / 2), '#7f878a', trs([0.041, 0, 0])),
   'camp-pour': (S) => new Build().log(S.plain, [0, 0, 0], [0.004, 0, -0.1], 0.009, '#b9cdd6', 0.006, 6).log(S.plain, [0.004, 0, -0.1], [0, 0.004, -0.23], 0.006, '#c8d8de', 0.007, 6),
   'camp-drops': (S) => { const b = new Build(); for (let i = 0; i < 14; i++) { const z = -0.04 - i * 0.046, x = Math.sin(i * 2.7) * (0.008 + i * 0.0025); b.log(S.plain, [x, Math.cos(i * 1.9) * 0.01, z], [x, Math.cos(i * 1.9) * 0.01, z - 0.03], 0.0045, '#c3d4db', 0.002, 5); } return b; },
   // Meat frozen in a scrap of cloth.

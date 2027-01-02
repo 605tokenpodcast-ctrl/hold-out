@@ -431,7 +431,8 @@ export class Room {
     if (carved.includes('pieces')) for (let i = 0; i < 6; i++) b.log(M.cut, [cx - 0.35 + (i % 3) * 0.05, 0, cz + 0.32 + (i > 2 ? 0.06 : 0)], [cx - 0.35 + (i % 3) * 0.05, 0.05, cz + 0.32 + (i > 2 ? 0.06 : 0)], 0.013, i % 2 ? '#c9a77a' : '#5b3d25', 0.009, 7);
     b.at = null;
     // The pot by the stones, where your right hand finds it from where you kneel to the fire; and the pan.
-    if (has('pot') && M.indoors) b.add(M.indoors, sootyPot(this.soot()), 0xffffff, trs([px, 0.02, pz], [0, 0.7 + P.round, 0]));
+    if (has('pot') && M.tool) b.add(M.tool, sootyPot(this.soot(), true), 0xffffff, trs([px, 0.01, pz], [0, 0.7 + P.round, 0]));
+    else if (has('pot') && M.indoors) b.add(M.indoors, sootyPot(this.soot()), 0xffffff, trs([px, 0.02, pz], [0, 0.7 + P.round, 0]));
     else if (has('pot')) b.log(M.cut, [px, 0.02, pz], [px, 0.19, pz], 0.11, new THREE.Color(0x6b7278).lerp(new THREE.Color(0x1c1a19), this.soot() * 0.8), 0.115, 14).log(M.cut, [px, 0.185, pz], [px, 0.19, pz], 0.1, g.count('water') > 0 ? '#24404d' : '#1b1e21', 0.1, 14);
     if (has('pan')) loose('pan', (q) => pan(q, M, [P.pan[0], 0.012, P.pan[2]], -0.35));
     // The fat lamp, by the bed. Without one there's a speck of what it's made of under the floor, so that making it in here has no shader to wait for.

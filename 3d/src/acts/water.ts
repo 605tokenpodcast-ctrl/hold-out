@@ -1,7 +1,7 @@
 /** At the water and on the ice: drinking, filling the pot, fishing, holes, nets, tip-ups. */
 import * as THREE from 'three';
 import { between, bump, down, hand, path, ramp, smooth, swell, tool, type Act, type Clock, type Hands } from '../acts';
-import { gear } from '../gear';
+import { gear, tool as tooled } from '../gear';
 import type { Hold } from '../hold';
 import { Build, mix, trs } from '../kit';
 import { spear } from '../things';
@@ -27,6 +27,7 @@ function twine(b: Build, M: Stuffs, runs: V[][], r: number, color: string) {
 const steps = <T>(n: number, f: (t: number, i: number) => T) => Array.from({ length: n + 1 }, (_, i) => f(i / n, i));
 /** A cooking pot hung by its wire bail from the fist at 0, black from the fire; `full`: with lake water to the brim. */
 const pot = (full: boolean): Make => (S) => {
+  if (S.tool) { const b = new Build().add(S.tool, tooled('potup'), 0xffffff, trs([0, -0.245, 0])); return full ? b.add(S.cut, new THREE.CircleGeometry(0.0945, 24).rotateX(-Math.PI / 2), '#22343b', trs([0, -0.137, 0])) : b; }
   const b = new Build(), R = 0.09, foot = -0.245, lip = -0.1, g = new THREE.LatheGeometry([[0, foot], [R * 0.93, foot], [R, foot + 0.02], [R, lip - 0.006], [R + 0.005, lip], [R - 0.004, lip + 0.001], [R - 0.006, foot + 0.03], [0, foot + 0.012]].map(([x, y]) => new THREE.Vector2(x, y)), 20);
   b.add(S.cut, g, '#ffffff').tone((_, y) => 0.014 + 0.11 * smooth((y - foot - 0.07) / 0.08));
   twine(b, S, [steps(14, (t): V => { const a = t * Math.PI; return [Math.cos(a) * (R + 0.004), lip - 0.012 + Math.sin(a) * 0.112, 0]; })], 0.0026, '#6a655c');
