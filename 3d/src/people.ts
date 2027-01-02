@@ -15,7 +15,7 @@ import type { Patch } from './contact';
 import { SHOE, cutReady, gearReady, held as heldOf, heldReady, raisedReady, snowshoes, tool as toolOf, toolMat, toolsReady } from './gear';
 import { HOLDS, RESTS, lashed, lay, packSize, shouldered, type Bearing } from './carry';
 import { bodyAt, cadence, footAt, running } from './gait';
-import { Walker, type Going, type Landing } from './walker';
+import { keepOff, Walker, type Going, type Landing } from './walker';
 import { BODY } from './walks';
 import { FACE, POSE, SKIN, mixed, shown, stance, type Need, type Needs } from './needs';
 import { KEYS, REST, type Hold } from './hold';
@@ -773,7 +773,9 @@ export class Person {
     const F = this.stood, dx = R.x - this.at.x, dz = R.z - this.at.z; this.at.copy(R);
     if (st.stride !== null) { for (const f of F) f.u = -1; return F; }
     if (!fresh && Math.hypot(dx, dz) > dt * 1 + 1e-6) for (const f of F) { f.x += dx; f.z += dz; f.sx += dx; f.sz += dz; } // carried, or put somewhere else
-    const off = F.map((f, i) => ({ d: Math.hypot(f.x - want[i].x, f.z - want[i].z), a: turnBetween(f.a, want[i].a) })), score = off.map((o, i) => o.d + Math.abs(o.a) * 0.22 + (o.a * LIMB[i].sign < -0.05 ? 0.03 : 0));
+    // A foot goes round the other, and not down where that one still is; unless they're meant to be so near.
+    const clear = (f: { x: number; z: number; a: number }, i: number, by: { x: number; z: number; a: number }) => keepOff(f.x, f.z, f.a, by, yaw, i ? 1 : -1), near = Math.abs(clear(want[0], 0, want[1])) > 0.01, shut = F.map((_, i) => !near && Math.abs(clear(want[i], i, F[1 - i])) > 0.03);
+    const off = F.map((f, i) => ({ d: Math.hypot(f.x - want[i].x, f.z - want[i].z), a: turnBetween(f.a, want[i].a) })), score = off.map((o, i) => o.d + Math.abs(o.a) * 0.22 + (o.a * LIMB[i].sign < -0.05 ? 0.03 : 0) - (shut[i] ? 1 : 0)); // (the one goes first that has room to come down)
     F.forEach((f, i) => {
       if (off[i].d > 1.2 || abed && !st.act) { Object.assign(f, want[i], { u: -1, y: 0 }); return; }
       f.wait = off[i].d > 0.02 || Math.abs(off[i].a) > 0.1 ? f.wait + dt : 0;
@@ -781,7 +783,7 @@ export class Person {
       if (f.u < 0 && (f.y > 0.012 || due && other.u < 0 && other.y <= 0.012 && (score[i] >= score[1 - i] || other.wait === 0))) Object.assign(f, { u: 0, sx: f.x, sz: f.z, sa: f.a, sy: f.y, wait: 0, secs: clamp(0.36 - off[i].d * 0.25 - Math.abs(this.spin) * 0.05, 0.17, 0.36) });
       if (f.u >= 0) {
         f.u = Math.min(1, f.u + dt / f.secs); const k = smooth((f.u - 0.2) / 0.72), w = want[i], far = Math.hypot(w.x - f.sx, w.z - f.sz);
-        f.x = mix(f.sx, w.x, k); f.z = mix(f.sz, w.z, k); f.a = f.sa + turnBetween(f.sa, w.a) * k; f.y = f.sy * (1 - k) + Math.sin(Math.PI * f.u) ** 1.35 * (0.02 + 0.1 * Math.min(0.4, far) + 0.03 * Math.min(1, Math.abs(turnBetween(f.sa, w.a)))); f.heel += (Math.sin(Math.PI * Math.min(1, f.u * 1.5)) * (0.06 + Math.min(0.4, far)) - f.heel) * Math.min(1, dt * 16);
+        f.x = mix(f.sx, w.x, k); f.z = mix(f.sz, w.z, k); f.a = f.sa + turnBetween(f.sa, w.a) * k; if (!near) { const by = clear(f, i, other) * (shut[i] ? 1 : Math.sin(Math.PI * f.u)); f.x += by * c; f.z -= by * s; } f.y = f.sy * (1 - k) + Math.sin(Math.PI * f.u) ** 1.35 * (0.02 + 0.1 * Math.min(0.4, far) + 0.03 * Math.min(1, Math.abs(turnBetween(f.sa, w.a)))); f.heel += (Math.sin(Math.PI * Math.min(1, f.u * 1.5)) * (0.06 + Math.min(0.4, far)) - f.heel) * Math.min(1, dt * 16);
         if (f.u >= 1) { f.u = -1; f.y = 0; this.walker.land(i, f.x, f.z, f.a, 0, (i ? J.fpR : J.fpL) > 0.6); }
       } else { f.heel *= Math.exp(-dt * 16); const wrung = turnBetween(f.a, yaw); f.a += Math.sign(wrung) * Math.max(0, Math.abs(wrung) - 1.2); } // no further round than a leg goes
     });

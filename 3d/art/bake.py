@@ -73,6 +73,31 @@ def granite(size=768):
     save('stone', c / c.mean((0, 1)) * np.array((130, 128, 122), np.float32), 42)
 
 
+def apart(mask):
+    """Parts the stones in a mask from each other where they touch: a number for each dot's stone, the same on both sides of the picture's edge; 0 where there's none."""
+    n = mask.shape[0]; P = n // 8; wide = np.pad(mask, P, mode='wrap'); deep = ndimage.gaussian_filter(ndimage.distance_transform_edt(wide), 1.2); blob, _ = ndimage.label(wide)
+    at = np.argwhere((ndimage.maximum_filter(deep, 7) == deep) & (deep > 1.2)); far = np.array([deep[y, x] for y, x in at]); own = list(range(len(at)))
+    def top(i):
+        while own[i] != i: i = own[i]
+        return i
+    for i, (y, x) in enumerate(at): # Two middles are one stone's when there's no neck between them; and so is the same one seen again over the edge.
+        for k in range(i):
+            v, u = at[k]; d = math.hypot(y - v, x - u)
+            if d < 2.2 * (far[i] + far[k]) and blob[y, x] == blob[v, u]:
+                t = np.linspace(0, 1, int(d) + 2); line = deep[np.round(y + (v - y) * t).astype(int), np.round(x + (u - x) * t).astype(int)]
+                if line.min() > 0.80 * min(far[i], far[k]): own[top(i)] = top(k)
+            if max(min((y - v) % n, (v - y) % n), min((x - u) % n, (u - x) % n)) < 3: own[top(i)] = top(k)
+    out = np.zeros(wide.shape, np.int32); best = np.full(wide.shape, 1e9, np.float32)
+    for i, (y, x) in enumerate(at):
+        r = int(far[i] * 4 + 6); y0, x0 = max(0, y - r), max(0, x - r); box = (slice(y0, min(y + r, wide.shape[0])), slice(x0, min(x + r, wide.shape[1]))); yy, xx = np.mgrid[box]; off = np.hypot(yy - y, xx - x) - far[i]
+        won = (off < best[box]) & (blob[box] == blob[y, x]); best[box][won] = off[won]; out[box][won] = top(i) + 1
+    return out[P:P + n, P:P + n]
+
+
+# What the stones on Lake Clark's beaches are (real-photos/lake-clark-nps/230.jpg, 215.jpg): slate, grey, brown, rust, olive, and only here and there a white one. How light, and its colour.
+STONES = [(0.42, (0.95, 0.99, 1.07)), (0.54, (0.99, 1.0, 1.02)), (0.68, (1.04, 1.0, 0.93)), (0.50, (1.08, 0.99, 0.90)), (0.58, (1.12, 0.97, 0.86)), (0.48, (0.98, 1.02, 0.95)), (0.62, (1.06, 0.97, 0.97)), (0.97, (1.0, 1.0, 1.0))]
+
+
 def shingle(size=768):
     """The lake's shore, 2.16 m a picture: pebbles the waves have rounded, sunk here and there in finer gravel. The gaps between them are its shade, so it needs no height of its own."""
     look = lambda name, kind: Image.open(f'{SRC}/t/{name}/{kind}.jpg').convert('RGB' if kind == 'Diffuse' else 'L').resize((size, size), Image.LANCZOS)
@@ -84,6 +109,13 @@ def shingle(size=768):
     fine = fine / fine.mean((0, 1)) * np.array((104, 98, 90), np.float32); fine = 98 + (fine - 98) * 0.7; c = fine * (1 - over[..., None]) + c / c.mean((0, 1)) * np.array((122, 116, 108), np.float32) * over[..., None]
     # Shut in between the pebbles it's darker, and their tops catch the sky.
     top = np.maximum(h, level); shut = np.clip(soft(top, size / 110) - top, 0, 2); c = c * (1 - 0.30 * np.minimum(shut, 1.4) + 0.05 * np.clip(top - soft(top, size / 60), 0, 1))[..., None]
+    # The river these are from has many white stones, a beach up here few: most are given the colours they have here, each stone its own.
+    lum = soft(c.mean(2), 0.8); kind = apart(ndimage.binary_opening(ndimage.binary_fill_holes(ndimage.binary_closing(lum > 142, iterations=2)), iterations=2)); rng = np.random.default_rng(5)
+    off, near = ndimage.distance_transform_edt(np.pad(kind, 32, mode='wrap') == 0, return_indices=True); off = off[32:-32, 32:-32]; of = np.pad(kind, 32, mode='wrap')[tuple(near)][32:-32, 32:-32]; rim = (off > 2.5) & (off < 6)
+    mean = lambda m, a: np.bincount(of[m], a[m], kind.max() + 1) / np.maximum(np.bincount(of[m], minlength=kind.max() + 1), 1)
+    inside = mean(kind > 0, lum); leave = (inside < 160) | (mean(rim, lum > 0.8 * inside[of]) > 0.3) # (only what's pale all over, and ends where its stone does)
+    be = np.array([STONES[i] for i in rng.integers(0, len(STONES), kind.max() + 1)], dtype=object); be = np.array([k * np.array(t) for k, t in be], np.float32)
+    be[leave] = 1; c = c * (1 + (be[of] - 1) * (step(5, 2, off) * step(92, 120, soft(c.mean(2), 0.5) + 40 * (off == 0)))[..., None]) # (its rim too)
     lum = c.mean(2, keepdims=True); c = lum + (c - lum) * 0.95; low = soft(lum[..., 0], size / 9); c = c * (low.mean() / low)[..., None] ** 0.55
     c = (c / c.mean((0, 1))) ** 0.84; save('gravel', c / c.mean((0, 1)) * np.array((117, 115, 111), np.float32), 45) # the land's shader squares it
 

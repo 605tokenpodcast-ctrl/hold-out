@@ -35,6 +35,8 @@ const SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.355, 0.385, 0.425), vec3(0.92, 0.935, 0.955), round_ * (0.35 + 0.65 * deep)) * (0.93 + 0.14 * grit), k);
   diffuseColor.a = max(diffuseColor.a, k);
 }`;
+/** Cut boughs fade to a dull olive, and it's dark in between their twigs. */
+export const FADED = `{ float l = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)); diffuseColor.rgb = diffuseColor.r > diffuseColor.g ? diffuseColor.rgb : mix(diffuseColor.rgb, l * vec3(0.98, 1.06, 0.56), 0.68) * (0.64 + 0.48 * smoothstep(0.01, 0.10, l)); }\n`;
 /** Added to the place across the picture of boughs that lie in the dry. */
 export const DRY = 2;
 /** A place on the picture runs from 0 to 1, so past that there's room to say it's dry (`DRY`), and one material does for a roof and the bed under it. */
@@ -49,11 +51,16 @@ const ASIDE = '(step(0.4395, vMapUv.y) * (1.0 - step(0.7031, vMapUv.x) * step(0.
 /** `bumps`: with their own relief, which is for near by. `sheltered`: some of them may be dry. `tree`: a grown tree's, which have a picture of their own. */
 export function needleMat(p: Patch, bumps = true, sheltered = false, tree = false) {
   const more: Partial<Patch> = sheltered ? SHELTERED : {}, snow = SNOW.replace('ASIDE', tree ? ASIDE : '0.0');
-  return patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(tree ? 'spruces' : 'needles'), ...(bumps ? relief(tree ? 'spruces_n' : 'needles_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }), { full: 0,
+  const mat = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(tree ? 'spruces' : 'needles'), ...(bumps ? relief(tree ? 'spruces_n' : 'needles_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }), { full: 0,
     ...p, ...more, soft: true, uniforms: { uLoad: { value: picture(tree ? 'spruces_s' : 'needles_s') }, ...p.uniforms }, pars: `uniform sampler2D uLoad;${more.pars ?? ''}`,
     // Needles shade each other: what lies deep in a bough gets little of the sun, and next to none comes through.
     through: 0.2, light: 'max(ndl, 0.0) * clamp(0.25 + 5.0 * dot(material.diffuseColor, vec3(0.333)), 0.25, 1.0)',
     // The dark grey green of spruces in Alaska; cut boughs laid about a camp are a little fresher. The beard lichen on the bare twigs is a yellower green, or in the shade it takes the sky's blue whole.
-    color: `diffuseColor.rgb *= ${sheltered ? 'vec3(1.80, 1.62, 1.42)' : 'vec3(1.87, 1.44, 1.38)'};${tree ? ' if (vMapUv.y > 0.822 && vMapUv.x < 0.49) diffuseColor.rgb *= vec3(1.42, 1.28, 0.66);' : ''}\n${NEAR}\n${sheltered ? `if (vDry < 0.5) { ${snow} }` : snow}`,
+    color: `diffuseColor.rgb *= ${sheltered ? 'vec3(1.80, 1.62, 1.42)' : 'vec3(1.87, 1.44, 1.38)'};${tree ? ' if (vMapUv.y > 0.822 && vMapUv.x < 0.49) diffuseColor.rgb *= vec3(1.42, 1.28, 0.66);' : ''}\n${sheltered ? FADED : ''}${NEAR}\n${sheltered ? `if (vDry < 0.5) { ${snow} }` : snow}`,
   });
+  if (sheltered) { // You stand right by these, and a smooth copy of their picture makes cedar of spruce: where each picture is laid over the ones before (frame.ts) it's looked up a size finer, needles and all.
+    const make = mat.onBeforeCompile;
+    mat.onBeforeCompile = (sh, r) => { make.call(mat, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, uSheen > 0.5 ? -1.0 : 0.0);'); };
+  }
+  return mat;
 }

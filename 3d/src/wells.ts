@@ -4,7 +4,7 @@
  * down the snow went (pressed.ts), so the ground itself has the shape, with its own light and shade. Looks only: where that isn't drawn, nor is this.
  */
 import * as THREE from 'three';
-import { INTO, intoSnow, type Bearing } from './snowmap';
+import { INTO, ORDER, intoSnow, type Bearing } from './snowmap';
 
 /** What stands in the snow: where (metres over the map), and half how thick it is. */
 export interface Foot { x: number; z: number; r: number }
@@ -20,9 +20,10 @@ const FRAG = `varying vec2 at; varying vec4 g, w;
   void main() {
     if ( w.w > 0.0 ) {
       // Against a wall: highest a hand from it, where the wind turns back, and out from there in a long soft slope, here further and there less. (w: which way it runs, half how long, how high)
-      vec2 p = g.xy + at; float along = dot( at, w.xy ), off = dot( at, vec2( -w.y, w.x ) ), n = vn( p * 1.3 ), m = vn( p * 3.7 + 5.0 ), wide = ${OUT} * ( 0.5 + 0.5 * n ), over = max( abs( along ) - w.z, 0.0 );
-      float fall = clamp( 1.0 - ( max( off - 0.07, 0.0 ) + over * 1.6 ) / wide, 0.0, 1.0 );
-      gl_FragColor = vec4( 0.0, w.w * ( 0.6 + 0.55 * n + 0.22 * ( m - 0.5 ) ) * fall * fall * ( 1.5 - 0.5 * fall ) * smoothstep( -0.16, 0.05, off ) * mix( 1.0, smoothstep( -0.03, 0.09, off ), 0.35 ), 0.0, 1.0 ); return;
+      vec2 p = g.xy + at; float along = dot( at, w.xy ), off = dot( at, vec2( -w.y, w.x ) ), n = vn( p * 1.3 ), m = vn( p * 3.7 + 5.0 ), wide = ${OUT} * ( 0.66 + 0.34 * n );
+      // Toward the ends of it the wind gets round, and it runs out long and low before the corner.
+      float fall = clamp( 1.0 - max( off - 0.07, 0.0 ) / wide, 0.0, 1.0 ) * smoothstep( -0.12, min( w.z, 1.1 ), w.z - abs( along ) + 0.25 * ( m - 0.5 ) );
+      gl_FragColor = vec4( 0.0, w.w * ( 0.72 + 0.36 * n + 0.1 * ( m - 0.5 ) ) * fall * fall * ( 1.5 - 0.5 * fall ) * smoothstep( -0.16, 0.05, off ) * mix( 1.0, smoothstep( -0.03, 0.09, off ), 0.35 ), 0.0, 1.0 ); return;
     }
     // (g: where it is, how thick, and how deep the moat goes)
     float odd = h21( floor( g.xy * 8.0 ) ), way = 0.7 + 0.9 * ( odd - 0.5 ), d = length( at ); vec2 lee = vec2( cos( way ), sin( way ) ), p = g.xy + at;
@@ -35,23 +36,25 @@ const FRAG = `varying vec2 at; varying vec4 g, w;
 
 export class Wells {
   readonly inks: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>; snow: Bearing | null = null;
+  /** Goes up each time they're laid again. */
+  rev = 0;
   private foot: THREE.InstancedBufferAttribute; private wall: THREE.InstancedBufferAttribute; private was = '';
   constructor(private max = 96) {
     const g = new THREE.InstancedBufferGeometry(), plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); g.setAttribute('position', plane.attributes.position); g.setIndex(plane.index);
-    g.setAttribute('foot', this.foot = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4)); g.setAttribute('wall', this.wall = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4)); g.instanceCount = 0; this.inks = new THREE.Mesh(g, intoSnow({}, VERT, FRAG));
+    g.setAttribute('foot', this.foot = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4)); g.setAttribute('wall', this.wall = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4)); g.instanceCount = 0; this.inks = new THREE.Mesh(g, intoSnow({}, VERT, FRAG)); this.inks.renderOrder = ORDER.heaped;
   }
   /** Who stands in it now, and how much lies there, 0 to 1 (0: none of them leaves anything). Lays them again only if that's changed, or `anew`. */
   lay(feet: readonly Foot[], walls: readonly Wall[], lies: number, anew = false) {
     if (!this.snow) return;
-    const now = this.snow.on && lies ? `${lies}|${feet.map((f) => `${f.x.toFixed(2)},${f.z.toFixed(2)},${f.r}`).join(' ')}|${walls.map((w) => [...w.from, ...w.to, w.high].map((v) => v.toFixed(2)).join()).join(' ')}` : ''; if (now === this.was && !anew) return; this.was = now;
+    const now = this.snow.on && lies ? `${lies}|${feet.map((f) => `${f.x.toFixed(2)},${f.z.toFixed(2)},${f.r}`).join(' ')}|${walls.map((w) => [...w.from, ...w.to, w.high].map((v) => v.toFixed(2)).join()).join(' ')}` : ''; if (now === this.was && !anew) return; this.was = now; this.rev++;
     this.snow.begin(); let n = 0;
     if (now) for (const { from: [x, z], to: [u, v], high } of walls) {
       const long = Math.hypot(u - x, v - z), dx = (u - x) / long, dz = (v - z) / long; if (n === this.max || long < 0.1) continue;
-      for (let i = 0, k = Math.ceil(long); i <= k; i++) this.snow.take(x + (u - x) * i / k - dz * 0.4, z + (v - z) * i / k + dx * 0.4, 0.7); // (it only rises, so it needs no room under it)
+      for (let i = 0, k = Math.ceil(long); i <= k; i++) this.snow.rise(x + (u - x) * i / k - dz * 0.45, z + (v - z) * i / k + dx * 0.45, 0.75);
       this.foot.setXYZW(n, (x + u) / 2, (z + v) / 2, 0, 0); this.wall.setXYZW(n++, dx, dz, long / 2, high * lies);
     }
     if (now) for (const { x, z, r } of feet) {
-      if (n === this.max) break; const room = this.snow.take(x, z, r + PAST); if (!room) continue;
+      if (n === this.max) break; const room = this.snow.take(x, z, r + PAST); if (!room) continue; this.snow.rise(x, z, 0.4); // (for its lip)
       this.wall.setXYZW(n, 1, 0, 0, 0); this.foot.setXYZW(n++, x, z, r, Math.min(room, (0.07 + Math.min(r, 0.09) * 1.1) * lies));
     }
     this.inks.geometry.instanceCount = n; this.foot.needsUpdate = this.wall.needsUpdate = true;

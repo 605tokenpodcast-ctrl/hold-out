@@ -23,7 +23,10 @@ export const heaped = (px?: Uint8Array) => ({
       float patchy = vnoise(vWP.xz * 2.3 + vWP.y * 1.7 + 2.0), few = vnoise(vWP.zx * 5.1 - vWP.y * 4.0); hOn = smoothstep(-0.03, 0.03, 0.86 + 0.5 * (patchy - 0.35) + 0.3 * (few - 0.5) - hL.g);
       vec3 dry = mix(mix(vec3(0.36, 0.225, 0.115), vec3(0.25, 0.15, 0.08), few), mix(vec3(0.17, 0.105, 0.06), vec3(0.34, 0.25, 0.16), smoothstep(0.75, 1.15, hL.r)), smoothstep(0.0, 0.45, hL.g + 0.25 * (patchy - 0.5)));
       // (what lies deepest is in the shade of what's over it)
-      diffuseColor.rgb = mix(diffuseColor.rgb * 0.8, dry * hL.r * 2.5 * (1.0 - 0.45 * smoothstep(0.1, 0.9, hL.g)) * min(1.15, 4.5 * dot(vColor.rgb, vec3(0.5, 0.4, 0.1))), hOn); }`,
+      diffuseColor.rgb = mix(diffuseColor.rgb * 0.8, dry * hL.r * 2.5 * (1.0 - 0.45 * smoothstep(0.1, 0.9, hL.g)) * min(1.15, 4.5 * dot(vColor.rgb, vec3(0.5, 0.4, 0.1))), hOn);
+      // Below the sheet that lies over its back, snow is held on the leaves that lie proud and level enough, in patches: whole leaves are white, and the dark between them stays.
+      if (uSnow > 0.25) { float held = smoothstep(0.0, 0.10, normalize(vWN).y * 1.15 - 0.50 + 0.75 * (patchy - 0.4) + 0.40 * (few - 0.5) - 0.38 * hL.g) * smoothstep(0.25, 0.75, uSnow) * (1.0 - 0.6 * uThaw);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.85, 0.91) * (0.86 + 0.14 * hL.r), held); hOn *= 1.0 - 0.55 * held; } }`,
   flat: 'hOn',
   // Each leaf lies on the one under it, and is a little tilted: its edge catches the light or stands in its own shade.
   bump: `{ float near = 0.005 * (1.0 - smoothstep(4.0, 13.0, length(vViewPosition))) * faceDirection; if (near != 0.0) {

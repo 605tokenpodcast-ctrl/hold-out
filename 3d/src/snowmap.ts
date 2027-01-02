@@ -31,6 +31,11 @@ export const LEFT_FLAT = `uniform vec3 pressHere; float leftFlat( vec2 at, float
 
 /** From over the map into one of the pictures, for what draws there: the higher of two that overlap stays. */
 export const INTO = 'uniform vec3 win; vec4 into( vec2 at ) { return vec4( ( at - win.xy ) / win.z * 2.0 - 1.0, 0.0, 1.0 ); }';
+/** How far before ground that isn't drawn so what's heaped up has run out (metres). */
+export const RIM = 0.4;
+/** Takes off what has been drawn so far, over each such square (`rim`: its middle, half its size) and for that far round it. What's drawn into the pictures goes in this order: what's heaped up, this, and what goes down. */
+export const ORDER = { heaped: -2, rim: -1 };
+export const rimOff = () => { const m = intoSnow({}, `${INTO} attribute vec3 rim; varying vec3 o; void main() { o = vec3( position.xz * 2.0 * ( rim.z + ${RIM} * step( 1e-4, rim.z ) ), rim.z ); gl_Position = into( rim.xy + o.xy ); }`, `varying vec3 o; void main() { gl_FragColor = vec4( smoothstep( 0.0, ${RIM}, length( max( abs( o.xy ) - o.z, 0.0 ) ) ) ); }`); m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.ZeroFactor; m.blendDst = THREE.SrcColorFactor; return m; };
 export const intoSnow = (uniforms: Record<string, THREE.IUniform>, vertexShader: string, fragmentShader: string) => new THREE.ShaderMaterial({
   uniforms: { ...uniforms, win: { value: new THREE.Vector3() } }, vertexShader, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, transparent: true, side: THREE.DoubleSide,
   blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
@@ -43,4 +48,6 @@ export interface Bearing {
   begin(): void;
   /** One is laid at a place, reaching so far (metres): how deep it can go (metres), or 0 if it has to lie flat. */
   take(x: number, z: number, r: number): number;
+  /** Something that only heaps it up is laid there. It needs no room under it: it goes on whatever of that ground is drawn so, and runs out where the rest begins. */
+  rise(x: number, z: number, r: number): void;
 }

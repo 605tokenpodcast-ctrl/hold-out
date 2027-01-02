@@ -12,7 +12,7 @@ import { Tile } from '../../src/sim/world';
 import { FIRES } from './firemarks';
 import { S, clamp, patch, type Patch } from './kit';
 import { CUTS, isLake, type Land } from './land';
-import { DOWN, EDGE, FAR, NEAR, P, asks, type Bearing } from './snowmap';
+import { DOWN, EDGE, FAR, NEAR, ORDER, P, asks, rimOff, type Bearing } from './snowmap';
 
 const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
 /** How far off the ground's finer pieces are drawn, a little further than they're needed. */
@@ -43,7 +43,7 @@ const PIECE = {
 
 /** How a spot of it is lit: how steep it is, how much of the sky it sees past what stands round it, and whether that stands in a light's way. */
 const PIT = {
-  pars: `${DOWN} uniform float uLies; float gStir = 0.0, gHigh = 0.0, gSky = 1.0; vec2 gLean = vec2(0.0); vec3 gRound = vec3(0.0);
+  pars: `${DOWN} uniform float uLies; float gStir = 0.0, gHigh = 0.0, gSky = 1.0, gHeap = 0.0; vec2 gLean = vec2(0.0); vec3 gRound = vec3(0.0);
     float past(vec3 way) {
       if (gStir <= 0.0) return 1.0;
       vec3 w = (vec4(way, 0.0) * viewMatrix).xyz, n = normalize(vWN); float f = max(length(w.xz), 1e-3); vec2 d = w.xz / f; if (w.y <= 0.0) return 1.0;
@@ -62,6 +62,7 @@ const PIT = {
       float even = 0.85 * smoothstep(0.012, 0.04, -pressed(p, 0.05)); gLean = vec2(0.0); for (int i = 0; i < 2; i++) { float s = i == 0 ? e : e + 0.026; gLean += (i == 0 ? 1.0 - even : even) * vec2(pressed(p + vec2(s, 0.0), wide) - pressed(p - vec2(s, 0.0), wide), pressed(p + vec2(0.0, s), wide) - pressed(p - vec2(0.0, s), wide)) / (2.0 * s); }
       // (Seen from above a wall is a line, so all there is about it runs straight down it in streaks. Snow breaks in crumbs, which differ with the height too; but none so steep that a sunlit wall would be dark there.)
       float y = vWP.y, l = length(gLean); gLean += 0.35 * l * smoothstep(0.4, 1.4, l) * (vec2(vnoise(p * 41.0 + y * vec2(37.0, -29.0)), vnoise(p.yx * 41.0 + y * vec2(-33.0, 39.0) + 9.0)) - 0.5); gLean *= min(1.0, 3.5 / max(length(gLean), 1e-4));
+      if (gHigh > 0.002) gHeap = smoothstep(0.002, 0.02, gHigh) * length(vec2(pressed(p + vec2(0.09, 0.0), 0.07) - pressed(p - vec2(0.09, 0.0), 0.07), pressed(p + vec2(0.0, 0.09), 0.07) - pressed(p - vec2(0.0, 0.09), 0.07))) / 0.18; // (how steep it is as a whole)
       gSky = 0.0; for (int i = 0; i < 6; i++) {
         float a = float(i) * 1.0472 + 0.35; vec2 d = vec2(cos(a), sin(a)); float t = max((pressed(p + d * 0.13, 0.06) - gHigh) / 0.13, (pressed(p + d * 0.34, 0.16) - gHigh) / 0.34);
         if (away < 9.0) t = max(t, (pressed(p + d * 0.045, 0.022) - gHigh) / 0.045); t = max(t, 0.0); gSky += 1.0 / (1.0 + t * t) / 6.0;
@@ -73,8 +74,8 @@ const PIT = {
   }`,
   // Packed, it's a little darker; and the light that has been through snow is bluer the deeper it went.
   // The crumbs along its rim stand steep, but they're small and light goes through them: with all of that slope they'd catch the light as a white
-  // fringe, and the hole would look like a lump.
-  after: `if (gStir > 0.0) { gLie += gLean * min(1.0, mix(0.25, 3.5, smoothstep(0.0, 0.09, -gHigh)) / max(length(gLean), 1e-4)); float into = clamp(-gHigh / 0.3, 0.0, 1.0); diffuseColor.rgb *= mix(vec3(1.0), vec3(0.79, 0.86, 0.945), sqrt(into) * 0.75 * gCover); }`,
+  // fringe, and the hole would look like a lump. (Not so a whole bank of it: that's lit by its slope, or it would start with an edge.)
+  after: `if (gStir > 0.0) { gLie += gLean * min(1.0, (mix(0.25, 3.5, smoothstep(0.0, 0.09, -gHigh)) + gHeap) / max(length(gLean), 1e-4)); float into = clamp(-gHigh / 0.3, 0.0, 1.0); diffuseColor.rgb *= mix(vec3(1.0), vec3(0.79, 0.86, 0.945), sqrt(into) * 0.75 * gCover); }`,
   glow: `if (gStir > 0.0) outgoingLight *= mix(vec3(0.36, 0.44, 0.56), vec3(1.0), mix(1.0, gSky * mix(0.6, 1.0, gSky), gCover)); if (gStir > 0.0) outgoingLight += diffuseColor.rgb * RECIPROCAL_PI * gRound * vec3(0.055, 0.08, 0.125) * (1.0 - gSky) * gCover;`,
 };
 
@@ -109,16 +110,23 @@ const nearFire = (x: number, z: number) => { let k = 1; for (const f of FIRES.me
 /** One of those who leave marks (Marks, Grooves). */
 export class Layer implements Bearing {
   readonly at = new Set<number>();
+  /** Those of them something's heaped up on. */
+  readonly heaped = new Set<number>();
   constructor(private of: Pressed) {}
   get on() { return this.of.on; }
   /** All of it is about to be laid again. */
-  begin() { this.at.clear(); this.of.stale(); }
+  begin() { this.at.clear(); this.heaped.clear(); this.of.stale(); }
   /** A mark is laid at a place, reaching so far (metres). How deep it can go (metres): 0, and it lies flat, on ice, drifts and the like. */
   take(x: number, z: number, r: number): number {
     if (!this.of.on) return 0;
     const W = this.of.wide, a = Math.floor((x - r) / CELL), b = Math.floor((x + r) / CELL), c = Math.floor((z - r) / CELL), d = Math.floor((z + r) / CELL); let room = 9;
     for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) room = Math.min(room, this.of.roomAt(i, j, x - r, z - r, x + r, z + r)); if (room < 0.004) return 0;
     for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) this.at.add(j * W + i); return room;
+  }
+  /** Something's heaped up there, as far as the ground is drawn so (`rim`). */
+  rise(x: number, z: number, r: number) {
+    if (!this.of.on) return; const W = this.of.wide;
+    for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) { this.at.add(j * W + i); this.heaped.add(j * W + i); }
   }
 }
 
@@ -139,7 +147,15 @@ export class Pressed {
   constructor(private g: Game, private land: Land, private other: (x: number, y: number) => boolean) {
     this.wide = g.world.w * 2; this.material = pressedGround(land.spec);
     // (Never seen: it's here so that the pieces' shader is made with all the others at the start (World3D.makeShaders), also where the pace only gets to them later on.)
-    const first = new THREE.Mesh(piece(1), this.material); first.geometry.instanceCount = 1; first.visible = false; first.receiveShadow = true; first.frustumCulled = false; this.group.add(this.first = first);
+    this.ink(this.rim); const first = new THREE.Mesh(piece(1), this.material); first.geometry.instanceCount = 1; first.visible = false; first.receiveShadow = true; first.frustumCulled = false; this.group.add(this.first = first);
+  }
+  /** The squares next to those something's heaped up on that aren't drawn finely: it has to have run out before them, or it would end in a cut. */
+  private rim = rims(); private rimmed = '';
+  private rims(now: Set<number>) {
+    const W = this.wide, out = new Set<number>(); for (const l of this.layers) for (const s of l.heaped) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const q = s + b * W + a; if (!now.has(q)) out.add(q); }
+    const key = [...out].join(); if (key === this.rimmed) return; this.rimmed = key; this.dirty = true;
+    const at = this.rim.geometry.attributes.rim as THREE.InstancedBufferAttribute; let n = 0; for (const s of out) if (n < at.count) at.setXYZ(n++, (s % W + 0.5) * CELL, (Math.floor(s / W) + 0.5) * CELL, CELL / 2);
+    if (!n) at.setXYZ(n++, 0, 0, 0); (this.rim.geometry as THREE.InstancedBufferGeometry).instanceCount = n; at.needsUpdate = true; // (one of no size is always drawn, so its shader is made at the start)
   }
   layer(): Layer { const l = new Layer(this); this.layers.push(l); return l; }
   /** Something that draws marks into the snow (`intoSnow`). */
@@ -221,7 +237,7 @@ export class Pressed {
     const cut = want.filter((q) => this.cut(q.s)); if (cut.length > CUT) { cut.sort((a, b) => a.d - b.d); const over = new Set(cut.slice(CUT)); want.splice(0, want.length, ...want.filter((q) => !over.has(q))); }
     const now = new Set(want.map((q) => q.s)); for (const s of [...this.fine.keys()]) if (!now.has(s)) this.give(s);
     for (const { s } of want) if (!this.fine.has(s)) { const d = new Float32Array(KNOWN * (this.cut(s) ? BITS : 1)); this.fine.set(s, d); this.ask(s, d); this.land.hole(s, true); }
-    const many = this.mesh.map(() => 0);
+    this.rims(now); const many = this.mesh.map(() => 0);
     // (One with no size to it is always drawn, or the shader would be made at the first print.)
     const small = this.bits.map(() => 0); for (const m of this.mesh) { this.about(m, 'sq').setXYZ(0, 0, 0, -1); }
     many[many.length - 1] = 1;
@@ -250,9 +266,16 @@ export class Pressed {
     }
     for (let k = 0; k < 4; k++) { this.land.corner(i + (k & 1), j + (k >> 1), D, 0); to.set([D[0], D[1], D[3], inOne(D[8], D[9], D[10])], k * 4); to.set(D.subarray(4, 8), 16 + k * 4); }
   }
+  /** Whether snow's heaped up at a point in tiles against what stands there. */
+  banked(x: number, y: number) { const i = Math.floor(x * 2), j = Math.floor(y * 2), s = j * this.wide + i; return this.on && this.layers.some((l) => l.heaped.has(s)) && this.room(i, j) > 0; }
   /** How many squares are drawn finely now. */
   get count() { return this.fine.size; }
-  dispose() { this.drop(); this.first.geometry.dispose(); this.material.dispose(); for (const m of this.inked) m.dispose(); P.here.value.z = 0; P.down.value = null; }
+  dispose() { this.drop(); this.rim.geometry.dispose(); this.first.geometry.dispose(); this.material.dispose(); for (const m of this.inked) m.dispose(); P.here.value.z = 0; P.down.value = null; }
+}
+
+function rims(most = 400) {
+  const g = new THREE.InstancedBufferGeometry(), plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); g.setAttribute('position', plane.attributes.position); g.setIndex(plane.index);
+  g.setAttribute('rim', new THREE.InstancedBufferAttribute(new Float32Array(most * 3), 3)); g.instanceCount = 1; const m = new THREE.Mesh(g, rimOff()); m.renderOrder = ORDER.rim; return m;
 }
 
 /** A square of so many steps a side, 1 across, with a hem hanging from its edges (`y` 1 there) that hides the hairline between it and a neighbour cut coarser. `size`: how much of a square it is across. */
