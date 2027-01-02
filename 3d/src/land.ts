@@ -715,12 +715,14 @@ export class Land {
           // The lakes there are fed by glaciers, whose rock, ground as fine as flour, hangs in the water: clear over the stones by the shore, then turquoise, then deep teal.
           vec3 water = mix(vec3(0.090, 0.110, 0.080), vec3(0.040, 0.135, 0.130), smoothstep(0.05, 0.9, depth));
           water = mix(water, vec3(0.017, 0.105, 0.118), smoothstep(0.7, 2.6, depth));
+          if (uCreek > 0.5) water = mix(vec3(0.052, 0.054, 0.032), vec3(0.022, 0.034, 0.024), smoothstep(0.1, 0.9, depth)); // a creek out of the woods carries none of that: it's clear, and brown as weak tea where it's deep
           water *= 0.62 + 0.38 * smoothstep(0.02, 0.45, uSunCol.g); // it's the sun going down into it that makes it glow: under cloud it's duller
           #ifdef TONE_MAPPING
             water *= mix(vec3(1.0), vec3(0.97, 0.39, 0.32), min(floor(mod(toneMappingExposure, 1024.0) / 16.0) / 32.0, 1.0)); // by night, and by a fire's light, next to none of that shows
           #endif
           // How much of the bed it hides goes by how far you look through it: at a slant half as far again as straight down.
           float a = 1.0 - exp(-1.25 * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y));
+          if (uCreek > 0.5) a = 1.0 - (1.0 - a) * mix(1.0, mix(0.42, 0.86, view.y), smoothstep(0.02, 0.12, depth)); // (and a bed seen through water is darker than the same stones dry, the more so at a slant: the light spreads as it comes out)
           if (uCreek < 0.5) {
             // Small waves run up the shore: a broken line of foam, and another on its way in behind it.
             float run = uTime * (0.5 + 0.35 * uSkyWind) + vWP.x * 0.35 + vWP.z * 0.28 + slow * 5.0, lap = 0.035 + 0.03 * sin(run);
@@ -823,7 +825,9 @@ export class Land {
         if (wNet > 0.0) outgoingLight += uSunCol * vec3(0.20, 0.18, 0.13) * wNet * min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunCol, vec3(0.33)), 0.002)); // where the sun gets to
         // What a creek shows of the sky between its banks, and thick ice of all of it; the lake's own is laid on last.
         if (uCreek > 0.5 || uIce > 1.5) { float up = max(reflect(-view, wN).y, 0.0); vec2 top = wOpen > 0.5 ? mix(vec2(0.05, 0.17), vec2(0.34, 0.78), clamp(0.55 * (texture2D(uMarks, (vWP.xz + vec2(6.0, 2.0)) / uSize).a + texture2D(uMarks, (vWP.xz + vec2(-2.0, 6.0)) / uSize).a + texture2D(uMarks, (vWP.xz - vec2(6.0, 2.0)) / uSize).a + texture2D(uMarks, (vWP.xz + vec2(2.0, -6.0)) / uSize).a), 0.0, 1.0)) : vec2(0.05, 0.17); // (in the woods there's little sky over it)
-          outgoingLight = mix(outgoingLight, mix(uSky * mix(vec3(0.30, 0.34, 0.31), vec3(0.040, 0.050, 0.030), clamp(top.x * 4.0 - 0.2, 0.0, 1.0)), mix(uSky, uZen, smoothstep(0.05, 0.6, up)) * (1.0 - clamp((top.x - 0.05) * 2.0, 0.0, 0.6)), max(smoothstep(top.x, top.y, up), 1.0 - wOpen)), clamp(wFres, 0.0, 1.0)); }
+          // What stands on the far bank shows in it upside down: crowns and the gaps between them, where the way back from the water meets them.
+          if (wOpen > 0.5) { vec3 b = reflect(-view, wN); vec2 hit = vWP.xz + b.xz / max(length(b.xz), 0.05) * 7.0; float crowns = vnoise(hit * 0.55) * 0.6 + vnoise(hit * 1.7 + 7.0) * 0.4; top += (crowns - 0.42) * vec2(0.42, 0.34) * smoothstep(0.05, 0.16, top.x) + 0.05; top.x = max(top.x, 0.03); top.y = max(top.y, top.x + 0.06); }
+          outgoingLight = mix(outgoingLight, mix(uSky * mix(vec3(0.150, 0.140, 0.085), vec3(0.030, 0.040, 0.024), clamp(top.x * 4.0 - 0.2, 0.0, 1.0)), mix(uSky, uZen, smoothstep(0.05, 0.6, up)) * (1.0 - clamp((top.x - 0.05) * 2.0, 0.0, 0.6)), max(smoothstep(top.x, top.y, up), 1.0 - wOpen)), clamp(wFres, 0.0, 1.0)); }
         float tight = mix(180.0, 1.0 / (0.0024 + 1.6 * wBlur * wBlur), wOpen); wGlint = uSunCol * pow(max(0.0, dot(wN, h)), tight) * mix(0.8 * clamp(wFres * 3.0, 0.0, 1.0), 0.0053 * tight, wOpen);
         outgoingLight += wGlint;
         // #140: on a moonlit night the open water keeps a faint broad sheen toward the moon, so the shore edge reads.
