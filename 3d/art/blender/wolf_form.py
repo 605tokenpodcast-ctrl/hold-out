@@ -91,10 +91,14 @@ def col_wolf(p, n):
     # Buff flanks fading to cream below, the black-tipped saddle over them, a pale cape behind the neck, and the neck grizzled dark above a cream front.
     c = np.tile(rgb('#9b8a75'), (len(p), 1)); c = lay(c, '#b19f88', step(0.68, 0.56, y + 0.05 * w) * 0.9); c = lay(c, '#c4b6a1', step(0.6, 0.48, y + 0.04 * w) * 0.85); c = lay(c, '#8f7453', bump(y + 0.03 * w, 0.62, 0.06) * (0.3 + 0.3 * w) * step(-0.1, 0.05, z) * step(0.32, 0.22, z) * body)
     c = lay(c, '#cbbfad', step(-0.0, -0.7, ny + 0.2 * w2) * step(0.36, 0.44, y) * body * 0.85); c = lay(c, '#bfa885', step(0.2, 0.32, z) * step(0.74, 0.64, y) * 0.65 * body)
-    neck = step(-0.3, -0.4, z + 0.25 * (y - 0.75)); c = lay(c, '#5d5650', saddle(p, w) * (0.7 + 0.2 * w2)); c = lay(c, '#2f2a28', bump(z + 0.3 * (y - 0.75) + 0.02 * w, -0.165, 0.035) * step(0.6, 0.7, y) * (0.6 + 0.3 * w2) * body); c = lay(c, '#2d2826', step(0.55, 1.0, ny + 0.2 * w) * step(0.62, 0.72, y) * body * (0.6 + 0.25 * w2))
+    neck = step(-0.3, -0.4, z + 0.25 * (y - 0.75)); c = lay(c, '#5d5650', saddle(p, w) * (0.7 + 0.2 * w2)); c = lay(c, '#2d2826', step(0.55, 1.0, ny + 0.2 * w) * step(0.62, 0.72, y) * body * (0.6 + 0.25 * w2))
     c = lay(c, '#c3bbb0', bump(z + 0.3 * (y - 0.75) + 0.02 * w, -0.255, 0.06) * step(0.52, 0.62, y) * (0.7 + 0.2 * w2) * body)
     c = lay(c, '#665b51', neck * step(0.68, 0.8, y + 0.07 * w + 0.35 * (z + 0.45)) * body * (0.8 + 0.25 * w2)); c = lay(c, '#39322e', bump(z + 0.55 * (y - 0.75) + 0.02 * w, -0.5, 0.035) * step(0.66, 0.74, y) * body * (0.4 + 0.3 * w2))
     c = lay(c, '#d6cab8', step(0.1, -0.5, n[:, 2] + 0.45 * ny + 0.15 * w) * step(-0.32, -0.46, z) * body * 0.92)                          # bib
+    # No edge of it is a line: the dark of the saddle runs out in ragged locks over the pale cape, the cape has dark locks in it, and the saddle pale ones.
+    lie = wolf_flow(p); lie = lie / np.maximum(np.linalg.norm(lie, axis=1), 1e-6)[:, None]; lock = lambda f, l, seed: (lambda k: k / k.std())(sum(noise(p + lie * l * i, f, seed) for i in range(-7, 8))); s1, s2 = lock(70, 0.009, 3), lock(110, 0.007, 9); band = bump(z + 0.3 * (y - 0.75) + 0.03 * w, -0.16, 0.06) * step(0.58, 0.72, y) * body
+    c = lay(c, '#2a2523', band * step(0.1, 1.0, s1 + 1.5 * (band - 0.45)) * 0.85); up = step(0.6, 0.72, y) * body; cape = step(-0.14, -0.2, z + 0.3 * (y - 0.75)) * step(-0.6, -0.5, z) * up
+    c = lay(c, '#37302c', cape * step(0.5, 1.3, s1) * 0.7); c = lay(c, '#cfc6b8', cape * step(0.6, 1.4, s2) * 0.5); c = lay(c, '#a5978a', saddle(p, w) * step(0.5, 1.4, s2) * 0.45 * body); c = lay(c, '#2a2523', saddle(p, w) * step(0.5, 1.4, -s1) * 0.5 * body)
     leg = step(0.5, 0.36, y + 0.03 * w) * (1 - tail); c = lay(c, '#ab9880', leg * 0.9); c = lay(c, '#c6bba9', leg * step(-0.1, 0.7, inner + 0.2 * w2) * 0.85); c = lay(c, '#94774f', leg * step(0.1, 0.8, -inner) * step(0.12, 0.2, y) * 0.35); c = lay(c, '#978064', leg * step(0.3, 0.9, n[:, 2]) * (z > 0) * step(0.1, 0.2, y) * 0.5); c = lay(c, '#c0b4a1', leg * step(0.16, 0.06, y) * 0.75)
     c = lay(c, '#887a69', tail * 0.85); c = lay(c, '#b0a28d', tail * step(0.1, -0.7, n[:, 2]) * 0.7); c = lay(c, '#4d453f', tail * step(0.1, 0.8, n[:, 2]) * (0.45 + 0.25 * w2)); c = lay(c, '#1f1b1a', tail * step(0.35, 0.26, y + 0.03 * w) * 0.92); c = lay(c, '#2b2725', tail * bump(y, 0.58, 0.045) * step(0, 0.6, n[:, 2]) * 0.6)
     # The face: a grizzled grey crown and temples, tan down the bridge of the nose, white from under the eyes over the cheeks, the lips and the chin.
@@ -108,6 +112,7 @@ def col_wolf(p, n):
     for a_, b_ in ((-0.165, 0.008), (-0.178, 0.0135), (-0.15, 0.0145), (-0.163, 0.02)): c = lay(c, '#6a5d52', hd * bump(np.hypot(oz - a_, low - b_), 0, 0.0022) * step(0.015, 0.025, qx) * 0.45)       # where the whiskers grow
     c = lay(c, '#171210', step(1.12, 0.98, np.sqrt((ox_ / 0.0225) ** 2 + ((oy - W_NOSE[1]) / 0.0165) ** 2 + ((oz - W_NOSE[2]) / 0.0165) ** 2)) * 0.94)
     grey = (c * [0.3, 0.55, 0.15]).sum(1)[:, None]; c = grey + (c - grey) * (0.66 + 0.2 * hd + 0.14 * leg)[:, None]         # a grey wolf: nearer to grey than buff
+    c = c * (1 - 0.15 * step(0.42, 0.72, (c * [0.3, 0.55, 0.15]).sum(1)))[:, None]                            # cream, not white: paler than this, the legs and the belly burn out in autumn's low sun
     return patchy(p, c, 13, 0.08)
 def col_wolf_ear(p, n):
     """Tan behind and dark along the edge, full of pale hair inside with the skin showing dark deep down."""
