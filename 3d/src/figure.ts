@@ -11,7 +11,7 @@ import { Fingers, jointed, type Hand } from './fingers';
 import { finer } from './finer';
 import { U, patch, strands, type Build } from './kit';
 import { loadLods } from './lods';
-import { DETAIL, JOINTED, groupShape, model as built, modelReady, picture, relief, ranged, seat } from './models';
+import { DETAIL, JOINTED, groupShape, model as built, modelReady, picture, relief, ranged, seat, sized } from './models';
 import { packed } from './packed';
 import { fabric } from './paint';
 import { HUNG, SKIRT, Skirted, cut, loosen, skirtShade, type Legs, type Skirt } from './skirt';
@@ -376,7 +376,7 @@ export function wearBody(b: Body, kind: 'you' | 'medic') {
   if (!s) { b.mesh.geometry = bodyShape(kind); return; }
   if (s.bones[0] !== BONES[0].name || s.bones.some((n, i) => n !== BONES[i].name)) seat(s, BONES.map((q) => q.name));
   const medic = kind === 'medic', detail = () => DETAIL.least, plain = { value: 0 }, own = (m: THREE.Material) => { b.mats.push(m); return m; };
-  const more = (g: THREE.BufferGeometry, m: THREE.Material, shade: boolean, plain?: { value: number }) => { const o = ranged(new THREE.SkinnedMesh(g, own(m)), detail, 9, plain); o.bind(b.mesh.skeleton, b.mesh.bindMatrix); o.castShadow = shade; o.receiveShadow = true; o.frustumCulled = false; b.mesh.add(o); b.more.push(o); };
+  const more = (g: THREE.BufferGeometry, m: THREE.Material, shade: boolean, plain?: { value: number }) => { const o = ranged(sized(new THREE.SkinnedMesh(g, own(m))), detail, 9, plain); o.bind(b.mesh.skeleton, b.mesh.bindMatrix); o.castShadow = shade; o.receiveShadow = true; o.frustumCulled = false; b.mesh.add(o); b.more.push(o); };
   const hat = medic && built('medic');
   if (hat) { seat(hat, BONES.map((q) => q.name)); const far = { value: 0 }, g = made.get('headgear') ?? groupShape(hat.groups.get('headgear')!); made.set('headgear', g); more(g, madeHelmet(far), true, far); }
   if (medic && !hat && sculpted) more(kitShape(), b.mat, true); else b.mat.dispose();
@@ -407,7 +407,7 @@ function kitShape(): THREE.BufferGeometry {
 
 export interface Body { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; mat: THREE.Material; wear: Wear; skin: Skin; /** What else is drawn of it, and all its materials. */ more: THREE.SkinnedMesh[]; mats: THREE.Material[]; made: boolean; /** Its fingers, left and right. */ hands: Fingers[]; /** Creases at its elbows and knees (./creases.ts). */ folds: Creases; /** The skirt of its coat, once it's the one built in Blender. */ skirt?: Skirted; /** What a medic's skin is dyed, if not left as the picture has it. */ tan?: number }
 export function makeBody(kind: 'you' | 'medic'): Body {
-  const wear: Wear = { frost: { value: 0 }, wet: { value: 0 }, thin: { value: 0 }, mitt: { value: 0 }, garb: garbU() }, mat = cloth(wear), mesh = new THREE.SkinnedMesh(bodyShape(kind), mat);
+  const wear: Wear = { frost: { value: 0 }, wet: { value: 0 }, thin: { value: 0 }, mitt: { value: 0 }, garb: garbU() }, mat = cloth(wear), mesh = sized(new THREE.SkinnedMesh(bodyShape(kind), mat));
   const bones = BONES.map((b) => { const o = new THREE.Bone(); o.name = b.name; return o; });
   BONES.forEach((b, i) => { if (b.parent < 0) { bones[i].position.copy(b.at); mesh.add(bones[i]); } else { bones[i].position.copy(b.at).sub(BONES[b.parent].at); bones[b.parent].add(bones[i]); } });
   const hands = HANDS.map((h, i) => new Fingers(h, bones[BONE[i ? 'handR' : 'handL']], i ? 'R' : 'L'));
