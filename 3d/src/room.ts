@@ -165,7 +165,7 @@ export class RoomMats {
     this.pack = duffMat(tex, 'room-pack', { ...rime, snow: false, color: frosted }); this.pack.side = THREE.FrontSide;
     // The boughs' undersides, dried brown by the fire.
     this.bough = patch(new THREE.MeshLambertMaterial({ map: tex.thatch, normalMap: tex.thatchN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-bough', color: frosted });
-    const H = heaped(tex.strewn); this.heap = duffMat(tex, 'room-heap', { ...H, uniforms: { ...rime.uniforms, ...H.uniforms }, pars: rime.pars + H.pars, snow: false, wet: 0, color: H.color + frosted }); this.heap.side = THREE.FrontSide;
+    const H = heaped(tex.strewn, true); this.heap = duffMat(tex, 'room-heap', { ...H, uniforms: { ...rime.uniforms, ...H.uniforms }, pars: rime.pars + H.pars, snow: false, wet: 0, color: H.color + frosted }); this.heap.side = THREE.FrontSide;
     this.floor = duffMat(tex, 'room-floor', { ...rime, snow: false, color: 'diffuseColor.rgb *= 1.0 - 0.6 * uDamp * smoothstep(0.55, 0.75, vnoise(vWP.xz * 1.6 + 9.0)); if (uLie.x > 0.0) ' + frosted });
   }
   flame(i: number) { return this.flames[i] ??= new Flame(i + 1, this.tex.flame, this.draft, this.blow); }

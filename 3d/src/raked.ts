@@ -15,21 +15,22 @@ const strewnTex = (px: Uint8Array = new Uint8Array([128, 128])) => {
 export const freeHeaped = () => laidOut?.dispose();
 const K = (1 / CARPET).toFixed(4);
 /** For duffMat (camp.ts): what a heap of leaves wears over the forest floor. One side's picture at each place, never two through each other, or the leaves would be ghosts; where one goes over into the next wanders. */
-export const heaped = (px?: Uint8Array) => ({
+/** (`under`: seen from inside, an arm's length off: smaller, darker, and behind the single ones that make the wall there.) */
+export const heaped = (px?: Uint8Array, under = false) => ({
   uniforms: { uHeap: { value: strewnTex(px) } },
   pars: `uniform sampler2D uHeap; vec2 hP, hX, hY; vec2 hL; float hOn;
-    vec2 hAt(vec3 p, int s) { return (s == 0 ? p.zy + 0.37 : s == 1 ? p.xz : p.xy + 0.71) * ${K}; }`,
+    vec2 hAt(vec3 p, int s) { return (s == 0 ? p.zy + 0.37 : s == 1 ? p.xz : p.xy + 0.71) * ${under ? (1.5 / CARPET).toFixed(4) : K}; }`,
   color: `{ vec3 a = abs(normalize(vWN)) + 0.22 * vec3(vnoise(vWP.zy * 9.0), vnoise(vWP.xz * 9.0 + 3.0), vnoise(vWP.xy * 9.0 + 7.0)); int s = a.y > max(a.x, a.z) ? 1 : a.x > a.z ? 0 : 2; hP = hAt(vWP, s); hX = hAt(vWP + dFdx(vWP), s) - hP; hY = hAt(vWP + dFdy(vWP), s) - hP; hL = textureGrad(uHeap, hP, hX, hY).rg;
       float patchy = vnoise(vWP.xz * 2.3 + vWP.y * 1.7 + 2.0), few = vnoise(vWP.zx * 5.1 - vWP.y * 4.0); hOn = smoothstep(-0.03, 0.03, 0.86 + 0.5 * (patchy - 0.35) + 0.3 * (few - 0.5) - hL.g);
       vec3 dry = mix(mix(vec3(0.36, 0.225, 0.115), vec3(0.25, 0.15, 0.08), few), mix(vec3(0.17, 0.105, 0.06), vec3(0.34, 0.25, 0.16), smoothstep(0.75, 1.15, hL.r)), smoothstep(0.0, 0.45, hL.g + 0.25 * (patchy - 0.5)));
       // (what lies deepest is in the shade of what's over it)
-      diffuseColor.rgb = mix(diffuseColor.rgb * 0.8, dry * hL.r * 2.5 * (1.0 - 0.45 * smoothstep(0.1, 0.9, hL.g)) * min(1.15, 4.5 * dot(vColor.rgb, vec3(0.5, 0.4, 0.1))), hOn);
+      diffuseColor.rgb = mix(diffuseColor.rgb * 0.8, dry * hL.r * 2.5 * (1.0 - 0.45 * smoothstep(0.1, 0.9, hL.g)) * min(1.15, 4.5 * dot(vColor.rgb, vec3(0.5, 0.4, 0.1)))${under ? ' * 0.28' : ''}, hOn);
       // Below the sheet that lies over its back, snow is held on the leaves that lie proud and level enough, in patches: whole leaves are white, and the dark between them stays.
       if (uSnow > 0.25) { float held = smoothstep(0.0, 0.10, normalize(vWN).y * 1.15 - 0.50 + 0.75 * (patchy - 0.4) + 0.40 * (few - 0.5) - 0.38 * hL.g) * smoothstep(0.25, 0.75, uSnow) * (1.0 - 0.6 * uThaw);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.85, 0.91) * (0.86 + 0.14 * hL.r), held); hOn *= 1.0 - 0.55 * held; } }`,
   flat: 'hOn',
   // Each leaf lies on the one under it, and is a little tilted: its edge catches the light or stands in its own shade.
-  bump: `{ float near = 0.005 * (1.0 - smoothstep(4.0, 13.0, length(vViewPosition))) * faceDirection; if (near != 0.0) {
+  bump: `{ float near = ${under ? '0.0' : '0.005'} * (1.0 - smoothstep(4.0, 13.0, length(vViewPosition))) * faceDirection; if (near != 0.0) {
       vec2 x = textureGrad(uHeap, hP + hX, hX, hY).rg, y = textureGrad(uHeap, hP + hY, hX, hY).rg; float h = (1.0 - hL.g) + 0.35 * hL.r, hx = (1.0 - x.g) + 0.35 * x.r, hy = (1.0 - y.g) + 0.35 * y.r;
       vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1); normal = normalize(abs(det) * normal - sign(det) * near * hOn * ((hx - h) * r1 + (hy - h) * r2));
     } }`,
@@ -40,7 +41,7 @@ const KIND: [number, number, number, number][] = [[2, 0.66, 1.15, 4], [4, 0.46, 
 /** Shape of one: a kite round it, folded along its rib: how far along (-1 tip .. 1 stem) and to the side each corner is. */
 const KITE = [[0, -1], [1.24, 0.24], [0, 1], [-1.24, 0.24]] as const;
 /** `n` single leaves lying loose over a shape (the faces that look away from `inside`, mostly), and `more` of them at the places it gives, on the level. */
-export function looseLeaves(over: THREE.BufferGeometry | null, n: number, seed: number, inside: (x: number, y: number, z: number) => boolean, more: [number, number, number][] = []): THREE.BufferGeometry {
+export function looseLeaves(over: THREE.BufferGeometry | null, n: number, seed: number, inside: (x: number, y: number, z: number) => boolean, more: [number, number, number][] = [], size = 1): THREE.BufferGeometry {
   const r = rand(seed * 7 + 3), all = n + more.length, pos = new Float32Array(all * 12), nor = new Float32Array(all * 12), uv = new Float32Array(all * 8), col = new Float32Array(all * 12), ix = new Uint16Array(all * 6), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), at = new THREE.Vector3(), up = new THREE.Vector3(), s = new THREE.Vector3(), t = new THREE.Vector3(), q = new THREE.Vector3();
   const p = over?.attributes.position, faces = over?.index, sum: number[] = []; let area = 0;
   const corners = (f: number) => { a.fromBufferAttribute(p!, faces!.getX(f * 3)); b.fromBufferAttribute(p!, faces!.getX(f * 3 + 1)); c.fromBufferAttribute(p!, faces!.getX(f * 3 + 2)); };
@@ -52,7 +53,7 @@ export function looseLeaves(over: THREE.BufferGeometry | null, n: number, seed: 
       up.crossVectors(s.subVectors(b, a), t.subVectors(c, a)).normalize(); at.copy(a).addScaledVector(s, u).addScaledVector(t, w);
     } else { at.set(...more[i - n]); up.set(0, 1, 0); proud = 0.008 + 0.006 * r(); }
     // Some lie flat on the rest; some stand half on edge, as they came off the rake.
-    const loose = i < n ? (r() < 0.3 ? 0.9 : 0.35) : 0.22, half = 0.031 + 0.019 * r(), turn = r() * 6.2832, fold = half * (r() - 0.35) * 0.9, [k, R, G, B] = KIND[Math.floor(r() * KIND.length)], lot = mix(0.78, 1.38, r()); q.copy(up); up.x += loose * (r() - 0.5) * 2; up.y += loose * (r() - 0.5) * 2; up.z += loose * (r() - 0.5) * 2; up.normalize();
+    const loose = i < n ? (r() < 0.3 ? 0.9 : 0.35) : 0.22, half = (0.031 + 0.019 * r()) * size, turn = r() * 6.2832, fold = half * (r() - 0.35) * 0.9, [k, R, G, B] = KIND[Math.floor(r() * KIND.length)], lot = mix(0.78, 1.38, r()); q.copy(up); up.x += loose * (r() - 0.5) * 2; up.y += loose * (r() - 0.5) * 2; up.z += loose * (r() - 0.5) * 2; up.normalize();
     s.set(Math.cos(turn), 0.3 * Math.sin(turn * 3), Math.sin(turn)).cross(up).normalize(); t.crossVectors(up, s); const lift = proud + half * 0.5 * Math.max(0, 1 - up.dot(q)) * 2;
     for (let j = 0; j < 4; j++) {
       const [x, y] = KITE[j], o = (i * 4 + j) * 3, rib = x === 0 ? 0 : fold; for (let d = 0; d < 3; d++) { const D = 'xyz'[d] as 'x'; pos[o + d] = at[D] + q[D] * lift + s[D] * x * half + t[D] * y * half + up[D] * rib; nor[o + d] = q[D] * 0.55 + up[D] * 0.6 + s[D] * (x && -Math.sign(x) * Math.sign(fold) * 0.28); }

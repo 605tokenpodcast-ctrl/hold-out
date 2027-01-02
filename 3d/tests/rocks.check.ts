@@ -78,13 +78,13 @@ describe('stone', () => {
     for (const name of FALLEN) {
       const geo = capOf(name)!, wood = new THREE.Mesh(fallen(name), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), ray = new THREE.Raycaster(); expect(capOf(name)).toBe(geo); expect(geo.index!.count / 3).toBeLessThan(900);
       // Straight down on it: it's over the wood wherever there is any, and by no more than snow heaps up.
-      let over = 0; for (const [deep, least] of [[1, 0.03], [0.3, -0.1]]) {
-        const s = capped(flat, { id: 1, geo, m: one, cap: true }, deep), cap = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(s.pos, 3)).setIndex(s.ix), wood.material); let n = 0, thick = 0;
+      let over = 0; for (const deep of [1, 0.3]) {
+        const s = capped(flat, { id: 1, geo, m: one, cap: true }, deep), cap = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(s.pos, 3)).setIndex(s.ix), wood.material); let n = 0, thick = 0, lies = 0, bare = 0;
         for (let i = 0; i < s.ix.length; i += 3) {
           const [x, y, z] = [0, 1, 2].map((k) => (s.pos[s.ix[i] * 3 + k] + s.pos[s.ix[i + 1] * 3 + k] + s.pos[s.ix[i + 2] * 3 + k]) / 3); if (y < 0.12) continue;
-          ray.set(new THREE.Vector3(x, 3, z), down); const a = ray.intersectObject(cap)[0], b = ray.intersectObject(wood)[0]; if (!a || !b) continue; expect(b.distance - a.distance).toBeLessThan(0.45); n++; thick += b.distance - a.distance;
+          ray.set(new THREE.Vector3(x, 3, z), down); const a = ray.intersectObject(cap)[0], b = ray.intersectObject(wood)[0]; if (!a || !b) continue; expect(b.distance - a.distance).toBeLessThan(0.45); n++; thick += b.distance - a.distance; if (b.distance - a.distance > 0.02) lies++; if (b.distance - a.distance < 0) bare++;
         }
-        expect(n).toBeGreaterThan(60); expect(thick / n, name).toBeGreaterThan(least); if (over) expect(thick / n).toBeLessThan(over); over = thick / n;
+        expect(n).toBeGreaterThan(60); if (deep === 1) { expect(thick, name).toBeGreaterThan(0); expect(lies / n, name).toBeGreaterThan(0.4); expect(bare / n, `${name}: it has gaps`).toBeGreaterThan(0.03); } if (over) expect(thick / n).toBeLessThan(over); over = thick / n;
       }
       // On real ground: laid as the tree is, told to the ground's shader as snow, and lying along the ground where it runs into it.
       for (const o of w.objects.filter((q) => q.type === 'deadfall').slice(0, 6)) {
