@@ -62,6 +62,8 @@ export const U = {
   home: { value: 1 },
   /** 1 when the screen is drawn with four samples a pixel, so things can thin out smoothly (set by the host); 0 thins them out in dots. */
   soft: { value: 0 },
+  /** Which of the pictures laid over each other this is (frame.ts): what fades out in a scatter of dots has another scatter in each, so that it's an even film in all of them. */
+  turn: { value: 0 },
 };
 
 /** #277: how much darker a blizzard is one way (`v`, from the eye) than level with you and down the wind: overhead, and where it comes from (the east). For the haze and for the sky behind it, so the two meet; `heavy` in sky.ts is the same sum. */
@@ -240,7 +242,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   const low = !!p.fade && p.fade[1] < 30;
   mat.onBeforeCompile = (sh) => {
     const home = !!p.cut && HOME.has(mat);
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSkyMid: SUN.mid, uSkyPic: SUN.sky, uSunFar: SUN.far, uSunWay: SUN.way, uCanopy: CANOPY.map, uCanopyK: CANOPY.k }, home ? { uHome: U.home } : null, p.sway ? { ...BLOWS, ...wayOf(p.sway) } : null, p.aloof === undefined ? null : { uAloof: { value: p.aloof } }, low ? asks : null, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uTurn: U.turn, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSkyMid: SUN.mid, uSkyPic: SUN.sky, uSunFar: SUN.far, uSunWay: SUN.way, uCanopy: CANOPY.map, uCanopyK: CANOPY.k }, home ? { uHome: U.home } : null, p.sway ? { ...BLOWS, ...wayOf(p.sway) } : null, p.aloof === undefined ? null : { uAloof: { value: p.aloof } }, low ? asks : null, p.uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; varying float vOverhead; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;\n' + OVERHEAD + '\n' + (p.sway ? BLOWN + (asksWay(p.sway) ? ' uniform vec4 uWay; uniform vec2 uWay2;' : '') : '') + ((p.near ?? p.tree) !== undefined ? ' uniform vec3 uEye;' : '') + (p.tree !== undefined ? ' uniform vec3 uWork; varying float vTree;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (low ? DOWN : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -275,7 +277,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         ${HEAVY} ${OCC}
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
-        float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
+        uniform float uTurn; float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p) + 5.588238 * uTurn, vec2(0.06711056, 0.00583715)))); }
         ${home ? 'varying float vHome; uniform float uHome;' : ''} ${p.tree === undefined ? '' : 'varying float vTree;'}
         ${p.sway ? 'varying vec2 vRock; uniform vec4 uGale;' : ''} ${p.stir ? 'float gTurn = 0.0;' : ''}
         ${p.pars ?? ''}`)

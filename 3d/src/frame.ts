@@ -11,7 +11,7 @@
  * And what covers them sends its own light on: sunlit snow lights the logs over it, a fire's bright ground the legs beside it, red leaves the stone they lie on.
  */
 import * as THREE from 'three';
-import { MOVERS } from './kit';
+import { MOVERS, U } from './kit';
 import { FELT, SUN } from './sunshade';
 
 /** For the materials (kit.ts): the last picture's shade, how much of it counts, and how that picture was looked at. */
@@ -235,7 +235,7 @@ export class Frame {
     const P = C.projectionMatrix.elements, [p8, p9] = [P[8], P[9]], t = performance.now(), dt = t - this.at; this.at = t;
     this.plainWas.copy(this.plain); this.plain.copy(C.projectionMatrix);
     if (this.calmed) { const k = this.turn % 8 + 1; P[8] += (radical(k, 2) - 0.5) * 2 / w; P[9] += (radical(k, 3) - 0.5) * 2 / h; C.projectionMatrixInverse.copy(C.projectionMatrix).invert(); }
-    r.setRenderTarget(this.rt); r.render(scene, C); O.k.value = O.airK.value = 0;
+    U.turn.value = this.calmed ? this.turn : 0; r.setRenderTarget(this.rt); r.render(scene, C); O.k.value = O.airK.value = U.turn.value = 0;
     this.plain.multiply(C.matrixWorldInverse); // (only now is it sure where the eye is)
     const u = this.u; u.lens.value.set(P[0], P[5], P[8], P[9]); u.depths.value.set(P[14], P[10]);
     this.now.multiplyMatrices(C.projectionMatrix, C.matrixWorldInverse);
