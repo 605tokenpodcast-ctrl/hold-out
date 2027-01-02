@@ -1351,6 +1351,7 @@ export default class World3D implements World {
   private thirst = { next: 0, at: -1e9, rasp: false };
 
   frame(ms: number) {
+    if (!this.land.whole && !this.rehearsing) for (const _ of this.land.cuts()); // (nobody waited for it: without it there are square holes in the ground)
     const g = this.g, s = g.s, dt = Math.min(ms, 100) / 1000, real = Math.min(ms, 500) / 1000, paused = this.ui.paused();
     this.now = performance.now();
     U.time.value += real;
