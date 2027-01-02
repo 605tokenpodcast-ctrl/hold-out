@@ -90,6 +90,7 @@ export function troddenShape(T: Trodden, land: Land): THREE.BufferGeometry {
   for (const s of T.squares) for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) all.add(s + j * W + i);
   const wears = (i: number, j: number) => { const k = j * (W + 1) + i; let v = worn.get(k); if (!v) worn.set(k, v = land.wears(i / 2, j / 2)); return v; };
   for (const s of all) {
+    const bog = R.boggy(s % W, Math.floor(s / W)); if (bog && !T.squares.has(s)) continue; // (the ground's own are as fine there, and lie just so)
     const si = s % W, sj = Math.floor(s / W), [a, b, c, d] = [wears(si, sj), wears(si + 1, sj), wears(si, sj + 1), wears(si + 1, sj + 1)];
     const corner = (i: number, j: number) => {
       const gi = si * q + i, gj = sj * q + j, k = gj * (W * q + 1) + gi, was = made.get(k); if (was !== undefined) return was;
@@ -97,7 +98,7 @@ export function troddenShape(T: Trodden, land: Land): THREE.BufferGeometry {
       const nx = -(lx - (T.at(x + e, y) - T.at(x - e, y)) / (2 * e * S)), nz = -(ly - (T.at(x, y + e) - T.at(x, y - e)) / (2 * e * S)), l = Math.hypot(nx, 1, nz);
       const has = a.map((_, n) => (u + v <= 1 ? a[n] + (b[n] - a[n]) * u + (c[n] - a[n]) * v : d[n] + (c[n] - d[n]) * (1 - u) + (b[n] - d[n]) * (1 - v)));
       // Its covers come to more than one in all by how far down it's trodden, which is how the ground's shader knows (land.ts).
-      const more = 1 + 0.4 * clamp(deep / TROD.trail);
+      const more = 1 + Math.max(bog ? 0.045 : 0, 0.4 * clamp(deep / TROD.trail)); // (the sides of a bog's cushions wear snow like the rest)
       pos.push(x * S, R.at(x, y) - deep, y * S); nor.push(nx / l, 1 / l, nz / l); cov.push(...has.slice(0, 4).map((h) => h * more)); col.push(...has.slice(4));
       made.set(k, pos.length / 3 - 1); return pos.length / 3 - 1;
     };

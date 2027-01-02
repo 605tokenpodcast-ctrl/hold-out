@@ -11,7 +11,7 @@ const DOT = 1;
 /** How high the crowns reach over the ground: above that there's all of the sky (metres). */
 export const CROWNS = 9;
 /** What comes back from leaves and ground of the light that they keep off; and from snow. */
-export const GIVEN = 0.3, GIVEN_SNOW = 0.5;
+export const GIVEN = 0.3, GIVEN_SNOW = 0.66;
 /** `map`: how thick the wood is overhead (r, as a power of e) and how high the ground lies there (g, metres). `k`: dots to a metre over the map's width, how much it counts for (none in a room), and what's given back (GIVEN). */
 export const CANOPY = { map: { value: null as THREE.DataTexture | null }, k: { value: new THREE.Vector4(1, 1, 0, GIVEN) } };
 

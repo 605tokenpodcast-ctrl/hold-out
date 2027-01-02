@@ -186,27 +186,6 @@ def feathers_of_loon(V, N):
 def loon_flight(V, N):
     c, r, t = L_WING; s = (V[:, 2] - c[2]) / r[2]; return np.where(s > 0.4, 0.062, np.where(s < -0.7, 0.022, 0.03)), np.tile(A([0, -0.1, 1.0]), (len(V), 1)), np.where(s > 0.4, P0['flight'], P0['plain']), (s > 0.68) & (V[:, 1] > c[1] - r[1] * 0.3)
 
-# ---- The raven: only ever seen on the wing, so it's made as it flies: a heavy bill, a shaggy throat, its feet drawn up and its tail a wedge.
-R_LOOK, R_BILL = (0.93, 0.12, -0.34), (0, 0.0275, -0.279)
-def raven_head(p):
-    m = mirror(p); h = ball(p, A([0, 0.031, -0.232]), [0.0335, 0.0325, 0.043]); h = smin(h, ball(p, A([0, 0.0275, -0.262]), [0.0205, 0.0205, 0.0255]), 0.018); h = smin(h, ball(m, A([0.014, 0.02, -0.238]), [0.0185, 0.018, 0.027]), 0.012)
-    return smin(h, limb(m, A([0.0155, 0.0445, -0.263]), A([0.0225, 0.0475, -0.238]), 0.0048, 0.0045), 0.008)
-R_AT = sat(raven_head, (0.006, 0.0365, -0.2525), R_LOOK, 0.0058, 0.0018); R_EYE = tuple(A(R_AT) + 0.0058 * A(R_LOOK) / np.linalg.norm(R_LOOK))
-def raven_(p):
-    d = sweep(p, [(0.215, 0.0, 0.032, 0.02), (0.1, 0.0, 0.06, 0.052), (-0.03, -0.004, 0.076, 0.072), (-0.12, 0.004, 0.06, 0.057), (-0.175, 0.019, 0.041, 0.042), (-0.215, 0.028, 0.036, 0.037)], 48); d = smin(d, rimmed(raven_head(p), mirror(p), R_AT, 0.0058, R_LOOK), 0.018)
-    d = smin(d, ball(p, A([0, -0.011, -0.2]), [0.031, 0.032, 0.05]), 0.022); d = smin(d, ball(mirror(p), A([0.05, 0.018, -0.07]), [0.03, 0.022, 0.075]), 0.02); return d + 0.0011 * smooth_noise(p, 42, 2)
-def col_raven(p, n):
-    z = p[:, 2]; m = mirror(p); s = smooth_noise(p, 30, 3); c = np.tile(rgb('#22242a'), (len(p), 1)); c = lay(c, '#2a2c33', step(0.0, 0.8, n[:, 1] + 0.3 * s) * 0.8); c = lay(c, '#1a1b20', step(0.0, -0.7, n[:, 1]) * 0.7); c = lay(c, '#2b2b33', step(0.2, 0.8, s) * step(-0.12, -0.16, z) * 0.5)
-    beard = step(0.012, -0.012, p[:, 1]) * step(-0.135, -0.155, z); c = lay(c, '#4b4854', beard * step(-0.1, 0.9, smooth_noise(p, 95, 2)) * 0.75)      # the hackles of its throat, some of them silvery
-    e = far(m, R_EYE); c = lay(c, '#0e0e11', step(0.0088, 0.0066, e) * 0.9); return lay(c, '#131318', bump(np.linalg.norm(p - A(R_BILL), axis=1), 0.012, 0.01) * 0.6)
-def feathers_of_raven(V, N):
-    y, z = V[:, 1], V[:, 2]; m = mirror(V); R = np.random.default_rng(9).random(len(V)); hd = step(-0.165, -0.215, z); near = np.linalg.norm(V - A(R_BILL), axis=1); L = 0.042 * (1 - hd) + 0.0165 * hd; L = np.where(z > 0.12, 0.05, L); L = np.where(hd > 0.6, np.minimum(L, 0.005 + 0.19 * near), L)
-    throat = (N[:, 1] < 0.1) & (y < 0.02) & (z < -0.135) & (z > -0.246); L = np.where(throat, 0.03, L); D = np.tile(A([0, 0, 1.0]), (len(V), 1)); D = np.where((hd > 0.5)[:, None], from_bill(V, R_BILL, [0, -0.1, 0.55]), D); D = np.where(throat[:, None], A([0, -0.62, 1.0]), D)
-    return L, D, np.where(throat, P0['streaked'], np.where((N[:, 1] > 0.1) & (R < 0.6) & (hd < 0.5), P0['plain'], P0['down'])), ~((near < 0.0125) | (far(m, A(R_EYE) + A([0, 0, -0.0016])) < 0.0104) | ((N[:, 2] > 0.7) & (z > 0.18)))
-def raven_feet(p):
-    """Drawn up under the tail, the toes closed."""
-    m = mirror(p); d = limb(m, A([0.021, -0.046, 0.075]), A([0.02, -0.041, 0.145]), 0.009, 0.0045); d = smin(d, ball(m, A([0.02, -0.0405, 0.158]), [0.0075, 0.0068, 0.0165]), 0.004); return smin(d, limb(m, A([0.02, -0.044, 0.166]), A([0.02, -0.0375, 0.18]), 0.0035, 0.0012), 0.002)
-
 def grey(h, spread_, f): return lambda p, n: lay(np.tile(rgb(h), (len(p), 1)), spread_, step(0.45, 0.75, 0.5 + 0.5 * smooth_noise(p, f, 3)) * 0.7)
 def back(l0, l1, z0, z1, small, long, down=-0.12):
     """A folded wing's rows: short at the shoulder, longest at the tips."""
@@ -222,12 +201,9 @@ BIRDS = dict(
     jay=dict(open='flight', lining=True, taper=0.7, broad=1.5, pale=2.0, edge=2.0, wingtip=1.5, wing=dict(secondaries=9, primaries=10, flight=['#4d5056', '#575a60'], covert=['#63666b', '#6d7075'], arm=['#777a7e', '#6b6e72']), scale=0.13, curl=1.45, even=(0.88, 1.0), vary=0.1, under=0.85, most=dict(body=1420, folded=300), rows=dict(folded=rows_laid(*J_WING)), tail=((0, 0.077, 0.085), 9, 0.135, 0.017, (0, -0.16, 1.0), 'flight', '#5d5f65', 0.03), tailtip=1.45, plumage=dict(body=(feathers_of_jay, 0.74, 0.33), folded=(lesser(*J_WING, 0.017, ('down', 'down'), 0.2, 0.3), 0.62, 0.3)), parts=[
         ('body', jay_, ((-0.055, 0.025, -0.13), (0.055, 0.19, 0.14)), 0.0011, col_jay, 2100, 0.004), ('folded', jay_wing, ((-0.06, 0.03, -0.07), (0.06, 0.15, 0.14)), 0.0013, grey('#615f5e', '#504f51', 40), 420, 0.004), ('feet', perching(0.017, 0.052, 0.008, 0.0021, 0.021), ((-0.045, -0.004, -0.035), (0.045, 0.075, 0.045)), 0.0005, scaled('#26272a', '#121315', 0.0021), 420, 0.0015, 'body'),
         ('beak', nib((0, 0.1438, -0.1035), (0, 0.1408, -0.1295), 0.0044, 0.0048, 0.0035, 0.05), ((-0.015, 0.125, -0.15), (0.015, 0.16, -0.095)), 0.0004, '#1a1b1d', 180, 0.0015, 'head'), ('eye', eyes(J_AT, 0.0040), spots(A([0, J_AT[1], J_AT[2]]), J_AT[0] + 0.0062, 0.006, 0.006), 0.0004, '#070505', 140, 0.001, 'head')]),
-    raven=dict(open='flight', lining=True, taper=0.42, broad=2.4, pale=1.45, scale=0.28, curl=1.9, even=(0.8, 1.06), vary=0.09, under=0.6, wedge=0.34, skull=(-0.165, -0.205), most=dict(body=760), wing=dict(flight=['#101012', '#131315'], covert=['#141417', '#111113'], arm=['#17171b', '#131316']), tail=((0, 0.002, 0.165), 11, 0.2, 0.07, (0, -0.01, 1.0), 'flight', '#1c1d22', 0.046), plumage=dict(body=(feathers_of_raven, 0.74, 0.33)), parts=[
-        ('body', raven_, ((-0.1, -0.09, -0.31), (0.1, 0.09, 0.25)), 0.002, col_raven, 1700, 0.006), ('feet', raven_feet, ((-0.04, -0.065, 0.05), (0.04, -0.02, 0.19)), 0.0011, '#17171a', 160, 0.002, 'body'),
-        ('beak', nib((0, 0.0285, -0.262), (0, 0.0185, -0.349), 0.0145, 0.0205, 0.014, 0.11), ((-0.03, -0.01, -0.37), (0.03, 0.055, -0.25)), 0.0008, horn('#13161c', '#20242c', -0.29, -0.33), 260, 0.0025, 'head'), ('eye', eyes(R_AT, 0.0058), spots(A([0, R_AT[1], R_AT[2]]), R_AT[0] + 0.0076, 0.0074, 0.0074), 0.0005, '#0b0807', 140, 0.001, 'head')]),
     loon=dict(open='flight', scale=0.4, curl=1.5, even=(0.92, 1.0), vary=0.06, drawn=(42, 17), set=checks(), fine={0: [(-0.17, 1), (-0.06, 1), (-0.048, 2), (0.048, 2), (0.06, 1), (0.17, 1)], 1: [(-0.11, 1), (0.08, 1), (0.1, 1.8), (0.33, 1.8), (0.35, 1)], 2: [(-0.4, 2), (-0.21, 2), (-0.19, 1), (0.43, 1)]}, tail=((0, 0.058, 0.32), 5, 0.1, 0.035, (0, -0.03, 1.0), 'plain', '#101416', 0.03), plumage=dict(body=(feathers_of_loon, 0.75, 0.38), folded=(loon_flight, 0.5, 0.34)), parts=[
         ('body', loon_, ((-0.17, -0.11, -0.4), (0.17, 0.35, 0.43)), 0.0034, col_loon, 5560, 0.008), ('folded', loon_wing, ((-0.18, -0.03, -0.2), (0.18, 0.15, 0.4)), 0.003, grey('#101416', '#171d20', 20), 900, 0.015),
         ('beak', dagger, ((-0.045, 0.255, -0.47), (0.045, 0.31, -0.315)), 0.0007, '#14181b', 300, 0.002, 'head'), ('eye', eyes(L_AT, 0.0066), spots(A([0, L_AT[1], L_AT[2]]), L_AT[0] + 0.0085, 0.009, 0.009), 0.0006, '#9c1216', 180, 0.0015, 'head')]))
 
-# ---- The eagle has its own file, made with these tools.
-import eagle_form; BIRDS['eagle'] = eagle_form.EAGLE
+# ---- The eagle and the raven have their own files, made with these tools.
+import eagle_form, raven_form; BIRDS.update(eagle=eagle_form.EAGLE, raven=raven_form.RAVEN)

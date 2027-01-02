@@ -11,12 +11,13 @@ import type { Structure } from '../../src/sim/state';
 import { flight, dropAt, EYE, wander, type Quarry, type Shot } from '../../src/sim/hunting';
 import { missed, struck } from '../../src/sim/arrows';
 import { Build, S, isHomely, rand } from '../src/kit';
+import { LEGS } from '../src/beasts';
 import { FULL, Strays, bent, brokeOn, goodArrow, quiverKey, quiverShape, roughArrow, shaftsIn, since, slot, strayAt, strayLies, track, wobble } from '../src/quiver';
-import { Guts, SHY, comeDown, gutHeap, gutsAge, gutsAt, perch, poseRaven, ravenLegs, settled, steamOf } from '../src/guts';
+import { Guts, SHY, draped, comeDown, gutHeap, gutsAge, gutsAt, perch, poseRaven, settled, steamOf } from '../src/guts';
 import { DOORWAY, curtain, frameKey, frameSize, frameState, hangKey, hangs, hideFrame, hung, poleFor, rawMat, robe, swayOf, type Kit } from '../src/hides3d';
 import { flayed } from '../src/kill';
-import { under } from '../src/skinned';
 import { Drag } from '../src/drag';
+import { PX, workedAt } from '../src/tracks';
 import type { Puffs } from '../src/fx';
 const { Camp } = await import('../src/camp');
 const { knifeWork, wolfNear } = await import('../src/huntnoises');
@@ -87,7 +88,18 @@ describe('#295: a kill opened', () => {
   });
   it('is flayed only once its hide is off, and never one from before the rules knew of hides', () => {
     expect(flayed({ whole: true, hide: true, at: 5 })).toBe(false); expect(flayed({ hide: true, at: 5 })).toBe(false); expect(flayed({ at: 5 })).toBe(true); expect(flayed({})).toBe(false);
-    const [r, g, b] = under(120, 108, 92, 0.2, 0.2); expect(r).toBeGreaterThan(g * 2.5); expect(g).toBeGreaterThanOrEqual(b); expect(under(90, 20, 18, 0.5, 0.5), 'meat stays').toEqual([90, 20, 18]); expect(under(190, 140, 85, 0.9, 0.9), 'antlers too').toEqual([190, 140, 85]); expect(under(0, 0, 0, 1, 1)).toEqual([0, 0, 0]);
+  });
+  it('lies on the ground all round, however that bends, and keeps its own shape', () => {
+    const shape = new THREE.BoxGeometry(1, 0.2, 1, 8, 1, 8).translate(0, 0.1, 0), floor = (x: number, y: number) => 3 + 0.3 * x + 0.12 * Math.sin(x * 9) * Math.cos(y * 7), m = new THREE.Mesh(shape, M), v = new THREE.Vector3(), h = 0.15;
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(floor(5 - h, 4) - floor(5 + h, 4), 2 * h * S, floor(5, 4 - h) - floor(5, 4 + h)).normalize()); m.scale.set(1.6, 1.3, 1.6); m.position.set(5 * S, floor(5, 4) + 0.004, 4 * S); m.updateMatrix(); const g = draped(shape, m, floor), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrix); const off = v.y - floor(v.x / S, v.z / S), y = shape.attributes.position.getY(i); if (y < 1e-6) expect(Math.abs(off - 0.004)).toBeLessThan(0.025); else expect(off).toBeGreaterThan(0.17); }
+    expect(g.index).toBe(shape.index); expect(g.attributes.uv).toBe(shape.attributes.uv);
+  });
+  it('has your prints round the heap where you knelt to it: a pair each, none on it or on the animal, and the same every time', () => {
+    for (const kind of ['deer', 'moose'] as const) for (let x = 20; x < 26; x++) {
+      const g = new Game(newGame('guts', 0, [])), t = { x, y: 30, day: 0 }; g.s.guts = t; g.s.carcass = { kind, x, y: 30, kcal: 9000, at: 0 } as never; const P = workedAt(g, t), c = gutsAt(t, kind); expect(P.length).toBeGreaterThan(5); expect(P.length % 2).toBe(0); expect(workedAt(g, t)).toEqual(P);
+      for (const q of P) { const d = Math.hypot(q.x / PX - c.x, q.y / PX - c.y) * S; expect(d).toBeGreaterThan(kind === 'moose' ? 0.9 : 0.55); expect(d).toBeLessThan(kind === 'moose' ? 1.75 : 1.4); expect(Math.hypot(q.x / PX - x - 0.5, q.y / PX - 30.5) * S).toBeGreaterThan(0.7); }
+    }
   });
   it('brings the ravens down once you have gone off, and sends them up as you come back', () => {
     const roll = rand(9), d = settled(0); let down = 0; for (let t = 0; t < 60; t += 0.1) down += comeDown(d, 0.1, SHY.land + 1, roll) ? 1 : 0; expect(down).toBeGreaterThan(80);
@@ -95,9 +107,11 @@ describe('#295: a kill opened', () => {
     for (let t = 0; t < 3; t += 0.1) expect(comeDown(d, 0.1, SHY.up - 0.5, roll)).toBe(false); expect(d.low).toBe(0); expect(perch(d, 1, 4, 12, 0.3)).toMatchObject({ h: 12 }); for (let t = 0; t < 90; t += 0.1) expect(comeDown(d, 0.1, SHY.up - 0.5, roll), 'and none while you are there').toBe(false);
   });
   it('stands a raven on its feet once it is down, and tucks them away on the wing', () => {
-    const legs = ravenLegs(M), m = { root: new THREE.Group(), want: {}, fly() {}, update() {} } as never as Parameters<typeof poseRaven>[0], d = settled(1), foot = () => { m.root.updateMatrixWorld(true); return new THREE.Box3().setFromObject(m.root, true).min.y; }; m.root.add(legs);
-    const pose = () => poseRaven(m, d, { x: 5, y: 5 }, 1, 4, 0.39, 2, 0.05, 0, (dx, dy) => Math.atan2(-dx, -dy), legs); pose(); expect(legs.visible).toBe(false); expect(m.root.position.y).toBeGreaterThan(10);
-    d.low = 1; for (let i = 0; i < 60; i++) pose(); expect(legs.visible).toBe(true); expect(Math.abs(foot() - 2)).toBeLessThan(0.05);
+    const legs = { at: -1, lean: 9 }, m = { root: new THREE.Group(), want: {}, fly() {}, update() {}, tuck(at: number, lean: number) { Object.assign(legs, { at, lean }); } } as never as Parameters<typeof poseRaven>[0], d = settled(1), [up, back] = LEGS.raven!;
+    const pose = () => poseRaven(m, d, { x: 5, y: 5 }, 1, 4, 0.39, 2, 0.05, 0, (dx, dy) => Math.atan2(-dx, -dy)); pose(); expect(legs.at, 'tucked away').toBe(1); expect(m.root.position.y).toBeGreaterThan(10);
+    // Its legs turn back at the hip by as much as it leans, so its feet are on the ground if its hip stays as high over it, and as far along, as when it stands straight.
+    d.low = 1; for (const peck of [1, 0.1]) { d.peck = peck; for (let i = 0; i < 90; i++) pose(); m.root.updateMatrixWorld(true); const hip = new THREE.Vector3(0, up, back).applyMatrix4(m.root.matrixWorld), p = perch(d, 1, 4, 0, 0.39), y = m.root.rotation.y; expect(legs.at).toBe(0); expect(legs.lean).toBeCloseTo(m.root.rotation.x, 5); expect(hip.y - 2).toBeCloseTo(up, 3); expect(hip.x).toBeCloseTo((5 + p.dx) * S + Math.sin(y) * back, 3); expect(hip.z).toBeCloseTo((5 + p.dy) * S + Math.cos(y) * back, 3); }
+    expect(m.root.rotation.x).toBeCloseTo(0.12, 2);
   });
   it('leaves a groove where it was dragged clear', () => {
     const g = new Game(newGame('drag', 0, [])); g.s.minute = 60 * 1440; const x = g.tx, y = g.ty, c = { x, y, kcal: 9000, kind: 'deer', at: 1 }; g.s.carcass = c as never; g.tileAt = (() => 3) as never;

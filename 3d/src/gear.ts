@@ -28,10 +28,13 @@ export function robeLies(low: boolean): (u: number, v: number) => [number, numbe
 /** What's drawn up over you as you lie down, a net for each moment of it (./spread.ts): x, y, z of every place. */
 let net: Float32Array | null = null; export const bedNet = () => net ??= copy('bedding', 'drawn').attributes.position.array as Float32Array;
 
+/** Dried fish is a browner orange than its flesh was, and dried meat a dark red brown that still shows its grain. */
+const DRIED: [RegExp, [number, number, number]][] = [[/^split/, [0.94, 1.32, 1.3]], [/^(jerky|strip)/, [1.5, 1.45, 1.35]]];
 /** One of them in its own size (metres), a copy to merge with others. Food put by brings its own colours, so what it's tinted with goes here (`Build.add` leaves colours that are there alone). */
 export function gear(name: Gear, tint?: THREE.ColorRepresentation) {
-  const put = LARDER.test(name), g = copy(put ? 'larder' : BEDS.test(name) ? 'bedding' : 'camp', name), a = g.attributes.color; if (!put || !tint || !a) return g;
-  const c = new THREE.Color(tint); for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getX(i) * c.r, a.getY(i) * c.g, a.getZ(i) * c.b); return g;
+  const put = LARDER.test(name), g = copy(put ? 'larder' : BEDS.test(name) ? 'bedding' : 'camp', name), a = g.attributes.color; if (!put || !a) return g;
+  const c = new THREE.Color(tint ?? 0xffffff), [r, n, b] = DRIED.find(([what]) => what.test(name))?.[1] ?? [1, 1, 1];
+  for (let i = 0; i < a.count; i++) a.setXYZ(i, Math.min(1, a.getX(i) * c.r * r), Math.min(1, a.getY(i) * c.g * n), Math.min(1, a.getZ(i) * c.b * b)); return g;
 }
 function copy(from: 'camp' | 'bedding' | 'larder' | 'tools' | 'fishing' | 'stores' | 'roofs' | 'wood' | 'handtools' | 'cabinfront' | 'lodge', name: string): THREE.BufferGeometry {
   const g = model(from)!.groups.get(name)!, out = new THREE.BufferGeometry();
@@ -149,6 +152,8 @@ export function gearMats(rock: THREE.Texture) {
         vec3 an = abs(normalize(vWN)); an /= an.x + an.y + an.z;
         float t = dot(texture2D(uStone, vWP.zy * 1.7).rgb * an.x + texture2D(uStone, vWP.xz * 1.7).rgb * an.y + texture2D(uStone, vWP.xy * 1.7).rgb * an.z, vec3(0.333));
         diffuseColor.rgb *= 0.25 + t * t * 3.2;
+        // River stones are greys and tans: on their photographs, under a blue sky, they came out a patchwork of blue and brick.
+        float grey = dot(diffuseColor.rgb, vec3(0.30, 0.50, 0.20)); diffuseColor.rgb = mix(vec3(grey), diffuseColor.rgb, 0.55) * vec3(1.07, 1.0, 0.90);
       }` };
   return {
     cool: patch(mat(), cool),
