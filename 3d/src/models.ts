@@ -45,12 +45,14 @@ import toolsN from './art/tools_n.webp';
 import tuft from './art/tuft.webp';
 import wild from './art/wild.webp';
 import wildN from './art/wild_n.webp';
+import guts from './art/guts.webp';
+import gutsN from './art/guts_n.webp';
 import { packed } from './packed';
 
 /** The animals, and a moose and a deer that have been eaten from: down to the ribs (`cut`), or to the bones (`bare`). Each is <name>.bin, .webp and _n.webp in ./art. */
 export const ANIMALS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon', 'raven', 'eagle', 'moosecut', 'moosebare', 'deercut', 'deerbare'] as const;
 export type AnimalModel = typeof ANIMALS[number];
-export type Model = 'survivor' | 'spruce' | 'spruce2' | 'spruce3' | 'spruce4' | 'camp' | 'larder' | 'bedding' | 'flora' | 'wild' | 'rocks' | 'bow' | 'rides' | 'medic' | 'tools' | 'sled' | 'fishing' | 'stores' | 'roofs' | 'fallen' | 'wood' | 'handtools' | 'birchstump' | 'cabinfront' | 'iceslabs' | 'lodge' | 'shrooms' | 'logsnow' | AnimalModel;
+export type Model = 'survivor' | 'spruce' | 'spruce2' | 'spruce3' | 'spruce4' | 'camp' | 'larder' | 'bedding' | 'flora' | 'wild' | 'rocks' | 'bow' | 'rides' | 'medic' | 'tools' | 'sled' | 'fishing' | 'stores' | 'roofs' | 'fallen' | 'wood' | 'handtools' | 'birchstump' | 'cabinfront' | 'iceslabs' | 'lodge' | 'shrooms' | 'logsnow' | 'guts' | AnimalModel;
 /** `runs`: how many numbers of the triangle list are for near, middling and far. */
 export interface Part { name: string; at: number; corners: number; runs: number[] }
 interface Head { bones: string[]; groups: { name: string; corners: number; size: number; uv: [number, number]; bright: number; tone: boolean; bones: boolean; parts: Part[]; stains?: number; morphs?: { name: string; corners: number; size: number }[]; turns?: boolean }[] }
@@ -81,13 +83,15 @@ export function unpackModel(b: Uint8Array): Shape {
   return { bones: head.bones, groups };
 }
 
-const BINS = import.meta.glob<string>('./art/*.bin', { eager: true, query: '?url', import: 'default' }), SKINS = import.meta.glob<string>('./art/{moose,bear,deer,wolf,fox,hare,otter,owl,grouse,jay,loon,raven,eagle,moosecut,moosebare,deercut,deerbare}{,_n,_h}.webp', { eager: true, import: 'default' });
+const BINS = import.meta.glob<string>('./art/*.bin', { eager: true, query: '?url', import: 'default' }), SKINS = import.meta.glob<string>('./art/{moose,bear,deer,wolf,fox,hare,otter,owl,grouse,jay,loon,raven,eagle,moosecut,moosebare,deercut,deerbare,deerflay,mooseflay}{,_n,_h}.webp', { eager: true, import: 'default' });
 /** Whether its coat was combed hair by hair (../art/blender/groom.py): then it has a third picture, of how high the coat stands at each place. */
 export const groomed = (n: string) => `./art/${n}_h.webp` in SKINS;
 const FEATHERED = new Set<AnimalModel>(['owl', 'grouse', 'jay', 'loon', 'raven', 'eagle']);
 const skins = (n: AnimalModel): Record<string, string> => ({ [n]: SKINS[`./art/${n}.webp`], [`${n}_n`]: SKINS[`./art/${n}_n.webp`], ...(groomed(n) && { [`${n}_h`]: SKINS[`./art/${n}_h.webp`] }), ...(FEATHERED.has(n) ? { feather } : { tuft }) });
-const PICTURES: Record<Model, Record<string, string>> = { survivor: { survivor, survivor_n: survivorN, creases, face, face_n: faceN, needs_a: needsA, needs_b: needsB, beard, tuft }, medic: { medic, medic_n: medicN, face_shaven: faceShaven }, spruce: { needles, needles_n: needlesN, needles_s: needlesS, spruces, spruces_n: sprucesN, spruces_s: sprucesS }, flora: { flora, flora_n: floraN, floor, fireweed, heath }, wild: { wild, wild_n: wildN }, rocks: { rocks }, camp: { camp, camp_n: campN }, bow: { bow, bow_n: bowN }, rides: {}, larder: {}, bedding: { bedding, bedding_n: beddingN }, tools: { tools, tools_n: toolsN }, sled: { sled, sled_n: sledN }, fishing: { fishing, fishing_n: fishingN }, stores: {}, roofs: {}, fallen: {}, wood: {}, handtools: {}, birchstump: {}, cabinfront: { hewn, hewn_n: hewnN }, iceslabs: {}, lodge: {}, shrooms: {}, logsnow: {}, spruce2: {}, spruce3: {}, spruce4: {}, ...Object.fromEntries(ANIMALS.map((n) => [n, skins(n)])) as Record<AnimalModel, Record<string, string>> };
-export type Picture = 'bedding' | 'bedding_n' | 'hewn' | 'hewn_n' | 'survivor' | 'survivor_n' | 'creases' | 'face' | 'face_n' | 'face_shaven' | 'needs_a' | 'needs_b' | 'beard' | 'tuft' | 'feather' | 'needles' | 'needles_n' | 'needles_s' | 'spruces' | 'spruces_n' | 'spruces_s' | 'flora' | 'flora_n' | 'floor' | 'fireweed' | 'heath' | 'wild' | 'wild_n' | 'rocks' | 'camp' | 'camp_n' | 'bow' | 'bow_n' | 'medic' | 'medic_n' | 'tools' | 'tools_n' | 'sled' | 'sled_n' | 'fishing' | 'fishing_n' | AnimalModel | `${AnimalModel}_n` | `${AnimalModel}_h`;
+const PICTURES: Record<Model, Record<string, string>> = { survivor: { survivor, survivor_n: survivorN, creases, face, face_n: faceN, needs_a: needsA, needs_b: needsB, beard, tuft }, medic: { medic, medic_n: medicN, face_shaven: faceShaven }, spruce: { needles, needles_n: needlesN, needles_s: needlesS, spruces, spruces_n: sprucesN, spruces_s: sprucesS }, flora: { flora, flora_n: floraN, floor, fireweed, heath }, wild: { wild, wild_n: wildN }, guts: { guts, guts_n: gutsN }, rocks: { rocks }, camp: { camp, camp_n: campN }, bow: { bow, bow_n: bowN }, rides: {}, larder: {}, bedding: { bedding, bedding_n: beddingN }, tools: { tools, tools_n: toolsN }, sled: { sled, sled_n: sledN }, fishing: { fishing, fishing_n: fishingN }, stores: {}, roofs: {}, fallen: {}, wood: {}, handtools: {}, birchstump: {}, cabinfront: { hewn, hewn_n: hewnN }, iceslabs: {}, lodge: {}, shrooms: {}, logsnow: {}, spruce2: {}, spruce3: {}, spruce4: {}, ...Object.fromEntries(ANIMALS.map((n) => [n, skins(n)])) as Record<AnimalModel, Record<string, string>> };
+/** The pictures of a deer or a moose cut into that's had its hide taken (../art/blender/flay.py): fetched when one first has. */
+export const flay = (kind: 'deer' | 'moose') => Promise.all(([`${kind}flay`, `${kind}flay_n`] as const).map((n) => look(n, SKINS[`./art/${n}.webp`])));
+export type Picture = `${'deer' | 'moose'}flay${'' | '_n'}` | 'bedding' | 'bedding_n' | 'hewn' | 'hewn_n' | 'survivor' | 'survivor_n' | 'creases' | 'face' | 'face_n' | 'face_shaven' | 'needs_a' | 'needs_b' | 'beard' | 'tuft' | 'feather' | 'needles' | 'needles_n' | 'needles_s' | 'spruces' | 'spruces_n' | 'spruces_s' | 'flora' | 'flora_n' | 'floor' | 'fireweed' | 'heath' | 'wild' | 'wild_n' | 'guts' | 'guts_n' | 'rocks' | 'camp' | 'camp_n' | 'bow' | 'bow_n' | 'medic' | 'medic_n' | 'tools' | 'tools_n' | 'sled' | 'sled_n' | 'fishing' | 'fishing_n' | AnimalModel | `${AnimalModel}_n` | `${AnimalModel}_h`;
 const shapes = new Map<Model, Shape>(), pictures = new Map<Picture, THREE.Texture>(), made = new Set<WeakRef<THREE.BufferGeometry>>(), coming = new Map<Model, Promise<void>>();
 
 /**

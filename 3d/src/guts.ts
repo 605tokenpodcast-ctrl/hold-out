@@ -7,14 +7,17 @@ import * as THREE from 'three';
 import * as B from '../../src/sim/balance';
 import type { Game } from '../../src/sim/game';
 import { lastBigGame } from '../../src/game/camp-stores';
-import type { Creature } from './beasts';
+import { seated, type Creature } from './beasts';
 import { Wet, type Raw } from './hides3d';
 import { PUFF, type Puffs } from './fx';
 import { stain } from './kill';
-import { Build, S, clamp, dispose, ease, mix, rand } from './kit';
+import { Build, S, apart, clamp, dispose, ease, mix, patch, rand } from './kit';
+import { DETAIL, groupShape, model, modelReady, picture, ranged, relief } from './models';
 
 type V = [number, number, number];
 type Big = 'deer' | 'moose';
+/** How far the sculpted heap is moved so that its middle is where the heap's is. */
+const MIDDLE = [0.04, -0.15];
 
 /** How a kill on this tile lies (kill.ts), and so which way its belly faces: the turn it's laid at. */
 export const lieOf = (x: number, y: number) => x * 1.7 + y + 0.4;
@@ -37,7 +40,15 @@ export function steamOf(air: number, mins: number, as: 'whole' | 'opened' | 'ope
   return cold * (as === 'whole' ? 0.5 * (1 - ease(40, 90, mins)) : 0.8 * (1 - ease(60, 260, mins)));
 }
 
-/** The heap itself, about its middle on the ground. `k`: 0 fresh, 1 all but gone. `size`: 1 for a deer. */
+/** How far gone the heap is, for its stuff: 0 fresh, 1 all but gone. */
+const OLD = { value: 0 }, PLAIN = { value: 0 };
+/** What the sculpted heap is drawn with: wet skin that gleams in flecks, going dull, brown and grey as it dries, and then snow lies on it. */
+const gutsMat = () => patch(new THREE.MeshLambertMaterial({ map: picture('guts'), ...relief('guts_n') }), {
+  key: 'guts', snow: true, lie: [0.55, 0.98], hold: 'smoothstep(0.2, 0.7, uOld)', plain: PLAIN, uniforms: { uOld: OLD }, pars: 'uniform float uOld;', rim: 0.1,
+  color: '{ float l = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2)), n = vnoise(vMapUv * 37.0), f = abs(vnoise(vMapUv * 61.0 + 2.0 * n) - 0.5) * 2.0; diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.036, 0.022, 0.016), vec3(0.105, 0.080, 0.060), n) * (0.35 + 2.6 * l) * (0.62 + 0.38 * smoothstep(0.0, 0.5, f)), min(1.0, uOld * 1.3)); }',
+  shine: { gloss: '(1.0 - min(1.0, uOld * 1.7)) * (0.14 + 0.42 * smoothstep(0.3, 0.75, vnoise(vMapUv * 83.0) * 0.6 + vnoise(vMapUv.yx * 211.0) * 0.4))', wet: 0.4 },
+});
+/** The heap itself till its sculpt is in (../art/blender/guts.py), or if it can't be had, about its middle on the ground. `k`: 0 fresh, 1 all but gone. `size`: 1 for a deer. */
 export function gutHeap(b: Build, mat: Raw, size: number, k: number) {
   const r = rand(295), grey = (c: string, g = '#3b3835') => new THREE.Color(c).lerp(new THREE.Color(g), Math.min(1, k * 1.15)), s = size * (1 - 0.42 * k), flat = 1 - 0.38 * k, wet = clamp(1 - k * 1.7), o = new Wet(b, mat, wet, 0.5);
   // The paunch, taut with what it ate, sagging where it meets the snow; and the lesser stomachs against it.
@@ -64,12 +75,21 @@ export function gutHeap(b: Build, mat: Raw, size: number, k: number) {
   for (let i = 0; i < 4 && k < 0.6; i++) { const a = 1.1 + i * 0.7 + r() * 0.3, d = 0.2 + r() * 0.08; sac([Math.cos(a) * d, 0.09 + r() * 0.05, Math.sin(a) * d], [0.055, 0.02, 0.04], '#a08d74', r() * 3, 0.2, i + 7); }
 }
 
+/** The heap's shape let down on the ground it lies on, corner by corner, so that it stands off it nowhere: `m` is where it lies, by the slope at its middle. */
+export function draped(shape: THREE.BufferGeometry, m: THREE.Mesh, floor: (x: number, y: number) => number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry(), p = shape.attributes.position, out = new Float32Array(p.count * 3), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0).applyQuaternion(m.quaternion), o = m.position, c = o.y - 0.004;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); v.set(x, 0, z).applyMatrix4(m.matrix); out[i * 3] = x; out[i * 3 + 1] = y + (floor(v.x / S, v.z / S) - c - (v.y - o.y)) * up.y / m.scale.y; out[i * 3 + 2] = z; }
+  for (const [n, a] of Object.entries(shape.attributes)) if (n !== 'position') g.setAttribute(n, a); g.setAttribute('position', new THREE.BufferAttribute(out, 3)); g.setIndex(shape.index); Object.assign(g.userData, shape.userData); return g;
+}
+
 /** The heap, its snow, and the steam. All of it goes with what's in the run. */
 export class Guts {
   readonly group = new THREE.Group();
   private key = ''; private heap: THREE.Object3D | null = null; private snow: THREE.Mesh | null = null;
-  private owed = 0; private seen: { x: number; y: number; at: number } | null | undefined; private kind: Big = 'deer';
+  private owed = 0; private seen: { x: number; y: number; at: number } | null | undefined; private kind: Big = 'deer'; private stuff: THREE.MeshLambertMaterial | null = null; private shape: THREE.BufferGeometry | null = null;
   constructor(private g: Game, private mat: Raw, private floor: (x: number, y: number) => number) {}
+  /** What the sculpted heap is drawn with, once its pictures are in: they're sent for when there's something to open. */
+  get mat3d() { const s = this.g.s; return this.stuff ??= (s.guts || s.carcass) && modelReady('guts') && model('guts') ? gutsMat() : null; }
   /** The heap's middle (tiles), or null. */
   get at() { const t = this.g.s.guts; return t ? gutsAt(t, this.kind) : null; }
 
@@ -78,11 +98,17 @@ export class Guts {
     const g = this.g, t = g.s.guts; if (t && !this.key) this.kind = gutsKind(g);
     if (this.seen === undefined) this.seen = null; // there when the run was opened: not fresh
     else if (t && (this.seen?.x !== t.x || this.seen.y !== t.y) && this.key === '') { this.seen = { x: t.x, y: t.y, at: g.s.minute }; this.kind = gutsKind(g); }
-    const age = t ? gutsAge(g.day, g.hour, t.day) : 0, key = t ? `${t.x},${t.y},${this.kind},${age},${rev}` : '';
+    const age = t ? gutsAge(g.day, g.hour, t.day) : 0, key = t ? `${t.x},${t.y},${this.kind},${age},${rev},${!!this.mat3d}` : ''; if (!t) void this.mat3d;
     if (key === this.key) return;
     this.key = key; this.clear(); if (!t) { this.seen = null; return; }
-    const big = this.kind === 'moose' ? 1.62 : 1, k = age / (B.GUTS_DAYS * 2), p = gutsAt(t, this.kind), y = this.floor(p.x, p.y), b = new Build(); gutHeap(b, this.mat, big, k);
-    this.heap = b.group(true, true); this.heap.position.set(p.x * S, y - 0.02, p.y * S); this.heap.rotation.y = lieOf(t.x, t.y) + 0.6;
+    const big = this.kind === 'moose' ? 1.62 : 1, k = age / (B.GUTS_DAYS * 2), p = gutsAt(t, this.kind), y = this.floor(p.x, p.y), turn = lieOf(t.x, t.y) + 0.6;
+    if (this.mat3d) {
+      const m = this.heap = ranged(new THREE.Mesh(this.shape ??= groupShape(model('guts')!.groups.get('guts')!), this.mat3d), () => { const d = apart(m.position); return Math.max(DETAIL.least, d < 7 * big ? 0 : d < 20 ? 1 : 2); }, 9, PLAIN), w = big * (1 - 0.42 * k); m.castShadow = m.receiveShadow = true; OLD.value = k; this.mat3d.normalScale.set(1 + k, -1 - k);
+      // It lies as the ground does under it.
+      const r = 0.3 * big, at = (a: number, b: number) => this.floor(p.x + a * r / S, p.y + b * r / S), up = new THREE.Vector3(at(-1, 0) - at(1, 0), 2 * r, at(0, -1) - at(0, 1)).normalize();
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn)); m.scale.set(w, w * (1 - 0.38 * k) / (1 - 0.1 * k), w); m.position.set(MIDDLE[0] * w, 0, MIDDLE[1] * w).applyQuaternion(m.quaternion).add(new THREE.Vector3(p.x * S, y + 0.004, p.y * S));
+      m.updateMatrix(); m.geometry = draped(this.shape, m, this.floor);
+    } else { const b = new Build(); gutHeap(b, this.mat, big, k); this.heap = b.group(true, true); this.heap.position.set(p.x * S, y - 0.02, p.y * S); this.heap.rotation.y = turn; }
     this.snow = stain(p.x * S, p.y * S, (big > 1 ? 2.0 : 1.4), 0.7 + t.x, (t.x * 7 + t.y * 3) % 40, this.floor, { trod: 1, old: k });
     this.group.add(this.heap, this.snow);
   }
@@ -99,8 +125,8 @@ export class Guts {
     if (c) { const big = c.kind === 'moose', opening = doing === 'dress' || doing === 'skin' || doing === 'haul', k = steamOf(g.air, m - (c.at ?? -1e9), opening ? 'opening' : c.whole ? 'whole' : 'opened'), a = lieOf(c.x, c.y), off = (big ? 0.35 : 0.2) / S; put(c.x + 0.5 + Math.cos(a) * off, c.y + 0.5 - Math.sin(a) * off, big ? 0.7 : 0.42, big ? 0.6 : 0.34, k * (big ? 1 : 0.8)); }
     const h = this.at; if (h && this.seen) put(h.x, h.y, this.kind === 'moose' ? 0.4 : 0.25, this.kind === 'moose' ? 0.45 : 0.28, steamOf(g.air, m - this.seen.at + 20, 'opened'));
   }
-  private clear() { if (this.heap) dispose(this.heap); if (this.snow) { this.snow.removeFromParent(); this.snow.geometry.dispose(); (this.snow.material as THREE.Material).dispose(); } this.heap = this.snow = null; }
-  dispose() { this.clear(); this.group.removeFromParent(); }
+  private clear() { if (this.heap) { if (this.heap instanceof THREE.Mesh) { this.heap.removeFromParent(); this.heap.geometry.dispose(); } else dispose(this.heap); } if (this.snow) { this.snow.removeFromParent(); this.snow.geometry.dispose(); (this.snow.material as THREE.Material).dispose(); } this.heap = this.snow = null; }
+  dispose() { this.clear(); this.stuff?.dispose(); this.shape?.dispose(); this.group.removeFromParent(); }
 }
 
 // ---------- The ravens at it ----------
@@ -125,24 +151,12 @@ export function comeDown(d: Down, dt: number, away: number, roll: () => number):
 export function perch(d: Down, a: number, r: number, high: number, wide: number): { dx: number; dy: number; h: number } {
   const e = d.low * d.low * (3 - 2 * d.low), t = a * (1 - e) + d.spot * e; return { dx: Math.cos(t) * mix(r, wide, e), dy: Math.sin(t) * mix(r, wide, e), h: high * (1 - e) + Math.sin(d.hop * Math.PI) * 0.1 };
 }
-/** How high a raven stands: its own middle is that of a bird on the wing, for it was made to be seen up there. */
-const LEGS = 0.155;
-/** What it's made without: its legs, and its wings laid along its back, for while it's down. One will do for them all. */
-export function ravenLegs(mat: Raw): THREE.Object3D {
-  const b = new Build(), o = new Wet(b, mat, 0.25, 0.5), m = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z);
-  for (const u of [-1, 1]) {
-    o.add(new THREE.SphereGeometry(1, 10, 8).scale(0.021, 0.05, 0.19), '#0b0a0a', m(u * 0.054, 0.018, 0.085, 0.09, u * -0.13, u * 0.25)); o.add(new THREE.ConeGeometry(0.028, 0.2, 6).scale(0.4, 1, 1), '#080808', m(u * 0.026, 0.0, 0.27, Math.PI / 2 + 0.05, 0, u * 0.1));
-    o.add(new THREE.CylinderGeometry(0.02, 0.007, 0.06, 6), '#0a0909', m(u * 0.032, -0.075, 0.01)); o.add(new THREE.CylinderGeometry(0.0055, 0.0055, 0.07, 5), '#131110', m(u * 0.034, -0.12, 0.004));
-    for (const a of [-0.45, 0, 0.45, Math.PI]) o.add(new THREE.CylinderGeometry(0.002, 0.005, 0.05, 4).rotateX(-Math.PI / 2).translate(0, 0, -0.025), '#131110', m(u * 0.034, -LEGS + 0.004, 0.004, 0, a));
-  }
-  return b.group(true, true);
-}
-/** Puts it there: wings beating hard as it comes in, folded once it's down, its bill in the meat. */
-export function poseRaven(m: Creature, d: Down, at: { x: number; y: number }, a: number, r: number, wide: number, ground: number, dt: number, beat: number, face: (dx: number, dy: number) => number, legs?: THREE.Object3D) {
-  const p = perch(d, a, r, 9 + r, wide), R = m.root, x0 = R.position.x, z0 = R.position.z, x = (at.x + p.dx) * S, z = (at.y + p.dy) * S, down = d.low >= 1, dx = x - x0, dz = z - z0;
+/** Puts it there: wings beating hard as it comes in, folded once it's down, its bill in the meat; its feet stay where they are, however it leans. */
+export function poseRaven(m: Creature, d: Down, at: { x: number; y: number }, a: number, r: number, wide: number, ground: number, dt: number, beat: number, face: (dx: number, dy: number) => number) {
+  const p = perch(d, a, r, 9 + r, wide), R = m.root, x = (at.x + p.dx) * S, z = (at.y + p.dy) * S, down = d.low >= 1, was = (R.userData.was ??= { x, z }) as { x: number; z: number }, dx = x - was.x, dz = z - was.z; was.x = x; was.z = z;
   const want = down ? face(-p.dx, -p.dy) + Math.sin(d.spot * 5.3) * 0.55 : dx * dx + dz * dz > 1e-7 ? face(dx, dz) : R.rotation.y, off = Math.atan2(Math.sin(want - R.rotation.y), Math.cos(want - R.rotation.y));
-  const eats = down && d.peck > 0.35 && d.hop <= 0, big = mix(1.3, 1.08, d.low), tip = down ? (eats ? -0.3 : 0.3) : d.low > 0.8 ? 0.45 : 0; if (legs) legs.visible = down;
-  R.position.set(x, ground + p.h + LEGS * big * d.low, z); R.rotation.order = 'YXZ'; R.rotation.set(R.rotation.x + (tip - R.rotation.x) * Math.min(1, dt * 9), R.rotation.y + off * Math.min(1, dt * 6), down ? 0 : -0.2 * (1 - d.low)); R.scale.setScalar(big);
-  if (down) { m.fly(0, 0, false); m.want.nod = eats ? -0.8 : -0.1; m.want.yaw = d.peck < 0.2 ? Math.sin(d.spot * 9) * 0.8 : 0; } else { m.want.nod = 0; m.want.yaw = 0; m.fly(beat, d.low > 0 ? 1.1 : ease(-0.1, 0.25, Math.sin(a * 3)), true, 0.08); }
+  const eats = down && d.peck > 0.35 && d.hop <= 0, big = mix(1.3, 1, d.low), tip = down ? (eats ? -0.42 : 0.12) : d.low > 0.8 ? 0.5 : -0.3, pitch = R.rotation.x + (tip - R.rotation.x) * Math.min(1, dt * 9), yaw = R.rotation.y + off * Math.min(1, dt * 6), [high, on] = seated(pitch, 'raven').map((q) => q * big * d.low);
+  R.position.set(x - Math.sin(yaw) * on, ground + p.h + high, z - Math.cos(yaw) * on); R.rotation.order = 'YXZ'; R.rotation.set(pitch, yaw, down ? 0 : -0.2 * (1 - d.low)); R.scale.setScalar(big);
+  if (down) { m.fly(0, 0, false); m.tuck(0, pitch); m.want.nod = eats ? -0.95 : -pitch; m.want.yaw = d.peck < 0.2 ? Math.sin(d.spot * 9) * 0.8 : 0; } else { m.tuck(clamp((1 - d.low) / 0.2), pitch); m.want.nod = -0.12; m.want.yaw = 0; m.fly(beat, d.low > 0 ? 1.1 : ease(-0.1, 0.25, Math.sin(a * 3)), true, 0.08); }
   m.update(dt, 0);
 }

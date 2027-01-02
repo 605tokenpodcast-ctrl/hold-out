@@ -47,6 +47,6 @@ export class HuntLook {
   /** Lets a shot be settled, and plays the arrow breaking if the log says that it did. */
   loosed<T>(shoot: () => T): T { const log = this.g.s.log, last = log[log.length - 1], out = shoot(), on = brokeOn(since(this.g.s.log, last)); if (on) snap(on); return out; }
   /** What isn't there when a run starts, for drawing ahead. */
-  coming(): Coming[] { return [this.soaked ??= stainMat()]; }
+  coming(): Coming[] { const g = this.guts.mat3d; return [this.soaked ??= stainMat(), ...(g ? [g] : [])]; }
   dispose() { this.guts.dispose(); this.strays.dispose(); this.soaked?.dispose(); this.group.removeFromParent(); }
 }

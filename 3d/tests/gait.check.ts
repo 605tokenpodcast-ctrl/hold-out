@@ -1,8 +1,8 @@
 /** How the animals go: a foot that's down stays where it was put, whatever the speed or the turn, and no joint jumps. */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { ALERT, UPRIGHT, seated } from '../src/animals';
-import { Creature, loadBeasts, type Beast } from '../src/beasts';
+import { ALERT, UPRIGHT } from '../src/animals';
+import { Creature, LEGS as HIPS, loadBeasts, seated, type Beast } from '../src/beasts';
 
 const KINDS: Beast[] = ['moose', 'deer', 'bear', 'wolf', 'fox', 'hare', 'otter'], LEGS = ['HL', 'HR', 'FL', 'FR'];
 type Inside = { bones: Record<string, THREE.Bone>; legs: { foot: { down: boolean; z: number }; p: [number, number][]; out0: number }[] };
@@ -22,6 +22,8 @@ function run(kind: Beast, secs: number, course: (t: number) => { v: number; turn
   }
   m.dispose(); return { slid, jump, who, joint, steps };
 }
+/** The middle of each hoof or paw. */
+const toes = (me: Inside) => LEGS.map((n, k) => { const L = me.legs[k]; return me.bones[`${n}3`].localToWorld(new THREE.Vector3(0, (L.p[4][0] - L.p[3][0]) / 2, (L.p[4][1] - L.p[3][1]) / 2)); });
 describe('how the animals go', () => {
   // The same chances every time.
   let r = 7; beforeAll(async () => { await loadBeasts(); vi.spyOn(Math, 'random').mockImplementation(() => (r = (r * 16807) % 2147483647) / 2147483647); }); afterAll(() => { vi.restoreAllMocks(); });
@@ -37,7 +39,6 @@ describe('how the animals go', () => {
     }
   });
   it('no leg goes through another: turning on the spot it steps round without crossing them, and a trotting hoof clears the one ahead', () => {
-    const toes = (me: Inside) => LEGS.map((n, k) => { const L = me.legs[k]; return me.bones[`${n}3`].localToWorld(new THREE.Vector3(0, (L.p[4][0] - L.p[3][0]) / 2, (L.p[4][1] - L.p[3][1]) / 2)); });
     for (const kind of KINDS) for (const rate of [0.4, -0.7, 1.4]) {
       const m = new Creature(kind), me = m as unknown as Inside; let gap = 9, when = 0;
       for (let i = 0; i < 360; i++) {
@@ -52,6 +53,17 @@ describe('how the animals go', () => {
       expect(near, `${kind} at ${v} m/s: hind foot to fore foot`).toBeGreaterThan(hoof); m.dispose();
     }
   });
+  it('a moose setting off, wherever it is in its stride: each hind hoof goes round the fore one beside it', () => {
+    let least = 9, when = ''; for (let q = 0; q < 8; q++) {
+      const m = new Creature('moose'), me = m as unknown as Inside & { phase: number }, dt = 1 / 60; me.phase = q / 8;
+      for (let t = 0; t < 2.5; t += dt) {
+        const d = 4.2 * Math.min(1, t) * dt; m.root.position.z -= d; m.update(dt, d); m.root.updateMatrixWorld(true);
+        const at = toes(me); for (const k of [0, 1]) { const off = at[k].distanceTo(at[k + 2]); if (off < least) { least = off; when = `${LEGS[k]} from ${q}/8 at ${t.toFixed(2)} s`; } }
+      }
+      m.dispose();
+    }
+    expect(least, when).toBeGreaterThan(0.09);
+  });
   it('a hare flat out: its hind legs stream out behind it between leaps, and no foot goes into the ground', () => {
     const m = new Creature('hare'), me = m as unknown as Inside, hip = new THREE.Vector3(), toe = new THREE.Vector3(); let far = 0, low = 1;
     for (let i = 0; i < 480; i++) {
@@ -60,12 +72,12 @@ describe('how the animals go', () => {
     }
     m.dispose(); expect(far, 'furthest behind the hip').toBeGreaterThan(0.25); expect(low, 'lowest the ball of its foot goes').toBeGreaterThan(-0.015);
   });
-  it('a jay, however far it sits back, has its feet flat on the ground where they were', () => {
-    const m = new Creature('jay'), body = (m as unknown as Inside).bones.body;
-    for (const pitch of [0.05, UPRIGHT, ALERT]) for (const nod of [-pitch, -0.9]) {
+  it.each([['jay', [0.05, UPRIGHT, ALERT]], ['raven', [-0.42, 0.12, 0.3]]] as const)('a %s, however far it sits back or leans, has its feet flat on the ground where they were', (kind, pitches) => {
+    const m = new Creature(kind), body = (m as unknown as Inside).bones.body, [up, back] = HIPS[kind]!;
+    for (const pitch of pitches) for (const nod of [-pitch, -0.9]) {
       m.want.nod = nod; for (let i = 0; i < 240; i++) { m.tuck(0, pitch); m.update(1 / 120, 0); }
       expect(m.look.legs!.value.x, `${pitch} ${nod}`).toBeCloseTo(pitch + body.rotation.x, 3);
-      const [high, on] = seated(pitch), q = new THREE.Vector3(0, 0.042, 0.012).applyAxisAngle(new THREE.Vector3(1, 0, 0), pitch); expect(q.y + high).toBeCloseTo(0.042, 5); expect(q.z - on).toBeCloseTo(0.012, 5);
+      const [high, on] = seated(pitch, kind), q = new THREE.Vector3(0, up, back).applyAxisAngle(new THREE.Vector3(1, 0, 0), pitch); expect(q.y + high).toBeCloseTo(up, 5); expect(q.z - on).toBeCloseTo(back, 5);
     }
     m.dispose();
   });

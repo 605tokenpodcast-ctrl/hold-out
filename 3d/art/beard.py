@@ -100,16 +100,16 @@ locks('tash', [dict(many=110, seg=2, where=ts * thick, long=0.0115 + 0.16 * ax, 
 top = y < rim(P) + 0.010; hr = (behind | side) & ~beardy & top; hf = np.where((z > 0.03)[:, None], down + np.stack([x * 1.5, 0 * x, 0.1 + 0 * x], 1), down + np.stack([0 * x, 0 * x, 0.35 * step(1.655, 1.68, y)], 1)); hl = (0.012 + 0.016 * step(0.3, 1, wide_) + 0.006 * step(1.62, 1.66, y)) * (0.55 + 0.45 * solid)
 # The sideburns: the face's picture has them under a centimetre wide, which from the side left the temple bare between the beard and the hat. These are laid over and in front of that, with a ragged edge; `own`: nothing else moves for them.
 front = -0.030 + 0.003 * step(1.645, 1.675, y) + 0.0016 * noise3(P, 0.006, 11); burn = skin & ~ear & top & (ax > 0.05) & (y > 1.624) & (z < -0.004); new = burn * (1 - 0.85 * thick); b_in, b_edge = new * step(0.0, 0.002, z - front), burn * step(-0.0035, -0.001, z - front) * step(0.004, 0.001, z - front); bf = down + np.array([0, 0, 0.12])
-locks('locks', [dict(many=150, seg=2, where=b_in, long=long * 0 + 0.0125, wide=0.0092, pics=[0, 1, 2, 3], flow=bf, out=0.22, roll=0.2, rise=0.15, light=0.62, deep=0.55, hang=0.2, curl=0.06, own=1),
-                dict(many=170, seg=2, where=b_in, long=long * 0 + 0.0135, wide=0.0058, pics=[1, 2, 3, 4, 5], flow=bf, out=0.45, roll=0.4, rise=0.5, light=0.95, mess=0.2, own=1),
-                dict(many=110, where=b_edge, long=long * 0 + 0.0085, wide=0.0058, pics=[5, 7, 7], flow=bf, out=0.35, roll=0.25, seg=1, rise=0.1, mess=0.28, light=0.9, deep=0.7, share=EDGE, own=1),
-                dict(many=34, seg=2, where=b_in, long=long * 0 + 0.0135, wide=0.0135, pics=[0, 1, 2, 3], flow=bf, out=0.3, roll=0.2, rise=0.3, light=0.85, deep=0.7, hang=0.2, share=FAR),
+locks('locks', [dict(many=150, seg=2, where=b_in, long=long * 0 + 0.0125, wide=0.0092, pics=[0, 1, 2, 3], flow=bf, out=0.22, roll=0.2, rise=0.15, light=0.62, deep=0.55, hang=0.2, curl=0.06, share=(1, 0.55, 0), own=1),
+                dict(many=170, seg=2, where=b_in, long=long * 0 + 0.0135, wide=0.0058, pics=[1, 2, 3, 4, 5], flow=bf, out=0.45, roll=0.4, rise=0.5, light=0.95, mess=0.2, share=(1, 0.55, 0), own=1),
+                dict(many=110, where=b_edge, long=long * 0 + 0.0085, wide=0.0058, pics=[5, 7, 7], flow=bf, out=0.35, roll=0.25, seg=1, rise=0.1, mess=0.28, light=0.9, deep=0.7, share=(1, 0.55, 0), own=1),
+                dict(many=20, seg=2, where=b_in, long=long * 0 + 0.0135, wide=0.0135, pics=[0, 1, 2, 3], flow=bf, out=0.3, roll=0.2, rise=0.3, light=0.85, deep=0.7, hang=0.2, share=FAR),
                 dict(many=230, seg=2, where=hr * solid * thick, long=hl * 0.9, wide=0.0105, pics=[0, 1, 2, 3], flow=hf, out=0.2, roll=0.2, rise=0.2, light=0.6, deep=0.55, hang=0.2, curl=0.06),
                 dict(many=430, seg=2, where=hr * solid * thick, long=hl, wide=0.0066, pics=[0, 1, 2, 3, 4, 5], flow=hf, out=0.42, roll=0.4, rise=0.7, hang=0.3, light=0.95, curl=0.08),
                 dict(many=60, seg=2, where=hr * solid * thick, long=hl * 1.1, wide=0.0085, pics=[6], flow=hf, out=0.7, roll=0.6, rise=1.0, mess=0.3, light=1.25),
                 dict(many=150, where=hr * soft, long=hl * 0 + 0.013, wide=0.0066, pics=[4, 5], flow=hf, out=0.35, roll=0.25, seg=2, rise=0.2, light=0.85, deep=0.6, share=EDGE),
                 dict(many=230, where=hr * edge, long=hl * 0 + 0.009, wide=0.0066, pics=[7], flow=hf, out=0.35, roll=0.25, seg=1, rise=0.2, light=0.8, share=EDGE),
-                dict(many=110, seg=2, where=hr * solid * thick, long=hl, wide=0.019, pics=[0, 1, 2, 3], flow=hf, out=0.3, roll=0.2, rise=0.4, light=0.85, deep=0.7, hang=0.25, curl=0.06, share=FAR)])
+                dict(many=90, seg=2, where=hr * solid * thick, long=hl, wide=0.019, pics=[0, 1, 2, 3], flow=hf, out=0.3, roll=0.2, rise=0.4, light=0.85, deep=0.7, hang=0.25, curl=0.06, share=FAR)])
 
 # ---- and back into the model
 Vx, Ux, Nx, Cx, Jx, Wx, R = (np.concatenate(q) for q in (V_, UV_, N_, C_, J_, W_, roots)); c = len(Vx); assert c < 65536; size = float(np.abs(Vx).max()); bright = float(Cx.max()); lo, hi = 0.0, 1.0

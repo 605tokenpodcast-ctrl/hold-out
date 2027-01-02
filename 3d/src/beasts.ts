@@ -9,8 +9,7 @@ import file from './art/beasts.bin?url';
 import lie from './art/lie.json';
 import { OUTLINE, SHADED, TRAPPED, WINTER, combedMat, furShape, layered, pale, skied } from './fur';
 import { apart, clamp, patch, moves } from './kit';
-import { DETAIL, JOINTED, groomed, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
-import { skinnedPicture } from './skinned';
+import { DETAIL, JOINTED, flay, groomed, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
 import { packed } from './packed';
 
 export type Beast = CritterKind | 'bear' | 'deer' | 'wolf' | 'jay' | 'raven' | 'grouse';
@@ -114,7 +113,9 @@ function coat(kind: Beast, hair: number, w: Look, out?: { value: number }): THRE
 /** Black by any light: its own picture has the blue of a gloss in it, which the sky doubled on the snow. */
 const RAVEN = new THREE.Color(0.95, 0.85, 0.73);
 /** The birds you see both on their feet and on the wing: how high the hip is and how far back, the same of the ankle (metres), and how far back the legs swing in flight (radians). They have no joints of their own, so it's done as they're drawn. */
-const LEGS: Partial<Record<Beast, number[]>> = { jay: [0.042, 0.012, 0.007, 0.008, 1.4], grouse: [0.074, 0.014, 0.012, 0.012, 1.4], owl: [0.07, -0.006, 0.022, -0.012, 0.45] };
+export const LEGS: Partial<Record<Beast, number[]>> = { jay: [0.042, 0.012, 0.007, 0.008, 1.4], raven: [0.086, 0.0285, 0.012, 0.008, 1.4], grouse: [0.074, 0.014, 0.012, 0.012, 1.4], owl: [0.07, -0.006, 0.022, -0.012, 0.45] };
+/** Where a bird tipped back on its legs has to be for its feet to stay where they were: how much higher, and how much further on (metres). They turn at the hip. */
+export const seated = (pitch: number, kind: 'jay' | 'raven' = 'jay'): [number, number] => { const [up, back] = LEGS[kind]!; return [up * (1 - Math.cos(pitch)) + back * Math.sin(pitch), up * Math.sin(pitch) - back * (1 - Math.cos(pitch))]; };
 const STOW = `{ float leg = max(step(abs(position.z - uHip.y), uHip.x * 0.3), step(position.y, uHip.z * 1.6)) * smoothstep(uHip.x, uHip.x * 0.85, position.y);
         vec2 q = transformed.yz - uHip.zw; float t = uLegs.y * 1.4 * smoothstep(uHip.z, uHip.z * 0.6, position.y), c = cos(t), s = sin(t); q = vec2(q.x * c + q.y * s, q.y * c - q.x * s) + uHip.zw - uHip.xy;
         t = uLegs.x * leg; c = cos(t); s = sin(t); transformed.yz = vec2(q.x * c + q.y * s, q.y * c - q.x * s) + uHip.xy; }`;
@@ -144,17 +145,19 @@ function builtParts(kind: Beast, bones: string[] | null, bull: boolean, as?: Lef
 const FLESH = 'diffuseColor.rgb *= mix(vec3(1.0), vec3(2.1, 3.6, 3.3), smoothstep(2.4, 5.0, diffuseColor.r / max(diffuseColor.g, 0.002)));';
 /** Wet fur lies in flat points, and each of them gives back a piece of the sky of its own: what makes an otter glisten. */
 const SLICK = '{ vec3 to = normalize(uEye - vWP), n = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float u = smoothstep(0.0, 0.95, reflect(-to, n).y), e = 1.0 - max(0.0, dot(n, to)); outgoingLight += mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.6) * u * u * (0.03 + 0.5 * e * e * e) * clamp(dot(diffuseColor.rgb, vec3(14.0)), 0.3, 3.0); }';
+/** A raven's feathers are polished: each gives back the sky from where it lies, a little blue and violet, and its edges and quills show in it. */
+const GLOSSY = '{ vec3 to = normalize(uEye - vWP), n = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float u = smoothstep(-0.1, 1.0, reflect(-to, n).y), e = 1.0 - abs(dot(n, to)); outgoingLight += mix(uSkyC, dot(uSkyC, vec3(0.33)) * vec3(1.02, 0.95, 1.12), 0.7) * u * u * (0.05 + 0.22 * e * e * e) * clamp(dot(diffuseColor.rgb, vec3(22.0)), 0.25, 1.8); }';
 /** Whether fur is being drawn over what's near: then the hide is only what's seen between its roots, and dark. */
 const FURRED = { get value() { return FUR.layers < 3 ? 0 : 1; } };
 function builtMat(kind: Built, part: string, w: Look, plain?: { value: number }, as?: Left): THREE.Material {
   // The grouse is the ptarmigan too (./fur.ts): its bill and claws are on what's drawn as the hide, its black on the tail, so those have code of their own.
   const B = BUILT[kind], name = as ?? kind, winter = kind === 'grouse', eyes = part === 'eyes' || part === 'eye', own = part === 'tail' || part === 'coat' ? part : part === 'spread' ? 'coat' : part === 'wing' || part === 'wingcoat' ? 'wing' : 'hide', hip = part === 'hide' || part === 'coat' ? LEGS[kind] : undefined, snowlit = eyes || part === B.wet ? 0 : B.snowlit;
-  const show = { uniforms: { ...(snowlit ? { uFurred: FURRED } : null), uTrap: { value: B.trap ?? 0 }, uShow: w.show, uShine: w.shine, uWhite: w.white, ...(hip && { uLegs: w.legs!, uHip: { value: new THREE.Vector4(...hip) } }) }, vpars: `${winter ? 'uniform float uWhite; varying vec3 vRest;' : ''}${hip ? ' uniform vec2 uLegs; uniform vec4 uHip;' : ''}`, vmain: `${winter ? WINTER : ''}${hip ? STOW : ''}${JOINTED}`, pars: `uniform float uTrap, uShow, uShine, uWhite${snowlit ? ', uFurred' : ''};${winter ? ' varying vec3 vRest;' : ''}`, color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${winter && !eyes ? pale(own) : ''}` }, sort = `${winter ? `-pale-${own}` : ''}${hip ? '-legs' : ''}${snowlit ? `-snowlit${snowlit}${B.dim && part === 'hide' ? `-dim${B.dim}` : ''}` : ''}`, sheen = SHADED + TRAPPED + (snowlit ? skied(`${snowlit.toFixed(3)} * mix(0.3, 1.0, uSnow)`, `mix(0.4${B.dim && part === 'hide' ? ` * clamp(dot(diffuseColor.rgb, vec3(${(1 / B.dim / 3).toFixed(1)})), 0.2, 2.4)` : ''}, mix(0.22, 0.4, smoothstep(7.0, 14.0, distance(uEye, vWP))), uFurred)`) : ''), loose = (part === 'coat' || part === 'wingcoat') && groomed(name), color = new THREE.Color().setScalar(B.lift?.[part === 'spread' ? 1 : 0] ?? 1); if (kind === 'raven') color.multiply(RAVEN);
+  const show = { uniforms: { ...(snowlit ? { uFurred: FURRED } : null), uTrap: { value: B.trap ?? 0 }, uShow: w.show, uShine: w.shine, uWhite: w.white, ...(hip && { uLegs: w.legs!, uHip: { value: new THREE.Vector4(...hip) } }) }, vpars: `${winter ? 'uniform float uWhite; varying vec3 vRest;' : ''}${hip ? ' uniform vec2 uLegs; uniform vec4 uHip;' : ''}`, vmain: `${winter ? WINTER : ''}${hip ? STOW : ''}${JOINTED}`, pars: `uniform float uTrap, uShow, uShine, uWhite${snowlit ? ', uFurred' : ''};${winter ? ' varying vec3 vRest;' : ''}`, color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${winter && !eyes ? pale(own) : ''}` }, sort = `${winter ? `-pale-${own}` : ''}${hip ? '-legs' : ''}${snowlit ? `-snowlit${snowlit}${B.dim && part === 'hide' ? `-dim${B.dim}` : ''}` : ''}`, sheen = SHADED + TRAPPED + (snowlit ? skied(`${snowlit.toFixed(3)} * mix(0.3, 1.0, uSnow)`, `mix(0.4${B.dim && part === 'hide' ? ` * clamp(dot(diffuseColor.rgb, vec3(${(1 / B.dim / 3).toFixed(1)})), 0.2, 2.4)` : ''}, mix(0.22, 0.4, smoothstep(7.0, 14.0, distance(uEye, vWP))), uFurred)`) : ''), loose = (part === 'coat' || part === 'wingcoat') && groomed(name), color = new THREE.Color().setScalar(B.lift?.[part === 'spread' ? 1 : 0] ?? 1); const raven = kind === 'raven', gloss = raven ? GLOSSY : ''; if (raven) color.multiply(RAVEN);
   if (eyes) return patch(new THREE.MeshLambertMaterial({ color: B.eye }), { ...show, ...(B.pupil && { vpars: 'varying float vPupil;', vmain: `vPupil = dot(normalize(normal), normalize(vec3(${B.pupil}) * vec3(sign(position.x), 1.0, 1.0))); ${JOINTED}`, pars: `${show.pars} varying float vPupil;`, color: `${show.color} diffuseColor.rgb *= mix(1.0, 0.04, smoothstep(0.80, 0.88, vPupil));` }), key: `${kind}-eyes`, shine: { gloss: '0.95' }, glow: `outgoingLight += vec3(${B.lit}) * uShine;${B.bird ? ' { vec3 v = normalize(uEye - vWP); outgoingLight += (uSkyC + 0.05) * smoothstep(0.93, 0.97, dot(reflect(-v, normalize(vWN)), vec3(0.3, 0.87, 0.39))) * 0.9; }' : ''}` });
   if (part === B.wet) return patch(new THREE.MeshLambertMaterial({ color: part === 'nose' ? 0x1d1a1b : 0x0c0909 }), { ...show, key: 'beast-nose', shine: { gloss: '0.7' } });
   const lets = kind === 'eagle' && part === 'tail'; // a white tail lets the light through, seen from below
-  if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ color, vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, ...(loose && { vpars: show.vpars + OUTLINE.vpars, vmain: show.vmain + OUTLINE.vmain, pars: show.pars + OUTLINE.pars, color: show.color + (kind === 'otter' ? 'if (vThin < 0.5) diffuseColor.a *= smoothstep(0.3, 0.05, abs(dot(normalize(vWN), normalize(uEye - vWP))));' : OUTLINE.color) + (kind === 'hare' ? 'if (vThin < 0.5) diffuseColor.rgb *= mix(1.0, 0.75 / max(dot(texture2D(map, vMapUv).rgb, vec3(0.333)), 0.1), 0.85);' : '') }), ...(kind === 'hare' && !groomed(name) && { color: `${show.color} diffuseColor.rgb *= mix(1.0, 0.6 / max(dot(texture2D(map, vMapUv).rgb, vec3(0.333)), 0.1), 0.55);` }), key: kind === 'hare' ? 'hare-coat' : kind === 'otter' ? 'otter-coat' : `moose-coat${sort}${loose ? '-outline' : ''}${lets ? '-lets' : ''}`, ...(kind === 'otter' && { shine: { gloss: '0.4' } }), soft: true, glow: lets ? sheen + ' if (vWP.y > uEye.y) outgoingLight += diffuseColor.rgb * (uSkyC * 0.5 + uSunC * 0.3);' : sheen, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
-  return patch(new THREE.MeshLambertMaterial({ color, map: picture(name), ...relief(`${name}_n`) }), { ...show, ...(as && { color: `${show.color} ${FLESH}` }), plain, glow: kind === 'otter' ? sheen + SLICK : sheen, key: kind === 'otter' ? 'otter-wet' : `moose${as ? '-left' : ''}${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4, ...(kind === 'otter' && { gloss: '0.45' }) } });
+  if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ color, vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, ...(loose && { vpars: show.vpars + OUTLINE.vpars, vmain: show.vmain + OUTLINE.vmain, pars: show.pars + OUTLINE.pars, color: show.color + (kind === 'otter' ? 'if (vThin < 0.5) diffuseColor.a *= smoothstep(0.3, 0.05, abs(dot(normalize(vWN), normalize(uEye - vWP))));' : OUTLINE.color) + (kind === 'hare' ? 'if (vThin < 0.5) diffuseColor.rgb *= mix(1.0, 0.75 / max(dot(texture2D(map, vMapUv).rgb, vec3(0.333)), 0.1), 0.85);' : '') }), ...(kind === 'hare' && !groomed(name) && { color: `${show.color} diffuseColor.rgb *= mix(1.0, 0.6 / max(dot(texture2D(map, vMapUv).rgb, vec3(0.333)), 0.1), 0.55);` }), key: kind === 'hare' ? 'hare-coat' : kind === 'otter' ? 'otter-coat' : `${raven ? 'raven' : 'moose'}-coat${sort}${loose ? '-outline' : ''}${lets ? '-lets' : ''}`, ...(kind === 'otter' && { shine: { gloss: '0.4' } }), soft: true, glow: lets ? sheen + ' if (vWP.y > uEye.y) outgoingLight += diffuseColor.rgb * (uSkyC * 0.5 + uSunC * 0.3);' : sheen + gloss, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
+  return patch(new THREE.MeshLambertMaterial({ color, map: picture(name), ...relief(`${name}_n`) }), { ...show, ...(as && { color: `${show.color} ${FLESH}` }), plain, glow: kind === 'otter' ? sheen + SLICK : sheen + gloss, key: kind === 'otter' ? 'otter-wet' : raven ? `raven${sort}` : `moose${as ? '-left' : ''}${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? { gloss: '0.42 * smoothstep(1.7, 3.2, diffuseColor.r / max(diffuseColor.g, 0.002))' } : { wet: B.matte ? 0.12 : 0.4, ...(kind === 'otter' && { gloss: '0.45' }) } });
 }
 /** The coats and plumages that were combed for it (./fur.ts): how long it is where there are no locks (metres), how much it shines, from how near (metres) it's drawn, and the rest as in `combedMat`. The otter has none: its coat is wet and lies flat, and shines (`SLICK`). */
 const HAIR: Partial<Record<Built, { nap: number; gleam: number; near: number; sky?: [number, number]; deep?: number; dark?: number }>> = {
@@ -176,16 +179,17 @@ function furOver(kind: Built, look: Look, away: () => number, as?: Left) {
  */
 export function remains(kind: 'moose' | 'deer', as: Left, bare = false): { root: THREE.Group; fur: () => void; dispose: () => void } | null {
   const plain = { value: 0 }, look: Look = { show: { value: 1 }, shine: { value: 0 }, white: { value: 0 } }, made = builtParts(kind, null, true, as), root = new THREE.Group(); if (!made) return null;
-  const away = () => apart(root.position), far = () => { const d = away(); return d < 9 ? Math.min(DETAIL.least, 1) : Math.max(DETAIL.least, d < 26 ? 1 : 2); }, mats: THREE.Material[] = [], flesh = bare ? skinnedPicture(picture(as)) : null; let coat: THREE.Mesh | null = null;
+  const away = () => apart(root.position), far = () => { const d = away(); return d < 9 ? Math.min(DETAIL.least, 1) : Math.max(DETAIL.least, d < 26 ? 1 : 2); }, mats: THREE.Material[] = []; let gone = false, coat: THREE.Mesh | null = null;
   for (const [part, g] of made) {
-    if (flesh && part === 'coat') continue;
-    const m = builtMat(kind, part, look, part === 'hide' ? (flesh ? { value: 0 } : plain) : undefined, as), o = ranged(new THREE.Mesh(g, m), far, 9, part === 'hide' && !flesh ? plain : undefined); // (skinned, it has only its picture)
-    if (flesh && part === 'hide') (m as THREE.MeshLambertMaterial).map = flesh;
+    if (bare && part === 'coat') continue;
+    const m = builtMat(kind, part, look, part === 'hide' ? (bare ? { value: 0 } : plain) : undefined, as), o = ranged(new THREE.Mesh(g, m), far, 9, part === 'hide' && !bare ? plain : undefined); // (skinned, it has only its picture)
+    if (bare && part === 'hide') void flay(kind).then(() => { if (!gone) Object.assign(m, { map: picture(`${kind}flay`), ...relief(`${kind}flay_n`) }); }, () => {});
     mats.push(m); root.add(o); o.receiveShadow = true; o.castShadow = part === 'hide'; if (part === 'coat') coat = o;
   }
+  if (!bare && as.endsWith('cut')) flay(kind).catch(() => {}); // (its hide comes off next: there by then)
   const wool = bare ? null : furOver(kind, look, away, as), over = wool && new THREE.Mesh(wool.shape, wool.mat);
   if (over) { wool.ready(over); mats.push(wool.mat); over.receiveShadow = true; over.visible = false; root.add(over); }
-  return { root, fur: () => { if (over) over.visible = wool!.many() > 0; if (coat) coat.visible = FUR.layers > 0 && away() < BUILT[kind].coat; }, dispose: () => { root.removeFromParent(); flesh?.dispose(); for (const m of mats) m.dispose(); } };
+  return { root, fur: () => { if (over) over.visible = wool!.many() > 0; if (coat) coat.visible = FUR.layers > 0 && away() < BUILT[kind].coat; }, dispose: () => { gone = true; root.removeFromParent(); for (const m of mats) m.dispose(); } };
 }
 
 
@@ -382,8 +386,8 @@ export class Creature {
     head.rotation.set(n.nod, n.yaw, n.sway * 0.3);
     // A grouse goes up steeply (../src/stalk.ts tips it), then flies level, its legs behind it.
     const level = this.kind === 'grouse' && this.flies ? 1 - clamp(this.root.rotation.x / 0.45) : 0; if (this.kind === 'grouse') this.tuck(Math.min(1, level * 4));
-    if (this.kind === 'grouse' || this.kind === 'jay') B.body.rotation.set(Math.min(0, n.nod + this.lean) * 0.3 - level * 0.3 + Math.sin(this.phase * 12.57) * 0.02 * k, Math.sin(this.phase * 6.283) * 0.05 * k, Math.sin(this.phase * 6.283) * 0.045 * k);
-    if (this.kind === 'jay' && this.lean) this.look.legs!.value.x = this.lean + Math.min(0, n.nod + this.lean) * 0.3; // its feet flat on the ground, however it leans
+    if (this.kind === 'grouse' || this.kind === 'jay' || this.kind === 'raven') B.body.rotation.set(Math.min(0, n.nod + this.lean) * 0.3 - level * 0.3 + Math.sin(this.phase * 12.57) * 0.02 * k, Math.sin(this.phase * 6.283) * 0.05 * k, Math.sin(this.phase * 6.283) * 0.045 * k);
+    if ((this.kind === 'jay' || this.kind === 'raven') && this.lean) this.look.legs!.value.x = this.lean + Math.min(0, n.nod + this.lean) * 0.3; // its feet flat on the ground, however it leans
     if (B.tail) B.tail.rotation.x = Math.min(0, n.nod) * -0.25 + Math.sin(this.t * 1.7) * 0.02 - Math.max(0, this.lean) * 0.7; // tipped back, it keeps its tail off the ground
   }
 
@@ -418,7 +422,9 @@ export class Creature {
       if (F.down) { const ax = X + F.x - dx, az = toe0[1] + F.z - dz; F.x = ax * cr - az * sr - X; F.z = ax * sr + az * cr - toe0[1]; if (Math.hypot(F.x, F.z) > H * 2 || !hang) { F.x = 0; F.z = 0; F.ground = null; } }
       // Never across the foot beside it: that one steps out of the way first.
       const beside = this.legs[i ^ 1].foot, clear = (x: number) => { if (!beside) return x; const on = beside.x - X * 1.1; return X > 0 ? Math.max(x, on) : Math.min(x, on); };
-      const own = slope, stand = own + (L.hind ? 0 : L.side * H * 0.17 * down * (G.bound ? 0 : 1)), lead = going ? 0 : this.turn * 0.35, most0 = H * 0.32, ahead = going ? own - reach * (G.bound && L.hind ? 0.3 : 0.5) + (L.hind && G.pass ? 0.05 * H * pace : 0) : stand - clamp(X * lead, -most0, most0), side = going ? X * (1 - run) * ((L.hind ? 1 : -1) * (G.pass ?? 0) * moving - 0.25 * trot) : clear(clamp(toe0[1] * lead, -most0, most0)); // turning where it stands, it steps on round
+      let side = 0; const own = slope, stand = own + (L.hind ? 0 : L.side * H * 0.17 * down * (G.bound ? 0 : 1)), lead = going ? 0 : this.turn * 0.35, most0 = H * 0.32, ahead = going ? own - reach * (G.bound && L.hind ? 0.3 : 0.5) + (L.hind && G.pass ? 0.05 * H * pace : 0) : stand - clamp(X * lead, -most0, most0); side = going ? X * (1 - run) * ((L.hind ? 1 : -1) * (G.pass ?? 0) * moving - 0.25 * trot) : clear(clamp(toe0[1] * lead, -most0, most0)); // turning where it stands, it steps on round
+      // Setting off, the forefoot on that side still is where it stood: the hind one goes round it, outside.
+      if (going && L.hind && G.pass) { const o = this.legs[i + 2], wide = Math.abs(X), from = Math.sign(X) * side + wide, to = Math.abs((o.out0 ?? 0) + (o.foot?.x ?? 0)) + 2 * G.pass * wide * (1 - run); side += Math.sign(X) * clamp(to - from, 0, 0.45 * wide); }
       const lift = (small: boolean) => { F.down = false; F.x0 = F.x; F.z0 = F.z; F.s = 0; F.small = small; F.out = small ? 0 : Math.max(0, sp); lifted++; };
       if (F.down) {
         if (going && u >= duty && sp < 0.55) lift(false);
@@ -476,6 +482,7 @@ export class Creature {
   fly(beat: number, k: number, out: boolean, lift = 0.1, pitch = 0) {
     this.flies = out && k > 0; if (this.wings) this.wings.visible = out;
     if (this.folded) this.folded.visible = !out;
+    if (this.kind === 'raven') this.bones.tail.scale.x = out ? 2.1 : 1; // the closed tail opens to a wedge
     this.fur();
     if (!out && this.rest0 !== undefined) this.bones.body.position.y = this.rest0;
     if (!this.wings || !out) return;

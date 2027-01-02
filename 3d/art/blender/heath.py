@@ -1,5 +1,5 @@
 """Photographs, for cards and cushions, of what makes the low carpet of the country round Lake Clark, modelled thread by thread and leaf by leaf with what ../flora.py has for it. Eight squares, two rows of four:
-reindeer lichen from above and from the side; bearberry and blueberry turned red, from above and from the side; moss from above; crowberry from the side, and with a little lingonberry from above; one frond of a fern gone to gold.
+reindeer lichen from above and from the side; bearberry and blueberry turned red, from above and from the side; moss from above; crowberry from the side, and with a little lingonberry from above; one frond of a fern gone to gold, and two of its side shoots, large.
 What's seen from above fills a round patch half a metre across, ragged at its edge. Makes <WORK>/tex/heath_col.png: WORK=<work> python3 heath.py, then pictures.py <work>/tex <work> heath (src/flora.ts makes the shapes)"""
 from flora import *
 def coral(r, h, at, way, l, c, thick, n=4):
@@ -59,13 +59,24 @@ def crow_side(seed):
         if r.random() < 0.5: j = r.integers(3, 8, 3); h.ball(q[j] + r.normal(0, 0.012, (3, 3)) + [0, 0, 0.02], r.uniform(0.013, 0.018, 3), np.tile(rgb('#17151d'), (3, 1)))
     return deep(h, 0.42)
 def frond(seed):
-    """One frond: leaflets off a rib, each of them a little frond again; gold, browned at the tips, some green left by the rib."""
-    r = np.random.default_rng(seed); h = Heap(); rib = A([[0.02 * np.sin(t * 3), t * 0.97, 0] for t in np.linspace(0, 1, 25)]); path(h, rib, 0.009, 0.002, rgb('#8a6a34')); gold = (rgb('#8d8440'), rgb('#b98d48'), rgb('#8a5a2e'))
-    for t in np.linspace(0.16, 0.985, 21):
-        o = A([0.02 * np.sin(t * 3), t * 0.97, 0]); full = 0.27 * np.sin(np.pi * np.clip((t - 0.10) / 0.92, 0, 1)) ** 0.75 * (1.1 - 0.45 * t)
+    """One frond of a wood fern gone to gold: side shoots off a rib, each tapering to a point, with leaflets down both its sides and light between them. And for the ones you stand by (`ferns` in src/flora.ts), on
+    the bare strips to its left and right, two of its side shoots four times as large, each leaflet lobed: one still gold, one browner and going to pieces."""
+    r = np.random.default_rng(seed); h = Heap(); rib = A([[0.012 * np.sin(t * 3), t * 0.97, 0] for t in np.linspace(0, 1, 25)]); path(h, rib, 0.009, 0.002, rgb('#8a6a34')); gold = (rgb('#8d8440'), rgb('#b98d48'), rgb('#8a5a2e')); N = 22; T = np.linspace(0.15, 0.985, N); gap = (T[1] - T[0]) * 0.97
+    for t in T:
+        o = A([0.012 * np.sin(t * 3), t * 0.97, 0]); full = 0.25 * np.clip((1.0 - t) / 0.72, 0.03, 1) ** 0.8 * np.clip((t + 0.10) / 0.35, 0, 1) ** 0.6
         for s in (-1, 1):
-            l = full * r.uniform(0.85, 1.08); m = max(4, int(l / 0.0165)); q = wander(r, o, (s, 0.42 + 0.35 * t, r.normal(0, 0.15)), l, 8, 0.05, fall=0.12); path(h, q, 0.0034, 0.0012, gold[2]); u = np.linspace(0.06, 0.99, m); i = np.clip((u * 8).astype(int), 0, 7); at = q[i] + (q[i + 1] - q[i]) * (u * 8 - i)[:, None]; d = unit(q[i + 1] - q[i]); nx = np.stack([-d[:, 1], d[:, 0], 0 * u], 1); c = gold[0] * (1 - u[:, None]) + gold[1] * u[:, None]; c = np.where(u[:, None] > r.uniform(0.7, 1.1), gold[2], c) * r.uniform(0.8, 1.15, (m, 1))
-            for e in (-1, 1): h.leaves(at, d * 0.55 + nx * e, np.tile(Z, (m, 1)) + r.normal(0, 0.25, (m, 3)), 0.030 * (1 - 0.62 * u) * (0.50 + full * 2.0), 0.34, c, [0.9, 1, 0.75, 0.15], fold=0.2)
+            l = full * r.uniform(0.88, 1.06); m = max(4, int(l / 0.0135)); q = wander(r, o + [0, s * gap * 0.2, 0], (s, 0.34 + 0.45 * t, 0), l, 8, 0.03, fall=0.10); path(h, q, 0.0024, 0.0008, gold[1] * 0.75); u = np.linspace(0.05, 0.97, m); i = np.clip((u * 8).astype(int), 0, 7); at = q[i] + (q[i + 1] - q[i]) * (u * 8 - i)[:, None]; d = unit(q[i + 1] - q[i]); nx = np.stack([-d[:, 1], d[:, 0], 0 * u], 1)
+            c = gold[0] * (1 - u[:, None]) + gold[1] * u[:, None]; c = np.where(u[:, None] > r.uniform(0.75, 1.3), gold[2], c) * r.uniform(0.82, 1.15, (m, 1))
+            for e in (-1, 1): h.leaves(at, d * 0.38 + nx * e, np.tile(Z, (m, 1)), np.minimum(gap * 0.52, l * 0.3) * (1 - 0.66 * u ** 1.8), 0.30, c, [0.8, 1, 0.9, 0.5, 0.1], fold=0.2)
+    for x, dry in ((-0.385, 0), (0.385, 1)):
+        q = A([[x + 0.008 * np.sin(t * 5 + dry), 0.02 + 0.95 * t, 0] for t in np.linspace(0, 1, 25)]); path(h, q, 0.0060, 0.0018, gold[1] * 0.5); M = 19
+        for k, t in enumerate(np.linspace(0.035, 0.975, M)):
+            for s in (-1, 1):
+                if dry and r.uniform() < 0.09: continue
+                o = A([x + 0.008 * np.sin(t * 5 + dry), 0.02 + 0.95 * (t + s * 0.008), 0]); l = 0.102 * (1 - 0.84 * t ** 2.3) * r.uniform(0.9, 1.05) * (r.uniform(0.6, 1) if dry else 1); way = unit(A([s, 0.36 + 0.3 * t + r.normal(0, 0.07), 0])); n = 6; u = np.linspace(0.10, 0.88, n); at = o + way * (u * l)[:, None]; nx = A([-way[1], way[0], 0])
+                old = r.uniform() < (0.38 if dry else 0.07); base = (gold[2] * r.uniform(0.75, 1.1) if old else gold[0] * (0.85 - 0.6 * t) + gold[1] * (0.15 + 0.6 * t)) * r.uniform(0.86, 1.12); c = np.where(u[:, None] > r.uniform(0.6, 1.5), gold[2], base) * r.uniform(0.9, 1.1, (n, 1)); big = min(l * 0.42, 0.95 / M * 0.55)
+                for e in (-1, 1): h.leaves(at, np.tile(way * 0.75 + nx * e, (n, 1)), np.tile(Z, (n, 1)), big * (1 - 0.72 * u ** 1.6), 0.36, c, [0.9, 1, 0.9, 0.62, 0.12], fold=0.15)
+                h.leaves((o + way * l * 0.72)[None], way[None], Z[None], l * 0.28, 0.26, c[-1:], [0.9, 1, 0.8, 0.45, 0.05], fold=0.15); path(h, A([o, o + way * l * 0.9]), 0.0034, 0.0010, base * 0.5)
     return h
 CELLS = [lichen_top(1), lichen_side(2), red_top(3), red_side(4), moss_top(5), crow_side(6), crow_top(7), frond(8)]; UPRIGHT = (1, 3, 5, 7)
 s = fresh(); PX = 768; s.render.resolution_x = PX * 4; s.render.resolution_y = PX * 2; s.render.film_transparent = True; s.render.image_settings.file_format = 'PNG'; s.render.image_settings.color_mode = 'RGBA'; s.cycles.samples = 12
