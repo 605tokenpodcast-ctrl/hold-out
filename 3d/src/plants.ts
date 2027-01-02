@@ -912,8 +912,8 @@ export class Plants {
           add(kind, gx, gy, turn, s * (flowers ? 0.72 : fescue ? 0.9 - 0.16 * tall : 1) * (1 - 0.22 * wood), s * (flowers ? 1 + 0.12 * tall : 1 + 0.28 * wood + (fescue ? 0.22 * tall : 0)) * (0.85 + ((h >>> 13) & 7) / 18 + (fescue ? 0.95 : 0.5) * snow), grassSinks(snow), ...this.straw(gx, gy, v, straw, c >>> 12));
         }
       }
-      // Between the clumps the ground is never bare: low blades stand everywhere out of the matted grass, few under the trees, so the clumps rise out of a sward and not off a swept floor.
-      if (this.more && !slow && (t === Tile.Meadow || t === Tile.Forest && shade < 0.5)) for (let i = 0, m = Math.round((t === Tile.Meadow ? SWARD : SWARD * 0.5 * (1 - 2 * shade)) * (1 - snow) * (1 - this.worn(g.idx(x, y)))); i < m; i++) {
+      // Between the clumps the ground is never bare: low blades stand everywhere out of the matted grass, so the clumps rise out of a sward and not off a swept floor.
+      if (this.more && !slow && t === Tile.Meadow) for (let i = 0, m = Math.round(SWARD * (1 - snow) * (1 - this.worn(g.idx(x, y)))); i < m; i++) {
         const h = hashXY(x, y, 1400 + i), gx = x + ((i & 1) + (h & 255) / 255) / 2, gy = y + ((i >> 1 & 1) + ((h >>> 8) & 255) / 255) / 2, k = 0.8 + ((h >>> 16) & 31) / 62;
         add(this.more + 13, gx, gy, h % 63 / 10, k, k * (0.7 + ((h >>> 21) & 15) / 20), 0, ...this.straw(gx, gy, 1.15 + ((h >>> 25) & 31) / 80, straw, h >>> 12));
       }
