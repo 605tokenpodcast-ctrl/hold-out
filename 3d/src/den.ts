@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { boughWall, type CampMats } from './camp';
 import type { Kind, Plan } from './indoors';
 import { type Build, type Grain, mix, rand } from './kit';
+import { looseLeaves } from './raked';
 
 type V = [number, number, number];
 
@@ -59,19 +60,19 @@ export function outMat(view: THREE.ShaderMaterial): THREE.ShaderMaterial {
 }
 
 /** What a hut is built with in here: the room's own floor, wood (peeled and in its bark) and boughs; `cord` lashes two poles where they cross. */
-export interface DenKit { floor: THREE.Material; bough: THREE.Material; bark: Grain; wood: Grain; M: CampMats; /** The boughs' own picture is here. */ boughs: boolean; cord(b: Build, at: V, r: number, steep?: boolean): void }
+export interface DenKit { floor: THREE.Material; bough: THREE.Material; /** Leaves raked up in a heap, seen from under it (raked.ts). */ heap: THREE.Material; bark: Grain; wood: Grain; M: CampMats; /** The boughs' own picture is here. */ boughs: boolean; cord(b: Build, at: V, r: number, steep?: boolean): void }
 /** Boughs packed close behind those you see, over a four-sided patch: the dark between them. */
-function packed(b: Build, mat: THREE.Material, pts: [V, V, V, V], col: THREE.ColorRepresentation, lump: number, tiled: boolean) {
+function packed(b: Build, mat: THREE.Material, pts: [V, V, V, V], col: THREE.ColorRepresentation, lump: number, tiled: boolean): THREE.BufferGeometry {
   const [a, q, c, e] = pts.map((p) => new THREE.Vector3(...p)), g = new THREE.PlaneGeometry(1, 1, 20, 12), p = g.attributes.position, t = new THREE.Vector3(), s = new THREE.Vector3(), n = new THREE.Vector3().subVectors(q, a).cross(new THREE.Vector3().subVectors(e, a)).normalize(), uv = g.attributes.uv, wide = a.distanceTo(q), high = a.distanceTo(e);
   for (let i = 0; i < p.count; i++) { const x = p.getX(i) + 0.5, y = p.getY(i) + 0.5; t.lerpVectors(a, q, x); s.lerpVectors(e, c, x); t.lerp(s, y).addScaledVector(n, -lump * (0.5 + 0.5 * Math.sin(x * 19 + y * 7) * Math.cos(y * 13 + x * 5))); p.setXYZ(i, t.x, t.y, t.z); if (tiled) uv.setXY(i, uv.getX(i) * wide / 1.5, uv.getY(i) * high / 1.5); }
-  g.computeVertexNormals(); b.add(mat, g, col);
+  g.computeVertexNormals(); b.add(mat, g, col); return g;
 }
 /** An A-frame seen from within: three pairs of poles crossed and lashed under a ridge pole, lighter ones laid along them, boughs over those, and a back wall of boughs stood against sticks. */
 export function aframeWithin(b: Build, K: DenKit, { w, d, h }: Plan, id: number) {
   const r = rand(id * 7 + 3), { M } = K, sl = Math.hypot(w / 2, h), nx = h / sl, ny = w / 2 / sl, tone = () => ['#a08a72', '#b09a80', '#8f7b66', '#a8957c'][Math.floor(r() * 4)], col = K.boughs ? new THREE.Color(0.5, 0.45, 0.32) : new THREE.Color('#a5834f'), up = h + 0.02;
   for (const s of [-1, 1]) {
     packed(b, K.bough, s < 0 ? [[-w / 2, 0, d / 2], [-w / 2, 0, -d / 2], [0, up, -d / 2], [0, up, d / 2]] : [[w / 2, 0, -d / 2], [w / 2, 0, d / 2], [0, up, d / 2], [0, up, -d / 2]], col, 0.05, K.boughs);
-    if (K.boughs && M.laid) boughWall(b, M, [[s * w / 2, 0, d / 2 + 0.1], [s * w / 2, 0, -d / 2]], [[0, up, d / 2 + 0.1], [0, up, -d / 2]], [-s * nx, -ny, 0], id + s, 3, 1.15);
+    if (K.boughs && M.laid) boughWall(b, M, [[s * w / 2, 0, d / 2 + 0.1], [s * w / 2, 0, -d / 2]], [[0, up, d / 2 + 0.1], [0, up, -d / 2]], [-s * nx, -ny, 0], id + s, 3, 1);
     /** A place on the slope: `u` up it from the ground, `z` along it, `q` in from the boughs. */
     const on = (u: number, z: number, q: number): V => [s * (w / 2 * (1 - u) - nx * q), h * u - ny * q, z];
     for (let i = 1; i <= 7; i++) { const u = (i - 0.3 + 0.25 * r()) / 7.6, end = d / 2 + 0.06 + 0.16 * r(); b.log(K.bark, on(u, end, 0.035), on(u + (r() - 0.5) * 0.02, -d / 2 - 0.1, 0.03), 0.032 + 0.008 * r(), tone(), 0.024, 8); }
@@ -93,8 +94,13 @@ export function floorWithin(b: Build, K: DenKit, kind: Kind, { w, d }: Plan) {
 export function debrisWithin(b: Build, K: DenKit, { w, d, h }: Plan, id: number) {
   const r = rand(id * 7 + 3), { M } = K, tone = () => ['#a08a72', '#b09a80', '#8f7b66', '#a8957c'][Math.floor(r() * 4)], col = K.boughs ? new THREE.Color(0.55, 0.46, 0.3) : new THREE.Color('#a5834f'), ridge = (z: number) => mix(h, FOOT, (d / 2 - z) / d);
   for (const s of [-1, 1]) {
-    packed(b, K.bough, s < 0 ? [[-w / 2, 0, d / 2], [-w / 2, 0, -d / 2], [0, FOOT, -d / 2], [0, h, d / 2]] : [[w / 2, 0, -d / 2], [w / 2, 0, d / 2], [0, h, d / 2], [0, FOOT, -d / 2]], col, 0.06, K.boughs);
-    if (K.boughs && M.laid) boughWall(b, M, [[s * w / 2, 0, d / 2], [s * w / 2, 0, -d / 2]], [[0, h, d / 2], [0, FOOT, -d / 2]], [-s * 0.72, -0.69, 0], id + s, 3, 1.1);
+    // What's heaped over it shows between its ribs: leaves, held up by sticks laid across them, the odd one let through.
+    const L = M.laid, skin = packed(b, L ? K.heap : K.bough, s < 0 ? [[-w / 2, 0, d / 2], [-w / 2, 0, -d / 2], [0, FOOT, -d / 2], [0, h, d / 2]] : [[w / 2, 0, -d / 2], [w / 2, 0, d / 2], [0, h, d / 2], [0, FOOT, -d / 2]], L ? '#62523b' : col, 0.06, !L && K.boughs);
+    const at = (u: number, z: number, q: number): V => [s * (w / 2 * (1 - u) - 0.72 * q), ridge(z) * u - 0.69 * q, z];
+    if (L) {
+      b.add(L.leaves, looseLeaves(skin, 1500, id + s, () => false));
+      for (let i = 0; i < 9; i++) { const u = (i + 0.5 + 0.5 * (r() - 0.5)) / 9.6, z0 = d / 2 + 0.08, z1 = -d / 2 + 0.1 + 0.9 * r() * (i % 3 ? 1 : 0), bow = () => 0.05 * (r() - 0.5), m: V[] = [0, 0.33, 0.67, 1].map((f) => at(u + bow(), mix(z0, z1, f), 0.012 + 0.014 * r())); for (let k = 0; k < 3; k++) b.log(K.bark, m[k], m[k + 1], 0.012 + 0.008 * r(), tone(), 0.011, 6); }
+    }
     for (let i = 0; i < 11; i++) { const z = d / 2 - 0.12 - i * (d - 0.25) / 10 + (r() - 0.5) * 0.06, y = ridge(z); b.log(K.bark, [s * (w / 2 - 0.05), -0.08, z + (r() - 0.5) * 0.14], [-s * 0.03, y + 0.02, z], 0.026 + 0.008 * r(), tone(), 0.018, 7); }
   }
   b.log(K.wood, [0, h - 0.02, d / 2 + 0.22], [0, FOOT - 0.1, -d / 2 - 0.05], 0.05, '#a5937c', 0.04, 12);

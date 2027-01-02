@@ -9,10 +9,10 @@ def on(name, along, across):
 # ---- the axe and the hatchet
 a = np.load(HERE + '/axe0.npz'); zb, yb = a['v'][:, 2], a['v'][:, 1]; x0, y0, x1, y1 = REG['AXE']; uv = np.column_stack([a['t'][:, 0], 1 - a['t'][:, 1]]) * 640 / 1024
 mid = np.interp(zb, [-.282, -.255, -.21, -.165, -.11, -.065, .018, .072, .09, .145, .19, .25, .29, .43], [-.006, -.006, .008, .019, .018, .014, -.003, -.010, -.014, -.0235, -.0262, -.023, -.018, -.018]) # the middle of its handle
-def axe(bend, head, thick, zs, tint, name):
-    """`bend`: how much of the handle's curve it keeps; `head`: its head's size; zs: where the butt, the head's near side and its far side come."""
+def axe(bend, head, thick, zs, tint, name, slim):
+    """`bend`: how much of the handle's curve it keeps; `head`: its head's size; zs: where the butt, the head's near side and its far side come; `slim`: its handle as thin as a hand wants it, about 24 by 34 mm, swelling again at the knob and into the eye."""
     y = yb - mid * (1 - bend) - .018 * bend; y = np.where(zb > .285, yb + .018 - .018, y); y = (yb - mid) + mid * bend + .018 * (bend - 1) * 0
-    inh = step(.262, .288, zb); x = a['v'][:, 0]; z = np.where(zb > .288, zs[1] + (zb - .288) / (.422 - .288) * (zs[2] - zs[1]), zs[0] + (zb + .282) / (.288 + .282) * (zs[1] - zs[0])); t = thick + (head - thick) * inh
+    inh = step(.262, .288, zb); x = a['v'][:, 0]; z = np.where(zb > .288, zs[1] + (zb - .288) / (.422 - .288) * (zs[2] - zs[1]), zs[0] + (zb + .282) / (.288 + .282) * (zs[1] - zs[0])); t = thick + (head - thick) * inh; t = t * (1 - (1 - slim) * step(-.285, -.235, zb) * step(.275, .17, zb) - (1 - slim) * .5 * step(-.235, -.285, zb))
     c0 = mid * bend + (.018 - .018 * bend) * 0; yy = c0 + (yb - mid) * t; v = np.column_stack([-x * t, yy, z]); n = unit(np.column_stack([-a['n'][:, 0], a['n'][:, 1], -a['n'][:, 2]]))
     m = M(v, n, a['f'], (1, 1, 1), uv); g = np.cross(v[m.f[:, 1]] - v[m.f[:, 0]], v[m.f[:, 2]] - v[m.f[:, 0]]); w = (g * n[m.f].sum(1)).sum(1) < 0; m.f[w] = m.f[w][:, ::-1]
     low = v[:, 1].min(); m.v[:, 1] += zs[3] - low; wood = (zb < .285) & (uv[:, 1] > .2) & (a['t'][:, 1] < .62); m.c[:] = (.78, .71, .64); m.c[wood] = tint # (its scale a little brown, or it shines like a mirror: kit.ts STEEL)
@@ -20,7 +20,7 @@ def axe(bend, head, thick, zs, tint, name):
     e = m.v[:, 1]; hz = m.v[:, 2]; E = np.where((zb > .285) & (yb < -.172))[0]; k = np.polyfit(hz[E], e[E], 2); d = lambda p: p[:, 1] - np.minimum(np.polyval(k, p[:, 2]), zs[3] + .03) - .0135 * head / 1.1
     far, near = split(m, lambda p: np.where(p[:, 2] < zs[1], d(p), 1.)); near = near if near.v[:, 1].mean() < far.v[:, 1].mean() else far; rest = [q for q in split(m, lambda p: np.where(p[:, 2] < zs[1], d(p), 1.)) if q.v[:, 1].mean() > near.v[:, 1].mean()][0]
     near.t = on('STEEL', near.v[:, 2] * 3.1 + .3, near.v[:, 1] * 6); near.c[:] = 1.02; G[name] = join([rest, near]); print(name, 'edge', len(near.f))
-axe(.38, 1.1, 1.06, (.267, -.358, -.502, -.209), (1., .96, .9), 'axe'); axe(.30, .78, .84, (.090, -.243, -.343, -.117), (.80, .68, .56), 'hatchet')
+axe(.38, 1.1, 1.06, (.267, -.358, -.502, -.209), (1., .96, .9), 'axe', .80); axe(.30, .78, .84, (.090, -.243, -.343, -.117), (.80, .68, .56), 'hatchet', .94)
 # ---- the knife: one bar of steel through a walnut handle, three brass pins, ground flat to its edge
 def knife():
     z = np.linspace(-.068, -.180, 15); s = (-.068 - z) / .112; spine = .0105 - .0085 * step(.62, 1., s) ** 1.2; edge = -.0118 + .0138 * np.clip((s - .60) / .4, 0, 1) ** 2.1; edge[-1] = spine[-1] - .0002; bev = edge + np.minimum(.0092, (spine - edge) * .62); th = np.linspace(.0015, .0009, 15); L = []

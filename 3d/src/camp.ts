@@ -54,6 +54,7 @@ import { ChimneyFire, blackened, chimneySmoke, flueKey } from './chimney';
 import { FIRE_COLD, FireMarks, dawnAfter } from './firemarks';
 import { PotUse, fireSteam, sootOf, sootyPot } from './pot';
 import { LAID, rock, rockMat, scan, scanMat, scanned, type Scan } from './scans';
+import { freeHeaped, heaped, looseLeaves } from './raked';
 import { NARROW, firebed, fireMats, strewn, type FireMats } from './firebed';
 import { bent, carvedMan } from './things';
 import cairns from './art/cairns.json';
@@ -162,7 +163,7 @@ export class CampMats {
   get ice() { if (!this.chopped && iceReady()) { this.chopped = iceMats(); this.all.push(...Object.values(this.chopped).map(homely)); } return this.chopped; }
   /** The same, once what's put up about camp has come as well. */
   get raised() { return raisedReady() ? this.ice : null; }
-  private cover: { boughs: THREE.Material; bracken: THREE.Material } | null = null;
+  private cover: { boughs: THREE.Material; bracken: THREE.Material; leaves: THREE.Material; heap: THREE.Material } | null = null;
   /** For the loose boughs on the shelters and the bracken over a debris hut, once their shapes and both their pictures have come. */
   /** What a fire's built of (firebed.ts), once its stones and coals have come. */
   get fire() { if (!this.lit && this.laid && scanned()) { this.lit = fireMats(this.pics); this.all.push(...Object.values(this.lit).map(homely)); } return this.lit; }
@@ -170,7 +171,7 @@ export class CampMats {
   private trunks: THREE.Material | null = null; private timbered: (pics: THREE.MeshLambertMaterialParameters) => THREE.Material;
   /** The logs of a cabin's walls, once their picture has come: all other wood's shader with another picture (./hewn.ts). */
   get logs() { if (!this.trunks && frontReady()) { this.trunks = homely(this.timbered({ map: picture('hewn'), ...relief('hewn_n') })); this.all.push(this.trunks); } return this.trunks; }
-  get laid() { if (!this.cover && laidReady()) { this.cover = { boughs: needleMat({ key: 'c-needles', cut: true }, true, true), bracken: rakedMat() }; this.all.push(...Object.values(this.cover).map(homely)); } return this.cover; }
+  get laid() { if (!this.cover && laidReady()) { this.cover = { boughs: needleMat({ key: 'c-needles', cut: true }, true, true), bracken: rakedMat(), leaves: rakedMat('floor'), heap: duffMat(this.pics, 'c-heaped', { ...heaped(this.pics.strewn), wet: 0.25 }) }; this.all.push(...Object.values(this.cover).map(homely)); } return this.cover; }
   constructor(tex: Textures) {
     this.pics = tex;
     this.pit = tex.stone;
@@ -242,18 +243,18 @@ const SCORCHED = `{
     diffuseColor = vec4(c, max(max(black * 0.95, clod * 0.85), max(ash * 0.72, crumb * 0.9)) * (1.0 - smoothstep(0.15, 0.95, w * 1.3 + (n - 0.5) * 0.6)));
   }`;
 /** Packed leaves, needles and earth, from the forest floor's own picture, laid on from three sides. */
-export function duffMat(tex: Textures, key: string, more: { color?: string; pars?: string; uniforms?: Record<string, THREE.IUniform>; snow?: boolean; wet?: number } = {}) {
+export function duffMat(tex: Textures, key: string, more: { color?: string; pars?: string; bump?: string; flat?: string; uniforms?: Record<string, THREE.IUniform>; snow?: boolean; wet?: number } = {}) {
   return patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key, snow: more.snow ?? true, lie: [0.35, 0.9], cut: true, shine: { wet: more.wet ?? 0.6 }, uniforms: { uLitter: { value: tex.litter }, ...more.uniforms }, pars: `uniform sampler2D uLitter;${more.pars ?? ''}`, color: `{
       vec3 an = abs(normalize(vWN)); an *= an; an /= an.x + an.y + an.z;
       vec3 t = texture2D(uLitter, vWP.zy * 0.7).rgb * an.x + texture2D(uLitter, vWP.xz * 0.7).rgb * an.y + texture2D(uLitter, vWP.xy * 0.7).rgb * an.z;
       diffuseColor.rgb *= t * t * 5.2;
     }${more.color ?? ''}`,
     // Its leaves and crumbs stand up a little. Three looks at the picture, a pixel apart: the differences a graphics card gives for nothing are one for every four pixels, and peppered a floor with hard dark dots.
-    bump: `if (uSheen > 0.5) { float deep = 0.012 * (1.0 - smoothstep(3.0, 9.0, length(vViewPosition))) * faceDirection; if (deep != 0.0) {
+    bump: `if (uSheen > 0.5) { float deep = 0.012 * (1.0 - smoothstep(3.0, 9.0, length(vViewPosition))) * faceDirection${more.flat ? ` * (1.0 - ${more.flat})` : ''}; if (deep != 0.0) {
       vec3 an = abs(normalize(vWN)); vec2 p = (an.y > max(an.x, an.z) ? vWP.xz : an.x > an.z ? vWP.zy : vWP.xy) * 0.7; vec3 wx = dFdx(vWP) * 0.7, wy = dFdy(vWP) * 0.7; vec2 gx = an.y > max(an.x, an.z) ? wx.xz : an.x > an.z ? wx.zy : wx.xy, gy = an.y > max(an.x, an.z) ? wy.xz : an.x > an.z ? wy.zy : wy.xy;
       vec3 h = vec3(dot(textureGrad(uLitter, p, gx, gy).rgb, vec3(0.33)), dot(textureGrad(uLitter, p + gx, gx, gy).rgb, vec3(0.33)), dot(textureGrad(uLitter, p + gy, gx, gy).rgb, vec3(0.33))); h *= h * 5.2 * dot(vColor.rgb, vec3(0.33)); h /= h + 0.12;
       vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1); normal = normalize(abs(det) * normal - sign(det) * deep * ((h.y - h.x) * r1 + (h.z - h.x) * r2));
-    } }` });
+    } }${more.bump ?? ''}` });
 }
 /** Snow that's been heaped or has lain: lumps and wind crust, close to. */
 const snowMat = (key: string, pars = '', color = '', bump = '') => patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { key, cut: true, pars, color: color + 'diffuseColor.rgb *= 0.95 + 0.07 * vnoise(vWP.xz * 3.0);', bump: `if (distance(vWP, uEye) < 22.0) {
@@ -935,7 +936,7 @@ export class Camp {
     }
     return out;
   }
-  dispose() { this.hearths.dispose(); this.marks.dispose(); for (const k of this.kills) k.it.dispose(); for (const f of this.flames.values()) for (const x of f) x.dispose(); for (const q of this.dying) for (const x of q.flames) x.dispose(); for (const f of this.flues.values()) f.dispose(); for (const c of [...this.group.children]) dispose(c); for (const m of this.mats.all) m.dispose(); }
+  dispose() { this.hearths.dispose(); this.marks.dispose(); for (const k of this.kills) k.it.dispose(); for (const f of this.flames.values()) for (const x of f) x.dispose(); for (const q of this.dying) for (const x of q.flames) x.dispose(); for (const f of this.flues.values()) f.dispose(); for (const c of [...this.group.children]) dispose(c); for (const m of this.mats.all) m.dispose(); freeHeaped(); }
 }
 /** How long a door takes to shut before a push, and to swing open once it's pulled (seconds). */
 export const SHUTS = 0.36, OPENS = 0.72;
@@ -1196,17 +1197,27 @@ function gillnet(b: Build, M: CampMats, st: Structure, frozen: boolean) {
 }
 /** Gentle bumps, the same every time: about -1 to 1. */
 const sway = (x: number, y: number, k: number) => 0.5 * Math.sin(x * 2.1 + y * 1.3 + k) + 0.3 * Math.sin(x * 4.7 - y * 3.9 + k * 2.3) + 0.2 * Math.sin(x * 9.1 + y * 8.3 - k * 1.7);
-/** Snow lying on a sloping roof, over the four-sided patch from `o` along `u` and `v`: humped where it's lain, slumped toward the eaves, its edge wandering and thin. */
+/**
+ * Snow lying on a sloping roof, over the four-sided patch from `o` along `u` and `v`, `v` down the slope: humped where it's lain, slumped toward the eaves. Rings from its middle out to where it
+ * ends, a wandering line with its corners gone, and then round its lip and in under it: so its edge is as thick as it is. It runs on under what lies along the ridge, at the top.
+ */
 function snowOn(b: Build, M: CampMats, o: V, u: V, v: V, up: V, depth: number, seed: number) {
-  const nu = 34, nv = 22, g = new THREE.PlaneGeometry(1, 1, nu, nv), p = g.attributes.position, U = Math.hypot(...u), W = Math.hypot(...v);
-  for (let i = 0; i < p.count; i++) {
-    const s = p.getX(i) + 0.5, t = 0.5 - p.getY(i), x = s * U, y = t * W, near = Math.min(x, U - x, W - y + 0.12, y + 0.4) - 0.1 - 0.13 * sway(x * 1.7, y * 1.7, seed) - 0.05 * sway(x * 5.1, y * 4.7, seed + 8), e = clamp(near / (0.1 + depth * 0.6));
-    // Where it's gone, the patch dips under the boughs, so what shows is the snow's own ragged edge.
-    const h = e > 0 ? depth * Math.sqrt(e * (2 - e)) * (0.9 + 0.24 * sway(x, y, seed + 3) + 0.26 * t) + e * (0.045 * sway(x * 2.2, y * 1.6, seed + 6) + 0.014 * sway(x * 6.1, y * 5.3, seed + 9)) : -0.07;
-    p.setXYZ(i, o[0] + u[0] * s + v[0] * t + up[0] * h, o[1] + u[1] * s + v[1] * t + up[1] * h, o[2] + u[2] * s + v[2] * t + up[2] * h);
+  const U = Math.hypot(...u), W = Math.hypot(...v), N = 84, In = [0, 0.22, 0.42, 0.6, 0.74, 0.84, 0.91, 0.96, 1], Lip = [-0.6, -1.25, -1.9], R = In.length + Lip.length, pos = new Float32Array(R * (N + 1) * 3), col = new Float32Array(pos.length), ix: number[] = [], round = 2 * (U + W);
+  for (let n = 0; n <= N; n++) {
+    // Once round the patch's sides at one pace, drawn in to a rounded corner.
+    let q = (n % N) / N * round, x = 0, y = 0; if (q < U) { x = q; } else if ((q -= U) < W) { x = U; y = q; } else if ((q -= W) < U) { x = U - q; y = W; } else y = W - (q - U);
+    const a = (x / U - 0.5) * 2, c = (y / W - 0.5) * 2, k = (Math.abs(a) ** 5 + Math.abs(c) ** 5) ** -0.2, X = a * k * U / 2, Y = c * k * W / 2, far = Math.hypot(X, Y), low = ease(0, 0.4, y), cut = low * (0.09 + 0.12 * sway(x * 1.5, y * 1.5, seed) + 0.045 * sway(x * 4.1, y * 3.7, seed + 8)) * (y > W - 0.01 ? 0.7 : 1), out = (far - cut) / far;
+    for (let r = 0; r < R; r++) {
+      const lip = r >= In.length ? Lip[r - In.length] : 0, f = (r < In.length ? In[r] : 1) * out, px = U / 2 + X * f, py = W / 2 + Y * f, t = clamp(py / W);
+      const H = Math.max(0.05, depth * (0.88 + 0.22 * sway(px, py, seed + 3) + 0.3 * t) + 0.04 * sway(px * 2.2, py * 1.6, seed + 6) + 0.012 * sway(px * 6.1, py * 5.3, seed + 9)), e = clamp((1 - (r < In.length ? In[r] : 1)) * far * out / (0.1 + 0.55 * H)), h = lip ? H * (0.48 + 0.6 * Math.sin(lip)) : H * (0.48 + 0.52 * Math.sqrt(e * (2 - e))), back = lip ? (1 - Math.cos(lip)) * 0.42 * H / far : 0;
+      const S = (px - X * back) / U, T = (py - Y * back) / W; for (let d = 0; d < 3; d++) pos[(r * (N + 1) + n) * 3 + d] = o[d] + u[d] * S + v[d] * T + up[d] * h - (d === 1 ? 0.25 * H * (1 - e) * low : 0);
+      const old = lip ? 1 : ease(0.5, 0, e) * 0.5; for (let d = 0; d < 3; d++) col[(r * (N + 1) + n) * 3 + d] = [0.72, 0.77, 0.85][d] * (1 - [0.30, 0.26, 0.20][d] * old); // (its edge lies in its own shade, and in the sky's)
+      if (r && n) { const i = r * (N + 1) + n, w = i - N - 1; ix.push(w - 1, i - 1, w, w, i - 1, i); }
+    }
   }
-  g.computeVertexNormals();
-  if (g.attributes.normal.getY(Math.floor(p.count / 2)) < 0) { const ix = g.index!.array; for (let i = 0; i < ix.length; i += 3) { const k = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = k; } g.computeVertexNormals(); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const turned = (u[1] * v[2] - u[2] * v[1]) * up[0] + (u[2] * v[0] - u[0] * v[2]) * up[1] + (u[0] * v[1] - u[1] * v[0]) * up[2] > 0; if (!turned) for (let i = 0; i < ix.length; i += 3) { const k = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = k; }
+  g.setIndex(ix); g.computeVertexNormals(); const nm = g.attributes.normal; for (let r = 0; r < R; r++) { const i = r * (N + 1), l = i + N, c = [0, 1, 2].map((d) => nm.getComponent(i, d) + nm.getComponent(l, d)), q = Math.hypot(...c) || 1; nm.setXYZ(i, c[0] / q, c[1] / q, c[2] / q); nm.setXYZ(l, c[0] / q, c[1] / q, c[2] / q); }
   b.add(M.snow, g, SNOW);
 }
 /**
@@ -1445,10 +1456,18 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     };
     if (R) {
       // Its foot follows the ground down where that falls away; where it rises, the heap runs into it.
-      for (const [mat, name] of [[M.duff, 'debris'], [M.bark.mat, 'debrissticks'], [R.boughs, 'debrisboughs'], [R.bracken, 'debrisleaves'], ...(L.tarp ? [] : [[M.bark.mat, 'debrispokes'], [R.bracken, 'debrisbrush'], [R.boughs, 'debrisproud']] as const)] as const) {
+      for (const [mat, name] of [[R.heap, 'debris'], [M.bark.mat, 'debrissticks'], [R.boughs, 'debrisboughs'], [R.bracken, 'debrisleaves'], ...(L.tarp ? [] : [[M.bark.mat, 'debrispokes'], [R.bracken, 'debrisbrush'], [R.boughs, 'debrisproud']] as const)] as const) {
         const g = laid(name), p = g.attributes.position; if (L.tarp) press(p); for (let i = 0; i < p.count; i++) p.setY(i, settled(p.getY(i), ground(p.getX(i), p.getZ(i))));
-        if (mat === R.bracken) { const u = g.attributes.uv, c = g.attributes.color; for (let i = 0; i < u.count; i++) if (u.getX(i) > 0.74 && u.getY(i) > 0.74) c.setXYZ(i, c.getX(i) * 0.9, c.getY(i) * 2, c.getZ(i) * 1.6); } // (its leaves are a scarlet bush's on their picture: raked up dead they've gone brown, and lay on the ground about it like blood)
+        // Twigs of two bushes, one's purple and the other's red on their picture: dead, both are grey and brown. And needles gone brown are lighter than green ones.
+        { const u = g.attributes.uv, c = g.attributes.color, tint = (i: number, x: number, y: number, z: number) => c.setXYZ(i, c.getX(i) * x, c.getY(i) * y, c.getZ(i) * z);
+          if (mat === R.bracken) for (let i = 0; i < c.count; i++) { const k = Math.min(3, Math.floor(u.getX(i) * 4)) + 4 * Math.min(3, Math.floor(u.getY(i) * 4)); if (k === 3) tint(i, 2.7, 2.15, 1.5); else if (k === 10) tint(i, 1.2, 1.6, 1.2); }
+          if (mat === R.boughs) for (let i = 0; i < c.count; i++) if (c.getX(i) > 1.5 * c.getY(i)) tint(i, 1.5, 1.8, 2.8); }
         b.add(mat, g);
+        // Loose ones over the heap, and about its foot where they slid off it.
+        if (name === 'debris') {
+          const lie: V[] = []; if (!depth) for (let i = 0; i < 260; i++) { const t = r() * 1.12 - 0.06, s = i % 2 ? 1 : -1, back = t > 1, x = back ? (r() - 0.5) * 1.5 : s * (w * (1.06 - clamp(t) * 0.38) + 0.42 * r() * r() + 0.02), z = back ? z1 - 0.05 - 0.4 * r() * r() : z0 - t * len + (t < 0.05 ? 0.45 * r() : 0); lie.push([x, ground(x, z), z]); }
+          b.add(R.leaves, looseLeaves(g, L.tarp ? 500 : depth ? 1300 : 2300, seed, (x, y, z) => z < z0 - 0.12 && Math.hypot(x / 0.62, y / 1.2) < 1, lie));
+        }
       }
     } else b.log(M.bark, [-0.4, -0.2, z0 + 0.05], [0.08, top + 0.15, z0 - 0.02], 0.05, WOOD).log(M.bark, [0.4, -0.2, z0 + 0.05], [-0.08, top + 0.15, z0 - 0.02], 0.05, WOOD).log(M.bark, [0, top, z0 + 0.25], [0, 0.15, z1], 0.07, WOOD, 0.05);
     const n = done ? 11 : 5 + stage * 3;
@@ -1480,12 +1499,13 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     b.tone((_, y, z) => (0.55 + 0.45 * clamp(y / 0.35 + 0.1)) * (!R && z < z0 - 0.02 && z > z0 - 0.5 && y < 0.7 && Math.abs(_) < 0.42 ? 0.35 : R && y < 0.3 && Math.abs(_) < 0.5 && z < z0 ? DAYIN(z0 - z) : 1));
     // Snow lying over its back, thin at first, so that boughs and sticks stand out of it, its edge wandering down among them. Under a tarp there's none.
     if (depth && !L.tarp) {
-      const nu = 24, nv = 18, g = new THREE.PlaneGeometry(1, 1, nu, nv), p = g.attributes.position, wide = 0.36 + 0.02 * L.snow;
+      const nu = 34, nv = 30, g = new THREE.PlaneGeometry(1, 1, nu, nv), p = g.attributes.position, col = new Float32Array(p.count * 3), wide = 0.36 + 0.02 * L.snow;
       for (let i = 0; i < p.count; i++) {
-        const s = -p.getX(i), front = 0.02 + 0.7 * s * s, t = mix(front, 0.965, 0.5 - p.getY(i)), a = 0.5 + s * 2 * wide, [x, y, z] = heap(a, t, 1), n = sway(x * 2.6, z * 2.1, seed + 2), e = clamp((Math.min(0.5 - Math.abs(s), (t - front) * 2.2, (0.965 - t) * 1.6) - 0.05 - 0.05 * sway(x * 3.4 + y * 2, z * 3.9, seed + 6)) / 0.16);
+        const s = -p.getX(i), front = 0.02 + 0.7 * s * s, t = mix(front, 0.965, 0.5 - p.getY(i)), a = 0.5 + s * 2 * wide, [x, y, z] = heap(a, t, 1), n = sway(x * 1.3, z * 1.05, seed + 2), e = clamp((Math.min(0.5 - Math.abs(s), (t - front) * 2.2, (0.965 - t) * 1.6) - 0.05 - 0.05 * sway(x * 2.2 + y * 1.4, z * 2.5, seed + 6)) / 0.12);
         const up = e > 0 ? 0.02 + depth * Math.sqrt(e * (2 - e)) * (1 + 0.25 * n) + 0.045 * n : -0.22, th = a * Math.PI, ny = Math.sin(th) + 0.25, nx = -Math.cos(th), l = Math.hypot(nx, ny); p.setXYZ(i, x + nx / l * up, y + ny / l * up - 0.2 * clamp(1 - t / 0.1) ** 2, z);
+        const low = e > 0 ? 0.55 * (1 - e) ** 1.5 + 0.1 * clamp(-n) : 1; for (let d = 0; d < 3; d++) col[i * 3 + d] = [0.72, 0.77, 0.85][d] * (1 - [0.30, 0.26, 0.20][d] * low); // (its edge is in its own shade)
       }
-      g.computeVertexNormals(); b.add(M.snow, g, SNOW);
+      g.computeVertexNormals(); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); b.add(M.snow, g, SNOW);
     }
     tarpOver(b, M, L, done, L.lashed ? LASHED.debris.at.map((t) => heap(0, t)[2]) : [], (u, v) => over(0.5 + u * 0.44, 0.9 * (1 - v), (R ? 0.125 : 0.155) + 0.012 * Math.sin(u * 9 + v * 7)));
     if (done && L.lashed) for (const t of LASHED.debris.at) {

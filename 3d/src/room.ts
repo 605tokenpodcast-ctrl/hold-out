@@ -16,6 +16,7 @@ import { coalStep, fireKey, fireLook, FIRE_SIZE, fireTier } from '../../src/game
 import { frostLevel, roomAir, roomHeat, warmth, wetPatches } from '../../src/game/room-look';
 import { Build, TIMBER, U, clamp, dispose, ease, mix, patch, rand, trs, type Grain } from './kit';
 import { boughBed, campfire, type CampMats, cord, duffMat, placeScan, SNOW, stone, WEATHERED } from './camp';
+import { heaped } from './raked';
 import { Sap, burnOf, gutter as dance, woodKey } from './burning';
 import { HearthMouth, blackened, crust, fallenSoot, tarStep, type Doing } from './chimney';
 import { leaks, sifted, windIn } from './drafts';
@@ -86,7 +87,7 @@ export class RoomMats {
   readonly frost = { value: 0 }; readonly wet = { value: 0 };
   /** How a cabin lies, for where its frost gathers: half its width and depth, and where its hearth is over x and z. All 0 in a hut. */
   readonly lie = { value: new THREE.Vector4() };
-  readonly wall: THREE.Material; readonly pack: THREE.Material; readonly bough: THREE.Material; readonly floor: THREE.Material;
+  readonly wall: THREE.Material; readonly pack: THREE.Material; readonly bough: THREE.Material; readonly heap: THREE.Material; readonly floor: THREE.Material;
   private flames: Flame[] = []; private trunks: THREE.Material | null = null; private walling: (pics: THREE.MeshLambertMaterialParameters) => THREE.Material;
   /** A cabin's wall logs, once their picture has come: the walls' own shader with another picture (./hewn.ts). */
   get logs() { if (!this.trunks && frontReady()) this.trunks = this.walling({ map: picture('hewn'), ...relief('hewn_n') }); return this.trunks; }
@@ -164,10 +165,11 @@ export class RoomMats {
     this.pack = duffMat(tex, 'room-pack', { ...rime, snow: false, color: frosted }); this.pack.side = THREE.FrontSide;
     // The boughs' undersides, dried brown by the fire.
     this.bough = patch(new THREE.MeshLambertMaterial({ map: tex.thatch, normalMap: tex.thatchN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-bough', color: frosted });
+    const H = heaped(tex.strewn); this.heap = duffMat(tex, 'room-heap', { ...H, uniforms: { ...rime.uniforms, ...H.uniforms }, pars: rime.pars + H.pars, snow: false, wet: 0, color: H.color + frosted }); this.heap.side = THREE.FrontSide;
     this.floor = duffMat(tex, 'room-floor', { ...rime, snow: false, color: 'diffuseColor.rgb *= 1.0 - 0.6 * uDamp * smoothstep(0.55, 0.75, vnoise(vWP.xz * 1.6 + 9.0)); if (uLie.x > 0.0) ' + frosted });
   }
   flame(i: number) { return this.flames[i] ??= new Flame(i + 1, this.tex.flame, this.draft, this.blow); }
-  dispose() { this.wall.dispose(); this.trunks?.dispose(); this.pack.dispose(); this.bough.dispose(); this.floor.dispose(); this.view.dispose(); this.yard.dispose(); this.glint.dispose(); this.rain.dispose(); this.wick.dispose(); this.haze.dispose(); this.seen.dispose(); for (const f of this.flames) f.dispose(); }
+  dispose() { this.wall.dispose(); this.trunks?.dispose(); this.pack.dispose(); this.bough.dispose(); this.heap.dispose(); this.floor.dispose(); this.view.dispose(); this.yard.dispose(); this.glint.dispose(); this.rain.dispose(); this.wick.dispose(); this.haze.dispose(); this.seen.dispose(); for (const f of this.flames) f.dispose(); }
 }
 
 export class Room {
@@ -361,7 +363,7 @@ export class Room {
       else b.box(this.own.pack, [F[0], 1.05, F[2] - 0.62], [0.95, 2.1, 0.3], '#5f5243');
       if (!M.gear) for (let i = 0; i < 46; i++) { const y = (i % 12) * 0.17, k = Math.floor(i / 12), x = F[0] + [-0.55, 0.55, -0.25, 0.25][k], z = k > 1 ? F[2] - 0.52 : F[2] - 0.3; if (k < 2 && y > 1.0) continue; stone(b, M.rock, i, [x + (r() - 0.5) * 0.08, 0.08 + y, z], [0.46, 0.25, 0.44], new THREE.Color(['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)]).multiplyScalar(1 - hearthStain(this.black(), x - F[0], y, z - F[2])), [0, r() * 6, 0]); }
     } else {
-      const kit: DenKit = { floor: this.own.floor, bough: this.tex.thatch ? this.own.bough : this.own.pack, bark: K, wood: W, M, boughs: !!this.tex.thatch, cord: (q, at, r, steep) => cord(q, M, at, r, steep) };
+      const kit: DenKit = { floor: this.own.floor, bough: this.tex.thatch ? this.own.bough : this.own.pack, heap: this.own.heap, bark: K, wood: W, M, boughs: !!this.tex.thatch, cord: (q, at, r, steep) => cord(q, M, at, r, steep) };
       floorWithin(b, kit, this.kind, this.plan);
       if (this.kind === 'aframe') aframeWithin(b, kit, this.plan, this.st.id); else debrisWithin(b, kit, this.plan, this.st.id);
     }
