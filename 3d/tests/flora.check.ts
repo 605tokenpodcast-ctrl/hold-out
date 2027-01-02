@@ -100,6 +100,12 @@ describe('the Blender plants', () => {
       expect(runs.length).toBe(steps ? (was.userData.runs as unknown[]).length : 1); if (steps) expect(runs[1][1]).toBe((was.userData.runs as [number, number][])[1][1]);
       for (let i = 0; i < p.count; i++) { expect(Number.isFinite(p.getX(i) + p.getY(i) + p.getZ(i))).toBe(true); if (i < 2000) expect(Math.hypot(n.getX(i), n.getY(i), n.getZ(i))).toBeCloseTo(1, 1); }
       for (let i = 0; i < ix.count; i++) expect(ix.getX(i)).toBeLessThan(p.count);
+      // The low ones wear whole leaves of the `floor` picture, all of them its second (the one they're toned by), and the brown of a dead one on their twigs; a leaf is as broad there as it is here.
+      if (!steps) for (let i = 0, t = now.attributes.uv, leaves = 0; i < ix.count; i += 3) {
+        const [q, w, e] = [0, 1, 2].map((k) => ix.getX(i + k)), x = [q, w, e].map((k) => t.getX(k) * 512), y = [q, w, e].map((k) => t.getY(k) * 512); if (Math.max(...x) < 192) { expect(x.every((v, k) => Math.abs(v - 191) < 1 && Math.abs(y[k] - 202) < 1)).toBe(true); continue; }
+        for (let k = 0; k < 3; k++) { expect(x[k]).toBeGreaterThan(128); expect(x[k]).toBeLessThan(256); expect(y[k]).toBeLessThan(128); } const d = (g: number, h: number) => Math.hypot(p.getX(g) - p.getX(h), p.getY(g) - p.getY(h), p.getZ(g) - p.getZ(h)), on = (g: number, h: number) => Math.hypot(t.getX(g) - t.getX(h), t.getY(g) - t.getY(h)) * 512;
+        for (const [g, h] of [[q, w], [w, e], [e, q]]) { const k = d(g, h) / on(g, h) / (d(q, w) / on(q, w)); expect(k).toBeGreaterThan(0.75); expect(k).toBeLessThan(1.33); } leaves++; if (i + 3 >= ix.count) expect(leaves).toBeGreaterThan(1500);
+      }
     }
   });
   it('a fern near you is made shoot by shoot, as large as the one in strips, and a tuft has dead blades lying round its foot, near to only', () => {

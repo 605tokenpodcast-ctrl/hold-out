@@ -351,7 +351,7 @@ export class Plants {
     this.small.push(small(leaves, M.lying, LEAF_LOTS)); this.smallLow.push(far(leaves, M.lying, LEAF_LOTS));
     this.small.push(small(shards, M.shard, 500)); this.smallLow.push(far(shards, M.shard, 500));
     this.smallNear[2] = small(ferns(13, 7, true), M.frond, NEAR_BRUSH / 2);
-    for (const [name, square] of [['heath', SQUARE.bushRed], ['heath', SQUARE.bushBare], ['heath2', SQUARE.bushRed]] as const) { const low = plant(name, [square]); this.small.push(small(low, M.under, 1100)); this.smallLow.push(far(low, M.under, 1100)); if (square === SQUARE.bushRed) this.smallNear[this.small.length - 1] = small(leaved(name, square, 24, 0.030, false), M.under, NEAR_BRUSH); }
+    for (const [name, square] of [['heath', SQUARE.bushRed], ['heath', SQUARE.bushBare], ['heath2', SQUARE.bushRed]] as const) { const low = plant(name, [square]); this.small.push(small(low, M.under, 1100)); this.smallLow.push(far(low, M.under, 1100)); if (square === SQUARE.bushRed) this.smallNear[this.small.length - 1] = small(leaved(name, square, 24, 0.030, false), M.lingon, NEAR_BRUSH); }
     for (const [name, n] of [['plumes', 900], ['fescue', 2400]] as const) { const geo = upNormals(skirted(level(plant(name)), SQUARE[name])); this.small.push(small(geo, M.turf, n)); this.smallLow.push(far(geo, M.turf, n)); }
     for (const geo of [cushion(LOW.red, [LOW.redSide, 0.66], 0.055, 4, 46, 2.7, 3), cushion(LOW.crow, [LOW.crowSide, 0.62], 0.05, 5, 46, 2.3)]) { this.small.push(small(geo, M.low, 1300)); this.smallLow.push(far(geo, M.low, 1300)); }
     this.small.push(small(sward(16), M.turf, 3200)); this.smallLow.push(far(sward(7), M.turf, 3200));
