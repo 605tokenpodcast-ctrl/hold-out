@@ -488,7 +488,7 @@ export class Land {
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.16, 0.145), steep * 0.8);
         // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
-        diffuseColor.rgb *= mix(vec3(dot(t, vec3(0.33))), t, 0.85) * t * 5.2 * (0.55 + g2 * 0.95);
+        vec3 even = vec3(dot(t, vec3(0.33))); diffuseColor.rgb *= mix(even, t, 0.85) * mix(even, t, 0.2) * mix(vec3(5.2), vec3(5.35, 5.0, 5.9), w.x + w.y) * (0.55 + g2 * 0.95);
         diffuseColor.rgb *= max(0.12, 1.0 + 2.6 * (tuft.r - 0.5) * off); if (off > 0.01) gLie += (texture(uLean, vec3(vWP.xz * 0.13, 1.0)).rg - 0.502) * off * 1.2;
         // Wet at the water's edge, and dark under it.
         float wet = max(1.0 - smoothstep(0.0, 0.3, vWP.y), brook); // (brook: in and along a creek's water, banks.ts)

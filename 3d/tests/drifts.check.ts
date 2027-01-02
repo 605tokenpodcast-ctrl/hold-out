@@ -72,8 +72,9 @@ describe('#277: where it lies', () => {
     expect(top).toBeGreaterThan(0.35); expect(top).toBeLessThan(0.85); expect(at).toBeGreaterThan(0.7); expect(at).toBeLessThan(1.7); expect(out[0], 'the hollow').toBeLessThan(top * 0.45); expect(out[39], 'gone').toBeLessThan(0.03);
     for (let i = Math.round(at * 10) + 2; i < 40; i++) expect(out[i]).toBeLessThanOrEqual(out[i - 1] + 0.012);
   });
-  it('trails off to the lee, lower and narrower, whichever way the shelter faces', () => {
-    for (const dir of [[-1, 0], [0, 1], [1, 0], [-1, 1], [1, 1]] as [number, number][]) for (const type of ['cabin', 'aframe', 'leanto', 'quinzhee', 'debris']) {
+  // (One for each way, so that none of them comes near the time a test may take on a slow machine.)
+  it.each([[-1, 0], [0, 1], [1, 0], [-1, 1], [1, 1]] as [number, number][])('trails off to the lee, lower and narrower, with the shelter facing %i, %i', (...dir) => {
+    for (const type of ['cabin', 'aframe', 'leanto', 'quinzhee', 'debris']) {
       const c = camp(type, dir), what = `${type} ${dir}`, along = (x0: number, x1: number) => { let m = 0; for (let x = x0; x <= x1; x += 0.25) for (let z = -3; z <= 3; z += 0.25) m = Math.max(m, c.east(x, z)); return m; };
       const ward = along(0, 6), lee = along(-7, -c.B.half - 0.8), end = along(-14, -10.5); expect(ward, what).toBeGreaterThan(type === 'cabin' ? 0.4 : 0.2); if (dir[0] < 0.5) expect(lee, what).toBeGreaterThan(0.12); /* its own door is there */ expect(lee, what).toBeLessThan(ward); expect(end, what).toBe(0);
     }
