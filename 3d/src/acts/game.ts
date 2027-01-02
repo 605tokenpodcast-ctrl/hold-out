@@ -291,7 +291,7 @@ const wolfkill = (what: Blade): Act => ({
     hand(h, 'L', L, [0.6, 0.6, -0.5], c.over ? 1 - ramp(0.62, 0.95, c.over) : ramp(0.4, 1, c.go), 0.15, 0.3);
     hand(h, 'R', [0.22, 0.62, -0.3], [-0.4, 0.6, -0.7], c.over ? 1 - ramp(0.2, 0.7, c.over) : c.go, 0.4);
     if (hack && !c.over) {
-      const a = path(u, [[0, 0.7], [0.1, 1], [0.18, 0], [0.24, 0.05], [0.32, 0.9], [0.4, 0], [0.5, 0.06], [0.7, 0.5], [1, 0.7]])[0], d = unit([-0.25, 0.9 * a - 0.12, -0.8 + 0.45 * a]), n = what === 'axe' ? -0.3 : 0, P = between([0.24, h.py + 0.02, h.pz - 0.32], [0.14 + v, 0.54 + 0.2 * a, -0.32 + 0.04 * a], ramp(0.35, 1, c.go));
+      const a = path(u, [[0, 0.7], [0.1, 1], [0.18, 0], [0.24, 0.05], [0.32, 0.9], [0.4, 0], [0.5, 0.06], [0.7, 0.5], [1, 0.7]])[0], long = what === 'axe', d = unit([long ? 0.06 : -0.25, 0.9 * a - 0.12, -0.8 + 0.45 * a]), n = long ? -0.2 : 0, P = between([0.24, h.py + 0.02, h.pz - 0.32], [(long ? 0.03 : 0.14) + v, 0.54 + 0.2 * a, (long ? -0.36 : -0.32) + 0.04 * a], ramp(0.35, 1, c.go)); // (an axe's helve comes back between your knees)
       tool(h, x, what, [P[0] + d[0] * n, P[1] + d[1] * n, P[2] + d[2] * n], d, [-0.1, -1, -0.4], [NaN, n]);
     } else if (!hack) cutting(h, x, what, [0.1 + v - 0.03 * saw, 0.53, -0.42 - 0.06 * saw], [-0.45, -0.5, -0.7], [-0.3, -0.7, 0.4], c.over ? 1 : c.go, 1 - ramp(0, 0.16, c.over));
     if ((c.n === c.of - 1 && u > 0.42 || c.over) && c.over < 0.62) x.props.push({ what: 'game-chunk', hand: 'L', at: [0.02, -0.05, -0.01], dir: [0.2, -0.4, -1], size: ramp(0.4, 0.55, u) });

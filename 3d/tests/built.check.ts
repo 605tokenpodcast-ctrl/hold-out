@@ -26,6 +26,18 @@ describe('the animals built in Blender', () => {
       expect(box.getSize(at).length(), what).toBeLessThan(6); box.makeEmpty(); m.dispose();
     }
   });
+  it('have a skin with no hole in it', async () => {
+    // (The hare was sculpted in a box a finger's breadth too short, which cut its tail off open: from straight behind, where you come up on it, you saw right through it.)
+    for (const kind of KINDS) {
+      await vi.waitUntil(() => beastsReady(kind)); const g = model(kind)!.groups;
+      for (const [group, name] of [['hide', 'body'], ['wing', 'folded']] as const) {
+        const q = g.get(group), part = q?.parts.find((p) => p.name === name); if (!part) { expect(name, kind).toBe('folded'); continue; }
+        const P = q!.attributes.position, at = new Map<string, number>(), own = (i: number) => { const k = [P.getX(i), P.getY(i), P.getZ(i)].map((v) => Math.round(v * 1e5)).join(); if (!at.has(k)) at.set(k, at.size); return at.get(k)!; };
+        const ix = part.index[0], many = new Map<string, number>(); for (let i = 0; i < ix.length; i += 3) { const t = [own(ix[i]), own(ix[i + 1]), own(ix[i + 2])]; if (new Set(t).size < 3) continue; for (let j = 0; j < 3; j++) { const a = t[j], b = t[(j + 1) % 3], k = a < b ? `${a},${b}` : `${b},${a}`; many.set(k, (many.get(k) ?? 0) + 1); } }
+        expect([...many.values()].filter((n) => n === 1).length, `${kind}'s ${name}: edges with nothing on their other side`).toBe(0);
+      }
+    }
+  });
   it('fold a bird\'s wings or open them, and never both', async () => {
     U.eye.value.set(0, 1, 2); FUR.layers = 6;
     for (const kind of ['owl', 'grouse', 'jay'] as const) {

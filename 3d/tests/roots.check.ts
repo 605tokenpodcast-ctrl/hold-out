@@ -21,6 +21,10 @@ describe('roots over the forest floor', () => {
     const all = droppedBy(land, tree); expect(all.length).toBeGreaterThan(12);
     for (const g of all) { const p = g.attributes.position; let low = 9; for (let i = 0; i < p.count; i++) low = Math.min(low, p.getY(i) - land.at(p.getX(i) / S, p.getZ(i) / S)); expect(low).toBeLessThan(0.02); expect(low).toBeGreaterThan(-0.05); }
   });
+  it('know where their tree stands, to go down into the ground when it is taken out of the picture, but not a stump\'s, nor fallen sticks', () => {
+    const at = (stands: boolean) => { const r = new Roots(land, [{ ...tree, stands: () => stands }]); r.update(20, 31, 0); return { s: r.geo.attributes.aStem, n: rootsOf(land, tree, 6).reduce((n, g) => n + g.attributes.position.count, 0) }; }, { s, n } = at(true);
+    for (const i of [0, n - 1]) { expect(s.getX(i)).toBeCloseTo(tree.x * S, 4); expect(s.getY(i)).toBeCloseTo(tree.y * S, 4); } expect([s.getX(n), s.getY(n)]).toEqual([0, 0]); expect(at(false).s.getX(0)).toBe(0);
+  });
   it('are drawn for the trees near you only, and not under deep snow', () => {
     const r = new Roots(land, [tree, { ...tree, id: 7, x: 60 }]); r.update(20, 31, 0); const n = r.geo.drawRange.count; expect(n).toBeGreaterThan(900); expect(n).toBeLessThan(60000);
     const to = r.geo.index!.array.slice(0, n), pos = r.geo.attributes.position; for (const i of to) expect(Math.abs(pos.getX(i) / S - 20)).toBeLessThan(4);

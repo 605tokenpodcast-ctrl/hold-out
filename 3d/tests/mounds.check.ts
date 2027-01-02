@@ -18,6 +18,11 @@ it('a mound of snow lies on the ground all round and goes down to it at no angle
   expect(top).toBeCloseTo(0.204, 2);
 });
 
+it('none lies over the edge of a bank, where it stood up as a tall cone', () => {
+  const bank = { at: (x: number) => (x < 5 ? 1 : x > 5.3 ? 0 : 1 - (x - 5) / 0.3), slope: (): [number, number] => [0, 0] }, one = (x: number) => moundsOn(bank, [{ x, y: 5, turn: 1, long: 0.8, wide: 0.7, high: 0.3 }]).length;
+  expect(one(5)).toBe(0); expect(one(3)).toBeGreaterThan(0); expect(one(8)).toBeGreaterThan(0);
+});
+
 it('mounds are drawn near in full and further off with fewer triangles, all facing up, and never more than there is room for', () => {
   const m = new Mounds(new THREE.MeshBasicMaterial()), c = moundsOn(ground, list), g = m.mesh.geometry, p = g.attributes.position, each = c.length / 6 / list.length;
   m.add(c, true); const near = (m.send(), g.drawRange.count); m.clear(); m.add(c, false); m.send(); expect(g.drawRange.count).toBeLessThan(near / 2);

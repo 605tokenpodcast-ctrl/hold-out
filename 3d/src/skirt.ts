@@ -2,7 +2,7 @@
  * The skirt of your coat, and of a medic's: from the belt down it's a cloth of its own (./drape.ts), hung on the hips. Your thighs knock it about as you go, it trails when you run and swings on when you stop or turn, it
  * lies over your knees when you get down, and the wind presses it to your legs on one side and lifts it off on the other. With the coat undone its two halves come apart down the front and each goes its own way.
  *
- * It's made once for a figure (`cut`), from the coat as it was modelled: a ring of weights, a good hand's breadth apart. Where the cloth is now, and where it was cut, is told to the figure's own corners in a small picture
+ * It's made once for a figure (`cut`), from the coat as it was modelled: a ring of weights, a good hand's breadth apart. (Through the middle of its folds, which are narrower than that: a ring that caught one fold in and the next one out was pressed to your legs here and stood off them there.) Where the cloth is now, and where it was cut, is told to the figure's own corners in a small picture
  * (`tex`) that the shader looks up (`SKIRT`): so all the coat's folds, its hem and its stitching stay as they are.
  */
 import * as THREE from 'three';
@@ -52,7 +52,7 @@ export function cut(g: THREE.BufferGeometry, from: number, many: number, bones: 
   const s: Skirt = { at: new Float64Array(MANY * 3), joint: new Uint8Array(MANY * 4), much: new Float32Array(MANY * 4), near: new Float32Array(MANY * 5) };
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     const i = r * COLS + c, a = c / ROUND * Math.PI * 2, y = TOP - (TOP - HEM) * r / DOWN, by = new Float32Array(bones.length); let R = 0, all = 0;
-    for (const k of own) { const x = P.getX(k), z = P.getZ(k) - MID, far = Math.hypot(x, z), du = Math.atan2(Math.sin(turn(x, z + MID) * Math.PI * 2 - a), Math.cos(turn(x, z + MID) * Math.PI * 2 - a)) * 0.2, w = Math.exp(-((du / 0.026) ** 2) - ((P.getY(k) - y) / 0.022) ** 2) + 1e-12; R += far * w; all += w; for (let j = 0; j < 4; j++) by[I.getComponent(k, j)] += W.getComponent(k, j) * w; }
+    for (const k of own) { const x = P.getX(k), z = P.getZ(k) - MID, far = Math.hypot(x, z), du = Math.atan2(Math.sin(turn(x, z + MID) * Math.PI * 2 - a), Math.cos(turn(x, z + MID) * Math.PI * 2 - a)) * 0.2, w = Math.exp(-((du / 0.05) ** 2) - ((P.getY(k) - y) / 0.022) ** 2) + 1e-12; R += far * w; all += w; for (let j = 0; j < 4; j++) by[I.getComponent(k, j)] += W.getComponent(k, j) * w; }
     R /= all; s.at.set([-Math.sin(a) * R, y, MID - Math.cos(a) * R], i * 3);
     const top = [...by.keys()].sort((p, q) => by[q] - by[p]).slice(0, 4), sum = top.reduce((n, j) => n + by[j], 0); top.forEach((j, k) => { s.joint[i * 4 + k] = j; s.much[i * 4 + k] = by[j] / sum; });
     const p = new THREE.Vector3(...s.at.subarray(i * 3, i * 3 + 3)); bars(legs).forEach(([A, B, ra, rb], k) => { const b = B < 0 ? _b.copy(bones[A].at).setY(bones[A].at.y - 0.17) : bones[B].at, t = along(p, bones[A].at, b); s.near[i * 5 + k] = Math.min(ra + (rb - ra) * t + OFF, _c.copy(bones[A].at).lerp(b, t).distanceTo(p) - 0.001); });

@@ -95,7 +95,7 @@ export const props: Record<string, Make> = {
   'build-boughs': (S) => armful(S, 5, 0.1), 'build-boughs2': (S) => armful(S, 23, 0.35),
   // Leaves and needles raked up together: what a debris hut is heaped with.
   'build-litter': (S) => leafy(S, [0.86, 0.34, 0.4], 9, 260), 'build-leaves': (S) => leafy(S, [0.27, 0.1, 0.16], 12, 190),
-  'build-shovel': (S) => { const b = new Build(); shovel(b, S, [0, 0, -0.86], [0, 0, 0.34], 2); return b; },
+  'build-shovel': (S) => { const b = new Build(); shovel(b, S, [0, 0, -0.86], [0, 0, 0.12], 2); return b; },
   // The scoop you have without one: a slab of bark. (Your snowshoes are on your feet.)
   'build-slab': (S) => new Build().plank(S.bark, [0, 0, -0.26], [0.26, 0.74, 0.022], '#a08a70', [-Math.PI / 2, 0, 0]),
   'build-snow': (S) => { const b = new Build(), r = rand(8); lump(b, S, [0, 0.01, 0], [0.125, 0.062, 0.13], SNOW, 1.7, 0.12, 13);
@@ -177,7 +177,7 @@ const raise: Act = {
 };
 /** Snow heaped up: down into it on the right with a shovel, up with the back and the legs, and over onto the heap in front, the last of it shaken off; and at the end the heap's slapped firm with the flat of the blade. `on`: onto a heap begun just now, one that's there already, or up on a roof. */
 const heaping = (scoop: 'build-shovel' | 'build-slab', on_: 'new' | 'heap' | 'roof'): Act => {
-  const long = scoop === 'build-shovel', grip = long ? -0.2 : 0.02, low = long ? 0.42 : 0.2, tip = long ? 0.8 : 0.5, fresh = on_ === 'new', high = on_ === 'roof' ? 0.3 : 0, H = fresh ? 0.44 : 0.7 + high * 1.25, reach = fresh ? 0 : 0.12 + high * 0.15, bend = clamp(1.2 - H, 0, 0.76);
+  const long = scoop === 'build-shovel', grip = long ? -0.06 : 0.02, low = long ? 0.32 : 0.2, tip = long ? 0.8 : 0.5, fresh = on_ === 'new', high = on_ === 'roof' ? 0.3 : 0, H = fresh ? 0.44 : 0.7 + high * 1.25, reach = fresh ? 0 : 0.12 + high * 0.15, bend = clamp(1.2 - H, 0, 0.76);
   return {
     into: 460, beat: 1000, out: 700, least: high ? 2 : 3, most: 3, spot: [-0.05, 0.4, -1.12], flies: 'ice',
     start: [{ at: 0.3, what: 'reach', say: 'cloth', k: 0.8 }], beats: [{ at: 0.12, what: 'dig', say: 'scoop', k: 1, not: 'last' }, { at: 0.36, what: 'pull', say: 'cloth', k: 0.8, not: 'last' }, { at: 0.86, what: 'place', say: 'scoop', k: 0.6, not: 'last' },
@@ -196,6 +196,7 @@ const heaping = (scoop: 'build-shovel' | 'build-slab', on_: 'new' | 'heap' | 'ro
         [0.72, 0.09, H + 0.02, -1.14 - reach], [0.8, 0.09, H + 0.04, -1.12 - reach], row(1, T0)] : [row(0, T0), [0.1, 0.52, 0.12, -0.92], [0.17, 0.5, -0.02 + v * 0.4, -0.96], [0.27, 0.46, 0.2, -1.0], [0.42, 0.28, 0.72 + hi, -1.0],
         [0.57, -0.02 + v, 1.34 + v + high, -1.12], [0.64, -0.06 + v, 1.16 + high, -1.18], [0.74, 0.04, 0.9 + high, -1.06], row(1, next ? T1 : T0)]) as V;
       if (!long) { G[1] -= 0.14; G[2] -= 0.1; T[1] -= pat ? 0 : next ? 0.06 * (1 - ramp(0.76, 1, u)) : 0.06; }
+      if (long) G[0] += 0.34; // (its handle's end goes by your right hip)
       const d: V = [T[0] - G[0], T[1] - G[1], T[2] - G[2]], tilt = pat ? 0 : path(u, [[0, 0], [0.5, 0], [0.6, 1.1], [0.72, 0.8], [0.9, 0]])[0], up: V = [Math.sin(tilt) * -0.9, Math.cos(tilt), 0.1];
       // It comes off the back of the pack, by the right hip, and goes back there.
       const l = Math.hypot(...d), out = ramp(0.34, 0.86, c.go), at = between([0.24, 0.98, 0.2], G, out), dir = between([0.1, -0.8, 0.6], d.map((q) => q / l), out), g = between([0.6, 0, 0.8], up, out);
