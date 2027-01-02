@@ -99,7 +99,7 @@ export function rock(i: number): THREE.BufferGeometry {
   return geo.translate(-m.x, -m.y, -m.z).scale(1 / s.x, 1 / s.y, 1 / s.z);
 }
 /** The ground's height on its half-tile grid (land.ts), so a stone knows how far up out of it each part of it is, and how much of it there is shingle, where no needles lie. Level till there's a world, and again once it's gone: then nothing here holds on to that run's graphics either. */
-const GROUND = { value: new THREE.DataTexture(new Float32Array(2), 1, 1, THREE.RGFormat, THREE.FloatType) };
+export const GROUND = { value: new THREE.DataTexture(new Float32Array(2), 1, 1, THREE.RGFormat, THREE.FloatType) };
 export function onGround({ grid, n, beach }: { grid: Float32Array; n: number; beach?(x: number, y: number): number } = { grid: new Float32Array(1), n: 1 }) {
   const two = new Float32Array(grid.length * 2); for (let i = 0; i < grid.length; i++) { two[i * 2] = grid[i]; if (beach && grid[i] < 4) two[i * 2 + 1] = beach.call(arguments[0], (i % n) / 2, Math.floor(i / n) / 2); }
   PLAIN.dispose(); GROUND.value.dispose(); GROUND.value = new THREE.DataTexture(two, n, grid.length / n, THREE.RGFormat, THREE.FloatType); GROUND.value.needsUpdate = true;

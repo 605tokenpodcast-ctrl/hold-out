@@ -222,6 +222,15 @@ export function drift(squares: readonly number[], n: number, wide: number, high:
   g.setIndex(ix); return g;
 }
 
+/** A bush as its picture is taken: the same one, its far side and its foot in the shade of the rest, or from far off it's a ball of one colour. */
+export function posed(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = geo.clone(), p = g.attributes.position = geo.attributes.position.clone(), was = g.attributes.color, c = new Float32Array(p.count * 3); g.computeBoundingBox(); const b = g.boundingBox!;
+  for (let i = 0; i < p.count; i++) { const k = (0.6 + 0.8 * ((p.getZ(i) - b.min.z) / (b.max.z - b.min.z)) ** 1.5) * (0.68 + 0.5 * (p.getY(i) - b.min.y) / (b.max.y - b.min.y)); c[i * 3] = was.getX(i) * k; c[i * 3 + 1] = was.getY(i) * k; c[i * 3 + 2] = was.getZ(i) * k; }
+  // (and its outline runs out in a few uneven arms, as it does against what's behind it when you stand nearer)
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), a = Math.atan2(y, x), k = 0.80 + 0.16 * Math.sin(a * 2.6 + 0.4) + 0.14 * Math.sin(a * 7.7 + 2.2) + 0.09 * Math.sin(a * 19); p.setXY(i, x * k * 1.15, y * k * 0.98); }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.userData = geo.userData; return g;
+}
+
 /** Fireweed gone to seed: single stalks in a loose group (the `fireweed` picture has four, side by side; ../art/blender/fireweed/), each two cards crossed that lean out and over a little; further off, the first `few` of them on flat cards. */
 export function fireweed(n = 7, few = 4): THREE.BufferGeometry {
   const r = rand(24), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], near: number[] = [], far: number[] = [];
@@ -310,21 +319,25 @@ const leaf = (p: { key: string; sway?: Sway; through: number; wide?: boolean; cu
   new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(p.map ?? 'flora'), ...(p.relief ? relief('flora_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
   { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, near: p.near, color: DUSTED(p.snow), ...p.more });
 /** Between which distances (m) the patches on open ground (`drift`) shrink to nothing: by how much the device can do (plants.ts). */
-export const REACH = { value: new THREE.Vector2(46, 60) };
+export const REACH = { value: new THREE.Vector4(46, 60, 19, 27) };
+/** And where the brush beyond them comes up, as they go (plants.ts `makeBeyond`). */
+export const AFTER = { value: new THREE.Vector4(1e5, 2e5, 46, 60) };
+/** Patches of growth seen from some way off (`drift`), between these distances. One shader, told how far. */
+const drifts = (uReach: { value: THREE.Vector4 }) => leaf({ key: 'drift', sway: GRASS, through: 0.9, snow: 0.7, more: { ...COLLARED, uniforms: { uReach }, vpars: `${COLLARED.vpars} uniform vec4 uReach;`, vmain: `${COLLARED.vmain}
+      #ifdef USE_INSTANCING
+        { float off = distance(instanceMatrix[3].xz, uMe.xz); transformed *= smoothstep(uReach.z, uReach.w, off) * (1.0 - smoothstep(uReach.x, uReach.y, off)); }
+      #endif` } });
 const UNDER = { key: 'under', sway: HERBS, through: 0.8, fade: [20, 29] as [number, number], near: [1.3, 2.6] as [number, number], snow: 0.4 };
 /** What lies on the ground, or close to it. */
 const LYING = { key: 'lying', through: 0, fade: [20, 29] as [number, number], snow: 1, more: { color: `${DUSTED(1)} diffuseColor.rgb *= 1.0 - 0.4 * uRained;` } }; // (rain darkens them as it does the ground they lie on)
 /** Dead bracken and leaves raked up over a debris hut (./camp.ts): the same picture, lying still. */
 export const rakedMat = () => leaf({ key: 'raked', through: 0.35, cut: true, snow: 0.35 });
-export function floraMats(): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'frond' | 'low' | 'turf' | 'drift' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
+export function floraMats(): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'frond' | 'low' | 'turf' | 'drift' | 'brush' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
     spray: leaf({ key: 'spray', sway: BIRCH, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { tree: 1.2, full: 0, haze: `step(0.75, ${BARE})`, ...TURNING, ...bitten(0.5), stir: stirred.leaves(0.0023) } }), reed: leaf({ key: 'reed', sway: REEDS, through: 0.6, near: [1.4, 2.8], snow: 0, more: REED_SNOW }),
     under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), fireweed: leaf({ ...UNDER, map: 'fireweed' }), frond: leaf({ ...UNDER, map: 'heath' }), low: leaf({ ...UNDER, near: undefined, key: 'low', map: 'heath', more: { color: COVERED } }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: COLLARED }),
-    drift: leaf({ key: 'drift', sway: GRASS, through: 0.9, snow: 0.7, more: { ...COLLARED, uniforms: { uReach: REACH }, vpars: `${COLLARED.vpars} uniform vec2 uReach;`, vmain: `${COLLARED.vmain}
-          #ifdef USE_INSTANCING
-            { float off = distance(instanceMatrix[3].xz, uMe.xz); transformed *= smoothstep(19.0, 27.0, off) * (1.0 - smoothstep(uReach.x, uReach.y, off)); }
-          #endif` } }), lying: leaf({ ...LYING, map: 'floor' }),
+    drift: drifts(REACH), brush: drifts(AFTER), lying: leaf({ ...LYING, map: 'floor' }),
     wild: solid('wild'), dead: solid('dead', undefined, { ...WEATHERED, sway: SNAG, tree: 0.7 }), loose: solid('loose', [18, 28]),
   };
 }
