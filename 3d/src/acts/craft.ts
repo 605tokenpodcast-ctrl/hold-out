@@ -432,7 +432,7 @@ const whet = (kind: 'axe' | 'hatchet' | 'saw'): Act => { const far = kind === 'a
   },
 }; };
 /** The same with nothing for it but a stone off the shore: that's set down before your knees, and the edge is rubbed over it, both hands on the head, away and back, your weight on the push. */
-const rub = (kind: 'axe' | 'hatchet'): Act => { const far = kind === 'axe' ? 0.6 : 0.31, deep = kind === 'axe' ? 0.2 : 0.117, d = unit(-0.5, -0.3, -0.81), e = unit(0.76, -0.5, -0.4); return {
+const rub = (kind: 'axe' | 'hatchet'): Act => { const far = kind === 'axe' ? 0.6 : 0.31, deep = kind === 'axe' ? 0.2 : 0.117, d = unit(-0.8, -0.22, -0.56), e = unit(0.48, -0.5, -0.49); return {
   into: KNEEL, beat: 520, out: 1500, least: 3, most: 3, low: 'knees', stays: 4000, spot: [0.02, 0.09, -0.5],
   start: [...DOWN_TO, { at: 0.9, what: 'place', say: 'gravel', k: 0.8 }], beats: [{ at: 0.24, what: 'push', k: 0.7 }, { at: 0.74, what: 'pull', k: 0.35 }], end: [{ at: 0.2, what: 'reach', k: 0.15 }, ...UP(0.36)],
   pose(h, c, x) {

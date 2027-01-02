@@ -100,8 +100,8 @@ export function rock(i: number): THREE.BufferGeometry {
 }
 /** The ground's height on its half-tile grid (land.ts), so a stone knows how far up out of it each part of it is, and how much of it there is shingle, where no needles lie. Level till there's a world, and again once it's gone: then nothing here holds on to that run's graphics either. */
 export const GROUND = { value: new THREE.DataTexture(new Float32Array(2), 1, 1, THREE.RGFormat, THREE.FloatType) };
-export function onGround({ grid, n, beach }: { grid: Float32Array; n: number; beach?(x: number, y: number): number } = { grid: new Float32Array(1), n: 1 }) {
-  const two = new Float32Array(grid.length * 2); for (let i = 0; i < grid.length; i++) { two[i * 2] = grid[i]; if (beach && grid[i] < 4) two[i * 2 + 1] = beach.call(arguments[0], (i % n) / 2, Math.floor(i / n) / 2); }
+export function onGround({ grid, n, beach, cuts }: { grid: Float32Array; n: number; beach?(x: number, y: number): number; cuts?: { at(x: number, y: number): number } } = { grid: new Float32Array(1), n: 1 }) {
+  const two = new Float32Array(grid.length * 2); for (let i = 0; i < grid.length; i++) { two[i * 2] = grid[i] + (cuts?.at((i % n) / 2, Math.floor(i / n) / 2) ?? 0); /* (banks and ledges are cut out of the grid: without that, a stone by one took what stood in the air for buried) */ if (beach && grid[i] < 4) two[i * 2 + 1] = beach.call(arguments[0], (i % n) / 2, Math.floor(i / n) / 2); }
   PLAIN.dispose(); GROUND.value.dispose(); GROUND.value = new THREE.DataTexture(two, n, grid.length / n, THREE.RGFormat, THREE.FloatType); GROUND.value.needsUpdate = true;
 }
 /** Granite from close to: crystals a few millimetres across, some pale, some black. How much lighter or darker they make it `far` metres off; `p` is metres along its face. */
@@ -166,7 +166,7 @@ export function rockMat(tex: Textures, key: string, moss: boolean, small?: [numb
         if (uSheen > 0.5) m = max(m, smoothstep(0.22, 0.12, vFoot + (t.g - 0.45) * 0.3) * smoothstep(0.56, 0.68, vnoise(vWP.xz * 1.7 + 3.0)) * shore);
         ` : ''}${moss ? `if (m > 0.01) { vec3 c = uSheen < 0.5 ? vec3(0.44, 0.45, 0.35) * (0.6 + 0.85 * t.g) : tuft; float old = smoothstep(0.35, 0.75, vnoise(vWP.xz * 2.1 + vWP.y * 1.3) + (c.g - 0.45) * 0.5); diffuseColor.rgb = mix(diffuseColor.rgb, c * c * mix(mix(vec3(0.36, 0.41, 0.17), vec3(0.47, 0.43, 0.21), old), vec3(0.34, 0.27, 0.13), hem) * min(tone, 0.4) * 2.8, m); }
         ` : ''}${moss && !small && !brook ? `if (vFoot < 0.16) {
-          vec3 c = uSheen < 0.5 ? vec3(0.42) : texture2D(uLitter, p * 1.24).rgb; float lie = smoothstep(0.07, 0.025, vFoot + (0.42 - c.g) * 0.16 + (t.g - 0.45) * 0.12);
+          vec3 c = uSheen < 0.5 ? vec3(0.42) : texture2D(uLitter, p * 1.24).rgb; float lie = smoothstep(0.07, 0.025, vFoot + (0.42 - c.g) * 0.16 + (t.g - 0.45) * 0.12) * smoothstep(-0.26, -0.12, vFoot);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.057, 0.030) * c * (c + 0.12) * 3.6, lie *= shore); gUp = normalize(mix(gUp, vec3(0.0, 1.0, 0.0), lie * 0.7));
         }` : ''}
         if (uSnow > 0.25 || uRime > 0.0) {

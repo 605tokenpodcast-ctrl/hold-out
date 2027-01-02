@@ -118,6 +118,9 @@ describe('what the shaders are made of', () => {
     const pics = new Set([...a.matchAll(/uniform (?:lowp |mediump |highp )?sampler2D(?:Array)? ([^;]+);/g)].flatMap((m) => m[1].split(',').map((s) => s.trim()))), own = [...f.vertexShader.matchAll(/attribute (vec\d|mat4) (sq[^;]*);/g)].reduce((n, m) => n + m[2].split(',').length * (m[1] === 'mat4' ? 4 : 1), 0);
     expect(pics.size, [...pics].join()).toBeLessThanOrEqual(14); expect(own).toBeLessThanOrEqual(9);
   });
+  it('the ground\'s relief is read from its pictures, never from how a height differs from one dot to the next: that comes two dots square, as dark specks along every leaf', () => {
+    const { land, P3 } = on(meadow()), f = shader(pressedGround(land.spec)).fragmentShader; expect(f).toContain('normal - (viewMatrix * vec4(gLie.x'); expect(f).not.toMatch(/dFd[xy]\(g[A-Z]\w*\)/); P3.dispose();
+  });
   it('what grows low goes down with the snow; a tree does not', () => {
     const low = shader(patch(new THREE.MeshLambertMaterial(), { key: 'pressed-low', fade: [20, 29] })), tree = shader(patch(new THREE.MeshLambertMaterial(), { key: 'pressed-tree' }));
     expect(low.vertexShader).toContain('float sunk = min(pressed('); expect(low.vertexShader).toContain('-pressed(instanceMatrix[3].xz, 0.5)'); expect(low.uniforms.uDown).toBe(P.down); expect(tree.vertexShader).not.toContain('pressed(');

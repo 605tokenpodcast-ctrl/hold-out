@@ -114,9 +114,36 @@ def bush(name, seed, leaf, red, high, wide, stems, sprigs):
     for m in spots[::2]: V.append(q * 0.0135 + m + r.normal(0, 0.03, 3)); F.append(f + at); at += 6
     V = np.concatenate(V); N = np.tile(unit(q), (len(V) // 6, 1)); return [*out, *low, mesh('berries', b(V), np.concatenate(F), np.zeros((len(V), 2)), np.tile([0.55, 0.012, 0.018], (len(V), 1)), red, b(N))]
 def reeds(leaf):
-    c = Leaf(); r = np.random.default_rng(2)
-    for k in range(5): a = k * 1.26; c.card(A([np.sin(a), 0, np.cos(a)]) * 0.28 * (k > 0) - UP * 0.1, UP + A([r.normal(0, 0.05), 0, r.normal(0, 0.05)]), [np.cos(k * 0.7), 0, np.sin(k * 0.7)], 2.0 * r.uniform(0.88, 1.06), cell(11), x=(0.2, 0.8), top=0.97, bend=0.1, nl=2, foot=0.7)
-    return c.meshes('cattail', leaf)
+    """A stand of bulrushes. Near by every leaf is a strap of its own: shoots of three to five, up and then over, some kinked and hanging; and on some a stem with its brown head, the old ones gone to fluff.
+    How blue a corner is beside red tells the game which shoot it's of (0.55 to 0.97; 1 on the flat ones; 0.40 to 0.50 a leaf already kinked, which hangs as it is), for winter breaks them off one by one. They go a hand or two into the ground, which slopes. Further off, five flat pictures."""
+    r = np.random.default_rng(2); far = Leaf()
+    for k in range(5): a = k * 1.26; far.card(A([np.sin(a), 0, np.cos(a)]) * 0.28 * (k > 0) - UP * 0.1, UP + A([r.normal(0, 0.05), 0, r.normal(0, 0.05)]), [np.cos(k * 0.7), 0, np.sin(k * 0.7)], 2.0 * r.uniform(0.88, 1.06), cell(11), x=(0.2, 0.8), top=0.97, bend=0.1, nl=2, foot=0.7)
+    V, F, UV, C, N = [], [], [], [], []; r = np.random.default_rng(11); at = lambda x, y: ((3 + x) / 4, 1 - (3 - y) / 4)
+    def rows(P, Q, uvs, cols, ns):                                                       # strips of quads between rows of corners
+        o, w = len(V), len(Q[0])
+        for p, q, u, c, n in zip(P, Q, uvs, cols, ns):
+            for k in range(w): V.append(p + q[k]); UV.append(u[k]); C.append(c); N.append(unit(n[k]))
+        F.extend([o + i * w + k, o + i * w + k + 1, o + i * w + w + k + 1, o + i * w + w + k] for i in range(len(P) - 1) for k in range(w - 1))
+    def tube(P, R, sides, u, v, col):
+        rings = [[A([np.cos(t), 0, np.sin(t)]) for t in np.linspace(0, 2 * np.pi, sides + 1)] for _ in P]
+        rows(P, [[q * R[i] for q in ring] for i, ring in enumerate(rings)], [[at(u[0] + (u[1] - u[0]) * k / sides, v[0] + (v[1] - v[0]) * i / (len(P) - 1)) for k in range(sides + 1)] for i in range(len(P))], col, [[q + UP * 0.35 for q in ring] for ring in rings])
+    for k in range(21):
+        a = k * 2.39996; d = 0.36 * np.sqrt((k + 0.3) / 21) * r.uniform(0.8, 1.15); o = A([np.sin(a) * d, -0.30, np.cos(a) * d]); out = A([np.sin(a), 0, np.cos(a)]); own = r.uniform(0.55, 0.97); big = r.uniform(0.78, 1.08); tilt = out * r.uniform(0.02, 0.12) + r.normal(0, 0.035, 3) * [1, 0, 1]; fan = r.uniform(0, np.pi); green = r.uniform() < 0.3
+        for m in range(r.integers(3, 6)):
+            way = A([np.sin(fan), 0, np.cos(fan)]) * (-1) ** m; way = unit(way + r.normal(0, 0.25, 3) * [1, 0, 1]); l = big * r.uniform(1.25, 1.95); w = r.uniform(0.012, 0.018); side = np.cross(UP, way); kink = r.uniform() < 0.33; n = 5; P = [o + way * 0.008 * m]; g = unit(UP + tilt + way * r.uniform(0.02, 0.10)); D = [g]; over = r.uniform(0.15, 0.7); where = r.integers(2, 4)
+            for i in range(n):
+                if kink and i == where: g = unit(way * r.uniform(0.6, 1.0) - UP * r.uniform(0.5, 1.3) + side * r.normal(0, 0.2))
+                elif i and not (kink and i > where): g = unit(g + way * over * (i / n) ** 2)
+                P.append(P[-1] + g * l / n); P[-1][1] = max(P[-1][1], -0.34); D.append(g)
+            W = [w * 0.8, w, w, w * 0.9, w * 0.66, w * 0.14]; u0 = [0.480, 0.550][r.integers(2)]; tone = r.uniform(0.78, 1.0); hue = A([0.80, 1.0, 0]) if green and m > 1 else A([1.0, r.uniform(0.86, 0.98), 0])
+            mine = 0.40 + 0.2 * (own - 0.5) if kink else own; col = [(hue + [0, 0, hue[0] * mine]) * tone * (0.38 + 0.62 * min(1, i / 2.6)) for i in range(n + 1)]; twist = r.normal(0, 0.5); S = [unit(side * np.cos(twist * i / n) + way * np.sin(twist * i / n)) for i in range(n + 1)]
+            rows(P, [[-S[i] * W[i], S[i] * W[i]] for i in range(n + 1)], [[at(u0, 0.04 + 0.28 * i / n), at(u0 + 0.018, 0.04 + 0.28 * i / n)] for i in range(n + 1)], col, [[UP * 0.9 + way * 0.5 - S[i] * 0.3, UP * 0.9 + way * 0.5 + S[i] * 0.3] for i in range(n + 1)])
+        if k % 5 in (0, 2):
+            h = big * r.uniform(1.35, 1.65) + 0.3; g = UP + tilt * 0.8; P = lambda y: o + g * y; c = lambda t: A([1.0, 0.93, own]) * t; old = k % 3 == 2; L = r.uniform(0.14, 0.20); R = r.uniform(0.0125, 0.0155) * (1.35 if old else 1)
+            tube([P(0), P(h)], [0.0055, 0.0042], 3, (0.552, 0.566), (0.05, 0.30), [c(0.45), c(0.95)]); tube([P(h + L), P(h + L + r.uniform(0.07, 0.15))], [0.0035, 0.0012], 3, (0.552, 0.566), (0.2, 0.3), [c(0.9), c(0.9)])
+            tube([P(h + L * q) for q in (0, 0.04, 0.5, 0.96, 1)], [0.003, R * 0.85, R * (1.12 if old else 1), R * 0.82, 0.003], 6, (0.478, 0.497) if old else (0.543, 0.552), (0.665, 0.745) if old else (0.56, 0.62), [c(0.95)] * 5)
+    print('cattail', len(F), 'faces near,', len(far.L), 'far')
+    return [mesh('cattail', b(A(V)), F, UV, A(C), leaf, b(A(N))), mesh('cattail_low', b(A(far.V)), far.F, far.UV, far.C, leaf, b(A(far.N)))]
 def mat_(name, i, leaf, high, n, crop, spread, lean):
     """A low patch: cards ringed round and leaning out."""
     c = Leaf(); r = np.random.default_rng(i)

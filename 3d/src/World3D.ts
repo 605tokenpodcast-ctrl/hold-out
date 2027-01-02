@@ -145,6 +145,8 @@ const RISE = 0.36;
 const RADIO_MS = 5200;
 /** How long the lamps, or something new in camp, may be late while their shaders are being made, seconds: if night falls within half a minute of the start it takes a PC forty. What isn't there by then stops the picture. */
 const OWED = 75;
+/** How much wider your eyes open in the dark while the headlamp isn't ready: without it a night in the woods was all but black, for up to a minute if it fell right after the start. */
+const PEER = 3;
 /** How white the country is to the eye, by the depth of its snow (0..1): a first thin fall that leaves grass and bare patches throws back nearly as much of the moon and a fire as deep snow does. */
 export const whiteBy = (snow: number) => ease(0.03, 0.5, snow);
 /** A layer nothing is on but for what's drawn by itself, once (`drawOnly`). */
@@ -1735,7 +1737,7 @@ export default class World3D implements World {
     const hearth = this.fires[0], far = Math.hypot(hearth.position.x - this.camera.position.x, hearth.position.z - this.camera.position.z), lit = Math.min(1, hearth.intensity / 5);
     const white = whiteBy(U.snow.value);
     this.glare += (lit * dark * white * ease(15, 6, far) - this.glare) * (this.frames ? Math.min(1, dt * 0.8) : 1);
-    this.sky.shot = 2.75 * this.wide * (1 - mix(0.5, 0.68, this.sky.moonSheen) * this.glare) * (1 - mix(0.50 * U.snow.value, mix(0.24, 0.56, this.sky.moonSheen) * white, dark)) * (1 - 0.08 * U.snow.value * this.sky.air.grey * (1 - this.sky.storm) * (1 - dark)); r.toneMappingExposure = exposed(this.sky.shot, dark, lit * ease(32, 16, far)); // under cloud snow is lit alike all over: any brighter and its hollows are lost By a full moon on snow an eye closes too, or the night would be as pale as a grey day: a photograph of it has the snow at a little over half of white, and blue.
+    this.sky.shot = 2.75 * this.wide * (1 + PEER * this.peering) * (1 - mix(0.5, 0.68, this.sky.moonSheen) * this.glare) * (1 - mix(0.50 * U.snow.value, mix(0.24, 0.56, this.sky.moonSheen) * white, dark)) * (1 - 0.08 * U.snow.value * this.sky.air.grey * (1 - this.sky.storm) * (1 - dark)); r.toneMappingExposure = exposed(this.sky.shot, dark, lit * ease(32, 16, far)); // under cloud snow is lit alike all over: any brighter and its hollows are lost By a full moon on snow an eye closes too, or the night would be as pale as a grey day: a photograph of it has the snow at a little over half of white, and blue.
     this.pressed.draw(r, this.own, C.position, this.tracks.played, this.grooves.till, `${this.drifts.rev}|${this.land.finerRev}`);
     this.frames++;
     // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.
@@ -1846,7 +1848,7 @@ export default class World3D implements World {
     this.you.root.visible = d > 1.0;
   }
 
-  private owed = 0; private due: Program[] | null = null; /** How far a light has come up that had to wait, 0..1. */ private kindled = 1;
+  private owed = 0; private due: Program[] | null = null; /** How far a light has come up that had to wait, 0..1. */ private kindled = 1; /** How wide your eyes stand open in the dark for want of a lamp that's still being made ready, 0..1. */ private peering = 0;
   /** Whether the lamps count in this picture, `want`ed or not: everything in sight has another shader with them than without, and stood still for all of those for ten seconds. So they come on (or go out) once those are made. */
   private switched(was: boolean, want: boolean, dt: number): boolean {
     if (want === was || !this.frames || this.rehearsing || !this.renderer.extensions.has(OWN_TIME)) { this.due = null; this.owed = 0; return want; }
@@ -1900,6 +1902,7 @@ export default class World3D implements World {
     // A light that's out still costs every pixel its sums: with none lit, leave them all out.
     const was = this.lamps()[0].visible, lit = this.switched(was, this.lamps().some((l) => l.intensity > 0), dt);
     if (lit && this.kindled < 1) { this.kindled = Math.min(1, this.kindled + dt * 2); for (const l of this.lamps()) l.intensity *= this.kindled; }
+    this.peering = THREE.MathUtils.damp(this.peering, !lit && this.owed > 0 ? on : 0, 2.5, dt); if (!lit) near.lampK.value = 0; // (no beam in the air either, before it lights the ground)
     this.light(lit); this.unveil();
     this.night(dark, on);
   }
