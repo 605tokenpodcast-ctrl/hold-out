@@ -108,6 +108,7 @@ export class Ahead {
   }
   private *draw({ part, of, last }: Part): Generator<void, void, number> {
     this.shown = of; part.layers.enable(0); this.put(of.root); yield;
+    while (!this.known()) yield; // (by lamplight all else in sight is drawn so too)
     if (!this.lamps[0].visible) { this.light(true); this.put(of.root); yield; } // lamps that are out add nothing to the picture
     part.layers.disableAll(); this.out(); this.shown = null; if (last) of.dispose();
   }
@@ -119,7 +120,11 @@ export class Ahead {
   private taken(m: Coming): Part[] { const of = typeof m === 'function' ? m() : speckOf(m), all = partsOf(of.root); if (!all.length) of.dispose(); return all.map((part, i) => ({ part, of, last: i === all.length - 1 })); }
   private next(): Coming | null { for (const m of this.all()) if (!this.done.has(m)) { this.done.add(m); return m; } return null; }
   private light(on: boolean) { for (const l of this.lamps) l.visible = on; }
-  private ask(part: THREE.Object3D) { const lit = this.lamps[0].visible; for (const on of [!lit, lit]) { this.light(on); this.r.compile(part, this.eye, this.scene); } }
+  /** Whether everything in sight can be drawn by lamplight: what's just been built may have its shaders by day alone. */
+  known: () => boolean = () => true;
+  /** Told of each thing as it's asked for: it has pictures too. */
+  gave: (part: THREE.Object3D) => void = () => { };
+  private ask(part: THREE.Object3D) { this.gave(part); const lit = this.lamps[0].visible; for (const on of [!lit, lit]) { this.light(on); this.r.compile(part, this.eye, this.scene); } }
   private coming() { return (this.r.info.programs as unknown as { isReady(): boolean }[]).reduce((n, p) => n + +!p.isReady(), 0); }
   private put(root: THREE.Object3D) { root.position.copy(this.under); this.scene.add(root); }
   /** The graphics card was taken away and is back, without the shaders it had. */

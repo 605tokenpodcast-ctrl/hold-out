@@ -86,6 +86,7 @@ import { treeDown } from './bodysounds';
 import type { Fell } from './felled';
 import { AWAY, Doing, LASTS, LAYING, TOOL, deedOf, from, type Place } from './deeds';
 import { cough, pop } from './firenoise';
+import { HandOver, shown } from './handover';
 import { HuntLook, jobSpot, type JobSpot } from './hunt3d';
 import { lieOf } from './guts';
 import type { Press } from './wake';
@@ -148,6 +149,8 @@ const RADIO_MS = 5200;
 const OWED = 75;
 /** And how long an animal may be (seconds): one that's heard and not there for longer would be stranger than a stop. */
 const LATE = 20;
+/** What has come into sight together: the kinds whose shaders are still to be asked for, and those asked for. */
+interface Comer { kinds: THREE.Object3D[]; come: THREE.Mesh[]; late: Program[]; isReady(): boolean }
 /** How much wider your eyes open in the dark while the headlamp isn't ready: without it a night in the woods was all but black, for up to a minute if it fell right after the start. */
 const PEER = 3;
 /** How white the country is to the eye, by the depth of its snow (0..1): a first thin fall that leaves grass and bare patches throws back nearly as much of the moon and a fire as deep snow does. */
@@ -268,7 +271,8 @@ export default class World3D implements World {
     this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y)); this.rides.water = this.animals.water = this.camp.water = (x, z) => this.land.sea.heightAt(x, z);
     for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xff9f56, 0, 16, FIRE_DECAY); this.fires.push(l); this.scene.add(l); }
     this.lamp.castShadow = true; this.lamp.shadow = this.casts.shade as unknown as THREE.SpotLightShadow; this.sky.sun.shadow.autoUpdate = false;
-    this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming(), this.early ? Math.max(2, (navigator.hardwareConcurrency || 4) - 2) : 1);
+    this.hand = new HandOver(renderer); this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming(), this.early ? Math.max(2, (navigator.hardwareConcurrency || 4) - 2) : 1);
+    this.soon.known = () => !(this.owing = this.owing.filter((p) => !p.isReady())).length; this.soon.gave = (o) => { this.hand.add([(o as THREE.Mesh).material].flat().flatMap(shown)); };
     this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false, toneMapped: false }));
     this.mark.visible = false; this.mark.renderOrder = 30;
     this.hunt = new HuntLook(g, this.camp.mats, (x, y) => this.floor(x, y)); this.scene.add(this.hunt.group);
@@ -436,11 +440,11 @@ export default class World3D implements World {
   /** What's still wanted once there's a picture: what's hidden, and then all of it again as the lamps light it (or as the day does, if a run opens by night), a few at a time so the game runs on meanwhile. All of it is drawn with once while you stand still, as a driver finishes a shader only then. */
   private *others(): Generator<void, void, void> {
     const r = this.renderer, was = this.lamps()[0].visible, all: THREE.Object3D[] = [], more = this.everything(), cores = navigator.hardwareConcurrency || 4, few = this.early ? cores + 2 : Math.max(2, Math.min(6, cores >> 1)); // (no more than it can be at: a run that starts has to wait for what's under way)
-    all.push(...oneOfEach(this.scene)); more.free(); // (taken out again: what was listed of it is still there to ask for)
+    all.push(...oneOfEach(this.scene)); this.hand.add(all.flatMap((o) => [(o as THREE.Mesh).material].flat().flatMap(shown))); more.free(); // (taken out again: what was listed of it is still there to ask for)
     // (asked for as they'd be by another light, they're asked for as they are once more: three.js draws a thing with the shader it was asked for last, and would wait for it)
     const as = (lit: boolean, f: () => void, what: THREE.Object3D[] = []) => { const now = this.lamps()[0].visible; this.light(lit); try { f(); } finally { this.light(now); if (lit !== now) this.ask((f) => { what.forEach(f); }); } };
     const made = () => r.info.programs as unknown as Program[], busy = () => made().reduce((n, p) => n + +!p.isReady(), 0);
-    this.settled = this.trying = false; this.letShadesGo(); this.shimmer.ask(r, this.camera);
+    this.settled = this.trying = false; this.letShadesGo(); this.shimmer.ask(r, this.camera); this.glow.ask(r);
     let t = performance.now(), may = 4; const late = () => performance.now() - t > may, back = (had = t) => { t = performance.now(); may = clamp((t - had) / 10, 4, 40); }; // (what it may take of a picture's time: no more than is hardly noticed, and no less, or it'd take a slow device minutes)
     // (What's in sight as the lamps light it goes first: dusk, or a first fire, wants all of that at once, and what's hidden comes one thing at a time.)
     const now = oneOfEach(this.scene, true), seen = new Set(now), later = all.filter((o) => !seen.has(o));
@@ -1867,34 +1871,37 @@ export default class World3D implements World {
     this.light(lit); try { ask(); for (const o of kinds) for (const m of [(o as THREE.Mesh).material].flat()) { const p = properties.get(m).currentProgram; if (p) all.add(p); } } finally { this.light(was); if (lit !== was) ask(); }
     hurry(this.renderer, [...all].map((p) => p.program)); return [...all];
   }
-  private knew = -1; private veils = new Veils();
+  private knew = -1; private veils = new Veils(); /** What's new in camp has these still to come, by the other light than it was first seen in. */ private owing: Program[] = [];
   /** What's new in camp shows once its shader is made: a moment late, and not after a stop. */
   private unveil() {
     if (!this.renderer.extensions.has(OWN_TIME)) return;
     if (this.knew !== this.camp.built) {
       this.knew = this.camp.built; this.veils.clear(this.comers); // (each thing's own, looked at afresh)
-      if (this.frames) for (const o of oneOfEach(this.camp.group, true)) { const of = this.programs(o, this.lamps()[0].visible); if (of.some((p) => !p.isReady())) this.camp.group.traverse((q) => { if ((q as THREE.Mesh).material === (o as THREE.Mesh).material) this.veils.put(q.layers, of, this.now + OWED * 1000); }); }
+      if (this.frames) for (const o of oneOfEach(this.camp.group, true)) { const now = this.lamps()[0].visible; this.owing.push(...this.programs(o, !now)); const of = this.programs(o, now); if (of.some((p) => !p.isReady())) this.camp.group.traverse((q) => { if ((q as THREE.Mesh).material === (o as THREE.Mesh).material) this.veils.put(q.layers, of, this.now + OWED * 1000); }); }
     }
     this.veils.lift(this.now);
   }
-  private seen = new WeakSet<THREE.Object3D>(); private comers = new Set<THREE.Layers>(); private brought: THREE.Texture[] = [];
+  private seen = new WeakSet<THREE.Object3D>(); private comers = new Set<THREE.Layers>(); private comes: Comer[] = []; private hand!: HandOver;
   /** So does all that comes along, animals, what's left of one, medics, whoever flies by: each is there once its shaders are made, by any light and for its shadow, and its pictures handed over. Of what's new in camp only the shadow's are asked for here. */
   private greet() {
     const r = this.renderer; if (!r.extensions.has(OWN_TIME)) return; if (!this.rest && this.shades.length) this.letShadesGo(); // (the shaders themselves are kept, host.ts)
     const come: THREE.Mesh[] = [], camp: THREE.Mesh[] = [], into = (all: THREE.Mesh[]) => (o: THREE.Object3D) => { if ((o as THREE.Mesh).isMesh && !this.seen.has(o)) { this.seen.add(o); all.push(o as THREE.Mesh); } };
     for (const box of [this.animals.group, this.far.group, this.camp.beasts, this.hunt.group, this.rides.group, this.high.group, this.mess.group]) box.traverse(into(come)); this.camp.group.traverse(into(camp));
-    if (this.frames && come.length + camp.length) {
-      const { properties } = r as unknown as { properties: { get(m: THREE.Material): { programs?: Map<string, Program> } } }, lit = this.lamps()[0].visible, kinds = oneOfEach(come), made = r.info.programs as unknown as Program[], had = new Set(made);
-      if (kinds.length) try { for (const on of [!lit, lit]) { this.light(on); this.ask((f) => { kinds.forEach(f); }); } } finally { this.light(lit); }
-      this.shades.push(...this.askShades(true, [...come, ...camp]));
-      const wants = new Set(made.filter((p) => !had.has(p))); for (const k of kinds) for (const m of [(k as THREE.Mesh).material].flat()) {
-        for (const p of properties.get(m).programs?.values() ?? []) wants.add(p); for (const t of Object.values(m)) if ((t as THREE.Texture | null)?.isTexture && (t as THREE.Texture).image) this.brought.push(t as THREE.Texture);
-      }
-      const late = [...wants].filter((p) => !p.isReady()), till = this.now + LATE * 1000; hurry(r, late.map((p) => p.program));
-      if (late.length) for (const o of camp) this.veils.put(o.layers, late, till);
-      if (late.length || this.brought.length) for (const o of come) { this.comers.add(o.layers); this.veils.put(o.layers, [...late, { isReady: () => !this.brought.length }], till); }
+    const made = r.info.programs as unknown as Program[], till = this.now + LATE * 1000, late = (had: Set<Program>, and: Program[] = []) => { const all = [...new Set([...made.filter((p) => !had.has(p)), ...and])].filter((p) => !p.isReady()); hurry(r, all.map((p) => p.program)); return all; };
+    if (this.frames && camp.length) { const had = new Set(made); this.shades.push(...this.askShades(true, camp)); const all = late(had); if (all.length) for (const o of camp) this.veils.put(o.layers, all, till); }
+    if (this.frames && come.length) {
+      const kinds = oneOfEach(come), pictures = [...new Set(kinds.flatMap((k) => [(k as THREE.Mesh).material].flat().flatMap(shown)))].filter((t) => !this.hand.has(t)), it: Comer = { kinds, come, late: [], isReady: () => !it.kinds.length && it.late.every((p) => p.isReady()) && !this.hand.wants(pictures) };
+      this.hand.add(pictures, true); this.comes.push(it); for (const o of come) { this.comers.add(o.layers); this.veils.put(o.layers, [it], till); }
     }
-    if (this.brought.length) r.initTexture(this.brought.shift()!); // (one to a picture, for each takes its time; one that's there already takes none)
+    // One kind's shaders to a picture, and the next kind's only once the last are nearly there. A dozen at once take every core the computer has: with all of a jay's the game stood still for half a second, four times over.
+    // (Most of a body's kinds share theirs: those that bring none are gone through in the same picture.)
+    const { properties } = r as unknown as { properties: { get(m: THREE.Material): { programs?: Map<string, Program> } } }, lit = this.lamps()[0].visible;
+    for (const it = this.comes[0], end = performance.now() + 4; it && performance.now() < end && it.late.reduce((n, p) => n + +!p.isReady(), 0) < 2;) {
+      const k = it.kinds.shift(), had = new Set(made); if (!k) { this.comes.shift(); break; }
+      try { for (const on of [!lit, lit]) { this.light(on); this.ask((f) => { f(k); }); } } finally { this.light(lit); } if (!it.kinds.length) this.shades.push(...this.askShades(true, it.come));
+      const more = late(had, [(k as THREE.Mesh).material].flat().flatMap((m) => [...properties.get(m).programs?.values() ?? []])); it.late.push(...more); if (more.length) break;
+    }
+    this.hand.step(this.now);
     this.veils.lift(this.now);
   }
   private lamps(): THREE.Light[] { return [...this.fires, this.lamp]; }
