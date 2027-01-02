@@ -55,6 +55,8 @@ export function beastsReady(kind?: Beast, as?: Left | null): boolean {
   const name = as ?? kind;
   return !name || !(as || name in BUILT) || modelReady(name as AnimalModel);
 }
+/** Which of them are in and can be drawn as well as they can be; this sends for none. */
+export const beastsIn = (): Beast[] => [...shapes.keys()].filter((k) => !(k in BUILT) || model(k as AnimalModel));
 /** How they lie (../art/blender/lay.py): each joint's turn, how high the middle of the body is off the ground, and how far up the standing body that middle is. */
 export const LIES: Record<'moose' | 'deer', { up: number; back: number; turn: Record<string, number[]> }> = lie;
 const _q = new THREE.Quaternion(), _inv = new THREE.Matrix4();
