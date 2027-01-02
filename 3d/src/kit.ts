@@ -8,7 +8,7 @@ import { O, OCC } from './frame';
 import { DOWN, asks } from './snowmap';
 import { SUN, SUNNY } from './sunshade';
 import { BRUSH } from './brush';
-import { BLOWN, STOOD, WIND, blown, wayOf, type Sway } from './wind';
+import { BLOWN, STOOD, WIND, asksWay, blown, wayKey, wayOf, type Sway } from './wind';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Metres per map tile. */
@@ -169,7 +169,7 @@ export interface Patch {
 
 const BLOWS = { uGale: WIND.blow, uGustA: WIND.a, uGustB: WIND.b, uParted: BRUSH.pic, uPartedAt: BRUSH.mid };
 /** Moves a corner in the wind, and shivers a tree that's been struck: then its place over the map and the way it faces are worked out again. */
-const swayed = (s: Sway, shade = false) => `{ vec3 tip = vec3(0.0); ${blown(s, shade)}
+const swayed = (s: Sway, shade = false) => `{ vec3 tip = vec3(0.0); ${blown(s, shade || undefined)}
           #ifdef USE_INSTANCING
             ${s.as === 'tree' ? 'if (uShake.z != 0.0 && distance(instanceMatrix[3].xz, uShake.xy) < 0.4) { float hh = max(0.0, transformed.y); transformed.xz += uShake.zw * ' + STOOD + ' * hh * min(hh, 3.0); }' : ''}
             wpp = instanceMatrix * vec4(transformed, 1.0);
@@ -191,12 +191,28 @@ export function shadeOf(mat: THREE.Material): THREE.MeshDepthMaterial | undefine
   mat.addEventListener('dispose', () => { m.dispose(); own.made = undefined; }); return m;
 }
 
+/**
+ * A copy of a material for a picture of a thing by itself, in an even light from above (the far trees': plants.ts `bake`). What the weather, the eye
+ * and the last picture have to do with it isn't asked for but written in as nothing, so its shader is a fraction of the other and soon made: a run's
+ * start waits for these before anything else. And the picture is the same whenever it's taken.
+ */
+const STILL: Record<string, string> = { uCut: '0.0', uSheen: '0.0', uRained: '0.0', uGlaze: '0.0', uOccK: '0.0', uGale: 'vec4(0.0)', uYard: 'vec3(0.0)', uWork: 'vec3(0.0)' }, STILLS = new WeakMap<THREE.Material, THREE.Material>();
+export const stilled = (code: string) => code.replace(/uniform (\w+) ([^;{}]+);/g, (all, type: string, names: string) => {
+  const each = names.split(',').map((q) => q.trim()), set = each.filter((q) => q in STILL), rest = each.filter((q) => !(q in STILL));
+  return set.length ? `${rest.length ? `uniform ${type} ${rest.join(', ')}; ` : ''}${set.map((q) => `const ${type} ${q} = ${STILL[q]};`).join(' ')}` : all;
+});
+export function stillOf(mat: THREE.Material): THREE.Material {
+  let m = STILLS.get(mat); if (m) return m;
+  m = mat.clone(); m.customProgramCacheKey = () => `${mat.customProgramCacheKey()}still`; m.onBeforeCompile = (sh, r) => { mat.onBeforeCompile(sh, r); sh.fragmentShader = stilled(sh.fragmentShader); };
+  const own = m; mat.addEventListener('dispose', () => { own.dispose(); STILLS.delete(mat); }); STILLS.set(mat, m); return m;
+}
+
 /** Where the engine asks whether the sun is hidden from a spot. */
 export const SUN_ASKS = /directLight\.color \*= [^;]*?(getShadow\( directionalShadowMap\[ i \][^;]*?\)) : 1\.0;/;
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
   // Materials with one key share one program, so what the code is made with has to be in it: an animal's matte coat came out glossy when another's was there first.
-  mat.customProgramCacheKey = () => p.key + (p.sway ? JSON.stringify(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.full ?? '') + (p.haze ?? '') + (p.tree ?? '') + (p.aloof ?? '') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
+  mat.customProgramCacheKey = () => p.key + (p.sway ? wayKey(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.full ?? '') + (p.haze ?? '') + (p.tree ?? '') + (p.aloof === undefined ? '' : 'aloof') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
   if (p.sway) SHADES.set(mat, { sway: p.sway });
   if (p.plain) {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
@@ -206,9 +222,9 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   const low = !!p.fade && p.fade[1] < 30;
   mat.onBeforeCompile = (sh) => {
     const home = !!p.cut && HOME.has(mat);
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSkyMid: SUN.mid, uSkyPic: SUN.sky, uSunFar: SUN.far, uSunWay: SUN.way }, home ? { uHome: U.home } : null, p.sway ? BLOWS : null, low ? asks : null, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSkyMid: SUN.mid, uSkyPic: SUN.sky, uSunFar: SUN.far, uSunWay: SUN.way }, home ? { uHome: U.home } : null, p.sway ? { ...BLOWS, ...wayOf(p.sway) } : null, p.aloof === undefined ? null : { uAloof: { value: p.aloof } }, low ? asks : null, p.uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;' + (p.sway ? BLOWN : '') + ((p.near ?? p.tree) !== undefined ? ' uniform vec3 uEye;' : '') + (p.tree !== undefined ? ' uniform vec3 uWork; varying float vTree;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (low ? DOWN : '') + (p.vpars ?? ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;' + (p.sway ? BLOWN + (asksWay(p.sway) ? ' uniform vec4 uWay; uniform vec2 uWay2;' : '') : '') + ((p.near ?? p.tree) !== undefined ? ' uniform vec3 uEye;' : '') + (p.tree !== undefined ? ' uniform vec3 uWork; varying float vTree;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (low ? DOWN : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${p.fade ? `#ifdef USE_INSTANCING
           transformed *= 1.0 - smoothstep(${p.fade[0].toFixed(1)}, ${p.fade[1].toFixed(1)}, distance(instanceMatrix[3].xz, uMe.xz));
@@ -354,7 +370,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
       #endif`);
     // What the last picture tells of how much sky and sun get to this spot (frame.ts).
     sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', `occluded(vWP);\n${THREE.ShaderChunk.lights_fragment_begin.replace(SUN_ASKS, 'directLight.color *= gOcc.y * ( !( directLight.visible && receiveShadow && directionalLightShadow.shadowIntensity > 0.0 ) ? 1.0 : sunnyHere( directionalShadowMap[ i ], vDirectionalShadowCoord[ i ], directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius / directionalLightShadow.shadowMapSize.x ) );')}`)
-      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${p.aloof ? `#define ALOOF ${p.aloof.toFixed(2)}\n` : ''}${SUNNY}`)
+      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${p.aloof === undefined ? '' : 'uniform float uAloof;\n#define ALOOF uAloof\n'}${SUNNY}`)
       .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * creased(diffuseColor.rgb) + gBack * diffuseColor.rgb;`);
     if (p.glow) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `${p.glow}\n#include <opaque_fragment>`);
   };
