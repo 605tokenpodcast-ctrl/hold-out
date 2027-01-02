@@ -400,7 +400,7 @@ export default class World3D implements World {
     if (!r.extensions.has(OWN_TIME)) { if (this.early || this.told > 1) return false; if (!this.told++) { this.waiting(0); this.note?.creep(); } this.came = this.frames; return true; } // (here they're all made at the first picture, and the page stands still for it: so that's said first, and given the time to be seen)
     if (!this.asked && !this.note && !this.early) { this.waiting(0); return true; } // (said before anything's asked for: the page may have no time for it then)
     if (!this.asked) { playedIn(r, false); this.asked = true; this.rest = null; this.rehearse(); return true; }
-    const all = r.info.programs as unknown as Program[], done = all.reduce((n, p) => n + +p.isReady(), 0), on = done < all.length || this.pictures === null || this.pictures.length > 0 || this.readUp(all, this.early ? 8 : 40); // (read only once they're all there: asked anything while it's still making some, Windows answered after eleven seconds)
+    const all = r.info.programs as unknown as Program[], done = all.reduce((n, p) => n + +p.isReady(), 0), on = done < all.length || this.pictures === null || this.hand.wants(this.pictures) || this.readUp(all, this.early ? 8 : 40); // (read only once they're all there: asked anything while it's still making some, Windows answered after eleven seconds)
     if (on) this.handOver(this.early ? 8 : 24);
     if (on) { this.waiting(all.reduce((n, p) => n + 0.9 * +p.isReady() + 0.09 * +this.met.has(p), 0) / all.length); this.came = this.frames; } return on;
   }
@@ -413,15 +413,14 @@ export default class World3D implements World {
   private pictures: THREE.Texture[] | null = null;
   /** Hands the graphics card the pictures of what's in sight (bark, cloth, ground) while its shaders are being made, for about `ms`: all together, unpacked one after another, they're a second's stop at the first draw. */
   private handOver(ms: number) {
-    const t = performance.now();
     if (!this.pictures) {
       const all = new Set<THREE.Texture>(), { properties } = this.renderer as unknown as { properties: { get(m: THREE.Material): { uniforms?: Record<string, THREE.IUniform> } } };
       const add = (x: THREE.Texture | null | undefined) => { if (x?.isTexture && x.version > 0 && !x.isRenderTargetTexture && !(x as THREE.DepthTexture).isDepthTexture && x.image && (x.image as { complete?: boolean }).complete !== false) all.add(x); };
       // (what a shader takes in is known once it's asked for: what's been added to three.js' own materials too)
       this.scene.traverseVisible((o) => { for (const m of [(o as THREE.Mesh).material ?? []].flat()) { for (const v of Object.values(m)) add(v as THREE.Texture); for (const u of Object.values(properties.get(m).uniforms ?? {})) for (const v of [u?.value].flat()) add(v as THREE.Texture); } });
-      this.pictures = [...all];
+      this.pictures = [...all]; this.hand.add(this.pictures, true);
     }
-    while (this.pictures.length && performance.now() - t < ms) this.renderer.initTexture(this.pictures.shift()!);
+    this.hand.step(performance.now(), this.early ? 2 : 4, ms);
   }
   private note: WaitBar | null = null; private told = 0;
   /** Says over the picture that isn't there yet how far its shaders are (0..1): under the page that tells how it starts, for whoever's done with that sooner. */
