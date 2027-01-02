@@ -275,7 +275,12 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THR
         normal = normalize(abs(det) * normal - deep * sign(det) * (h.x * r1 + h.y * r2)); } }`,
     // Cloth is rough, so it stays bright toward its edges, and its nap catches light there.
     light: 'mix(max(ndl, 0.0), smoothstep(-0.12, 1.0, ndl) * 0.96, min(1.0, dot(vWeave.xyz, vec3(1.0))))',
-    glow: `${medic ? '' : 'if (vDye.a > 0.85) outgoingLight += uLamp * (0.15 + diffuseColor.rgb) * vec3(7.0, 7.2, 7.0); // the headlamp, lit\n    '}{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))), nap = dot(vWeave.xyz, vec3(1.0)); outgoingLight += uBounce * (diffuseColor.rgb * 1.25 + 0.008) + (uSkyC * (0.05 + diffuseColor.rgb) * 0.4 + reflectedLight.directDiffuse * 0.5) * 0.35 * e * e * (0.35 + 0.65 * e) * (0.35 + nap) * (1.0 - 0.6 * uWet); }`,
+    glow: `${medic ? '' : `if (uLamp > 0.0) { // the headlamp, lit: a hot middle, the reflector round it dimmer and in rings, bright again at its rim, and what spills on its case, its band and the hat
+      vec3 q = vOP - vec3(0.0, 1.7122, -0.1328); float r = length(q.xy) / 0.0112;
+      if (vDye.a > 0.85) outgoingLight += uLamp * vec3(0.95, 1.0, 1.06) * (14.0 * exp(-r * r * 9.0) + 1.1 * (0.55 + 0.45 * cos(r * 17.0)) * smoothstep(1.15, 0.5, r) + 1.6 * smoothstep(0.72, 0.95, r)) * (0.35 + 0.65 * abs(dot(normalize(vWN), normalize(uEye - vWP))));
+      else if (vOP.y > 1.6 && vOP.z < 0.0) outgoingLight += uLamp * (diffuseColor.rgb + 0.01) * vec3(0.95, 1.0, 1.06) * 1.5 * exp(-dot(q, q) * 1300.0);
+    }
+    `}{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))), nap = dot(vWeave.xyz, vec3(1.0)); outgoingLight += uBounce * (diffuseColor.rgb * 1.25 + 0.008) + (uSkyC * (0.05 + diffuseColor.rgb) * 0.4 + reflectedLight.directDiffuse * 0.5) * 0.35 * e * e * (0.35 + 0.65 * e) * (0.35 + nap) * (1.0 - 0.6 * uWet); }`,
   });
 }
 /**
