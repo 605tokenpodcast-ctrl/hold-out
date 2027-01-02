@@ -335,6 +335,8 @@ export const rakedMat = (map: Picture = 'flora') => leaf({ key: 'raked', map, th
   float clump = vnoise(vWP.xz * 5.0 + vWP.y * 6.0), crumb = 0.5 * vnoise(vec2(vWP.x * 31.0 + vWP.y * 17.0, vWP.z * 29.0 - vWP.y * 23.0)) + 0.5 * vnoise(vec2(vWP.z * 47.0 + vWP.x * 38.0, vWP.y * 61.0 - vWP.x * 19.0)), l = dot(diffuseColor.rgb, vec3(1.3));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.96, 1.02), max(0.5 * smoothstep(0.3, 0.8, uSnow) * (1.0 - 0.75 * uShed) * smoothstep(0.74, 1.0, 0.6 * normalize(vWN).y + 0.32 * clump + 0.26 * crumb + 0.12 * min(l, 1.0)), uRime * 0.55 * smoothstep(0.35, 0.95, 0.5 * crumb + 0.3 * clump + 0.5 * min(l, 1.0))));
 }` } });
+/** Grass growing on a cabin's turf roof (./camp.ts): the meadow's own, bending from where it stands up there (its two rows of the picture have their feet at 0.5 and at 1). */
+export const roofGrass = () => leaf({ key: 'roof', through: 0.9, cut: true, sway: { ...GRASS, gives: 0, high: '((uv.y > 0.55 ? 1.0 : 0.5) - uv.y) * 1.5' }, snow: 0.7 });
 export function floraMats(): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'frond' | 'low' | 'turf' | 'drift' | 'brush' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {

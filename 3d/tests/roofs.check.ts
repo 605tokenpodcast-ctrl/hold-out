@@ -72,7 +72,7 @@ describe('boughs laid on the shelters', () => {
   });
 
   it("a cabin has a roof of moss over its poles, not boughs, and the moss keeps to that shape too", () => {
-    const c = camp('cabin'), hull = hullOf('cabin', 3, 0, 0, 0, 0, -1)!; expect(c.count(c.M.laid!.boughs) + c.count(c.M.laid!.bracken)).toBe(0); for (const m of [c.M.sod, c.M.tufts]) expect(c.M.all, 'made ahead of being seen').toContain(m);
+    const c = camp('cabin'), hull = hullOf('cabin', 3, 0, 0, 0, 0, -1)!; expect(c.count(c.M.laid!.boughs) + c.count(c.M.laid!.bracken)).toBe(0); for (const m of [c.M.sod, c.M.laid!.grass]) expect(c.M.all, 'made ahead of being seen').toContain(m);
     const moss = c.at(c.M.sod); expect(moss.length).toBeGreaterThan(300); expect(moss.filter((p) => !hull.solid(p.x, -p.z, p.y, 0.25)).length / moss.length).toBeLessThan(0.01); c.camp.dispose();
   });
 

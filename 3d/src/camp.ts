@@ -60,7 +60,7 @@ import { bent, carvedMan } from './things';
 import cairns from './art/cairns.json';
 import { blockSpot, gentle, onSlope, stacked } from './firewood';
 import { DRY, FADED, needleMat } from './needles';
-import { GRASS, rakedMat } from './flora';
+import { level, plant, rakedMat, roofGrass } from './flora';
 import type { Plants } from './plants';
 import type { Textures } from './paint';
 import { BROKE } from './wading';
@@ -148,7 +148,7 @@ export function lipOf(type: string): V[] {
 }
 
 export class CampMats {
-  readonly bark: Grain; readonly wood: Grain; /** Green logs (#291): the same bark, sawn the other day. */ readonly spruce: Grain; readonly birch: Grain; readonly bough; readonly thatch; readonly eaves; /** A cabin's roof of moss and turf, and the dead grass standing on it. */ readonly sod; readonly tufts; readonly plain; readonly cloth; readonly tarp; readonly hide; readonly duff; readonly earth; readonly snow; readonly heap; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly scorch; readonly raw = rawMat(); readonly skins = skinMats(); readonly scan; readonly indoors; readonly all: THREE.Material[];
+  readonly bark: Grain; readonly wood: Grain; /** Green logs (#291): the same bark, sawn the other day. */ readonly spruce: Grain; readonly birch: Grain; readonly bough; readonly thatch; readonly eaves; /** A cabin's roof of moss and turf. */ readonly sod; readonly plain; readonly cloth; readonly tarp; readonly hide; readonly duff; readonly earth; readonly snow; readonly heap; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly scorch; readonly raw = rawMat(); readonly skins = skinMats(); readonly scan; readonly indoors; readonly all: THREE.Material[];
   /** Firelight through a worn cabin's walls (#254). */
   readonly seam = seamMat();
   private made: ReturnType<typeof gearMats> | null = null;
@@ -163,7 +163,7 @@ export class CampMats {
   get ice() { if (!this.chopped && iceReady()) { this.chopped = iceMats(); this.all.push(...Object.values(this.chopped).map(homely)); } return this.chopped; }
   /** The same, once what's put up about camp has come as well. */
   get raised() { return raisedReady() ? this.ice : null; }
-  private cover: { boughs: THREE.Material; bracken: THREE.Material; leaves: THREE.Material; heap: THREE.Material } | null = null;
+  private cover: { boughs: THREE.Material; bracken: THREE.Material; leaves: THREE.Material; heap: THREE.Material; grass: THREE.Material } | null = null;
   /** For the loose boughs on the shelters and the bracken over a debris hut, once their shapes and both their pictures have come. */
   /** What a fire's built of (firebed.ts), once its stones and coals have come. */
   get fire() { if (!this.lit && this.laid && scanned()) { this.lit = fireMats(this.pics); this.all.push(...Object.values(this.lit).map(homely)); } return this.lit; }
@@ -171,7 +171,7 @@ export class CampMats {
   private trunks: THREE.Material | null = null; private timbered: (pics: THREE.MeshLambertMaterialParameters) => THREE.Material;
   /** The logs of a cabin's walls, once their picture has come: all other wood's shader with another picture (./hewn.ts). */
   get logs() { if (!this.trunks && frontReady()) { this.trunks = homely(this.timbered({ map: picture('hewn'), ...relief('hewn_n') })); this.all.push(this.trunks); } return this.trunks; }
-  get laid() { if (!this.cover && laidReady()) { this.cover = { boughs: needleMat({ key: 'c-needles', cut: true }, true, true), bracken: rakedMat(), leaves: rakedMat('floor'), heap: duffMat(this.pics, 'c-heaped', { ...heaped(this.pics.strewn), wet: 0.25 }) }; this.all.push(...Object.values(this.cover).map(homely)); } return this.cover; }
+  get laid() { if (!this.cover && laidReady()) { this.cover = { boughs: needleMat({ key: 'c-needles', cut: true }, true, true), bracken: rakedMat(), leaves: rakedMat('floor'), grass: roofGrass(), heap: duffMat(this.pics, 'c-heaped', { ...heaped(this.pics.strewn), wet: 0.25 }) }; this.all.push(...Object.values(this.cover).map(homely)); } return this.cover; }
   constructor(tex: Textures) {
     this.pics = tex;
     this.pit = tex.stone;
@@ -203,7 +203,6 @@ export class CampMats {
         float lies = smoothstep(0.2, 0.7, normalize(vWN).y + (n1 - 0.5) * 0.4) * smoothstep(0.25, 0.75, uSnow) * (1.0 - 0.55 * stalk * n2) * smoothstep(0.22, 0.42, n1 * 0.6 + n2 * 0.4 + 0.18 - 0.2 * uThaw) * kept;
         diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), 0.3 * uRime * n2), vec3(0.84, 0.89, 0.95) * (1.0 - 0.12 * uThaw), 0.94 * lies);
       } }` });
-    this.tufts = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.grass, alphaTest: 0.4, side: THREE.DoubleSide }), { key: 'c-tufts', cut: true, soft: true, through: 0.9, sway: { ...GRASS, gives: 0, high: 'uv.y * 0.34' }, color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.5 + uRime * 0.5, 0.0, 0.8));' });
     this.plain = lam({}, 'c-plain', true, undefined, OUT);
     // Tarp: a fine woven grid, scuffed.
     const weave = 'diffuseColor.rgb *= (0.84 + 0.26 * vnoise(vWP.xz * 5.0 + vWP.y * 6.0)) * (0.94 + 0.12 * vnoise(vec2(vWP.x + vWP.z, vWP.y) * 90.0));';
@@ -223,7 +222,7 @@ export class CampMats {
     this.scorch = patch(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), { key: 'c-scorch', shine: { wet: 0.5 }, uniforms: FIRE_COLD.uniforms, pars: FIRE_COLD.pars, color: SCORCHED });
     /** Scanned things, outside and in a shelter; null when they didn't come. */
     this.scan = scanMat(tex, 'camp'); this.indoors = scanMat(tex, 'in');
-    this.all = [timber, char, this.bough, this.thatch, this.eaves, this.sod, this.tufts, this.plain, this.cloth, this.tarp, this.hide, this.duff, this.earth, this.void, this.snow, this.heap, this.cut, this.ember, this.window, this.rock, this.scorch, this.raw, this.skins.bare, this.skins.fur, this.seam, ...(this.scan && this.indoors ? [this.scan, this.indoors] : [])];
+    this.all = [timber, char, this.bough, this.thatch, this.eaves, this.sod, this.plain, this.cloth, this.tarp, this.hide, this.duff, this.earth, this.void, this.snow, this.heap, this.cut, this.ember, this.window, this.rock, this.scorch, this.raw, this.skins.bare, this.skins.fur, this.seam, ...(this.scan && this.indoors ? [this.scan, this.indoors] : [])];
     for (const m of this.all) homely(m); // any of them may go into a shelter
   }
 }
@@ -1109,11 +1108,39 @@ function snareFlag(b: Build, M: CampMats) {
   tail(0.05, 0.62, 0.25, 1.78, 0.5); tail(-1.5, 0.5, 0.23, 1.74, 2); tail(2.6, 0.2, 0.16, 1.79, 4);
   bent(b, M.cloth, [[-0.565, 1.71, -0.02], [-0.561, 1.79, -0.02], [-0.558, 1.86, -0.02]], [0.024, 0.043, 0.024], FLAG, undefined, 6, 8);
 }
+/** Wire as it came from Blender, `by` thinner all round (metres): snare wire is no thicker than it has to be. */
+const thin = (g: THREE.BufferGeometry, by: number) => { const p = g.attributes.position, n = g.attributes.normal; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) - n.getX(i) * by, p.getY(i) - n.getY(i) * by, p.getZ(i) - n.getZ(i) * by); return g; };
+/** Where the foot of each of the four boughs is on their picture, and how long each one is (metres). */
+const BOUGH = [[0.25, 0.485, 0.58], [0.75, 0.485, 0.6], [0.25, 0.985, 0.68], [0.75, 0.985, 0.72]] as const;
+/** What shuts the ways round a snare: dead sticks and cut boughs pushed into the ground at a slant to either side, over and under each other, so the only way through is by the wire. No two snares have the same. */
+function brush(b: Build, M: CampMats, green: THREE.Material, seed: number) {
+  const r = rand(seed), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], ix: number[] = [], q = new THREE.Vector3();
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 7; i++) { // dead sticks, leaning in over the gap's edge and out again
+      const x = s * (0.2 + (i + r()) * 0.088), out = (i % 2 ? 1 : -1) * (0.1 + 0.3 * r()), up = 0.42 + 0.34 * r(), z = (r() - 0.5) * 0.1, back = (r() - 0.5) * 0.24, to = s * Math.max(0.15, s * x + out), k = 0.0045 + 0.0055 * r(), bow = (r() - 0.5) * 0.07, tint = ['#8b8175', '#6f6354', '#a0958a', '#5e5147'][Math.floor(r() * 4)];
+      bent(b, M.bark, [[x, -0.12, z], [x + (to - x) * 0.45 + bow, up * 0.5, z + back * 0.4], [to, up, z + back]], [k * 1.15, k, k * 0.55], tint, undefined, 5, 5);
+      if (r() < 0.6) { const t = 0.5 + 0.3 * r(), fx = x + (to - x) * t, fy = up * t, l = 0.1 + 0.12 * r(), d = r() < 0.5 ? 1 : -1; bent(b, M.bark, [[fx, fy, z + back * t], [fx + d * l * 0.5, fy + l * 0.55, z + back * t + 0.02], [fx + d * l * 0.8, fy + l, z + back * t + 0.05 * (r() - 0.5)]], [k * 0.6, k * 0.45, k * 0.25], tint, undefined, 3, 4); }
+    }
+    for (let i = 0; i < 6; i++) { // boughs: each a sheet folded along its stem and drooping to either side of it
+      const [cu, cv, full] = BOUGH[Math.floor(r() * 4)], L = full * (0.8 + 0.35 * r()), x = s * (0.3 + (i + r()) * 0.085), in_ = i < 2 ? 0.25 : i % 2 ? 0.75 : -0.55, a = s * (in_ + 0.35 * (r() - 0.5)), face = (r() - 0.5) * 1.5, z = (r() - 0.5) * 0.12, back = (r() - 0.5) * 0.5, k0 = 0.62 + 0.3 * r(), flip = r() < 0.5 ? 1 : -1, at = pos.length / 3;
+      const stem = new THREE.Vector3(Math.sin(a), Math.cos(a), back).normalize(), side = new THREE.Vector3(Math.cos(face), 0, Math.sin(face)).addScaledVector(stem, -stem.x * Math.cos(face) - stem.z * Math.sin(face)).normalize(), off = new THREE.Vector3().crossVectors(side, stem); if (off.y < 0 || (Math.abs(off.y) < 0.1 && off.z < 0)) off.negate();
+      for (let j = 0; j < 5; j++) for (let e = -1; e < 2; e++) {
+        const t = j / 4, w = e * L * 0.47, fold = -Math.abs(e) * L * (0.1 + 0.05 * t);
+        q.set(x, -0.1, z).addScaledVector(stem, L * t).addScaledVector(side, w).addScaledVector(off, fold); q.y -= L * (0.16 * t * t + 0.07 * Math.abs(e)) * (0.3 + Math.abs(Math.sin(a)));
+        pos.push(q.x, q.y, q.z); uv.push(cu + e * 0.235 * flip, cv - t * 0.485); const c = k0 * (0.4 + 0.6 * t ** 0.7); col.push(c, c, c);
+        q.set(0, 0.8, 0).addScaledVector(off, 0.7).addScaledVector(side, e * 0.5).normalize(); nor.push(q.x, q.y, q.z);
+      }
+      for (let j = 0; j < 4; j++) for (let e = 0; e < 2; e++) { const o = at + j * 3 + e; ix.push(o, o + 1, o + 4, o, o + 4, o + 3); }
+      bent(b, M.bark, [[x, -0.14, z], [x + stem.x * L * 0.25, -0.1 + stem.y * L * 0.25, z + stem.z * L * 0.25], [x + stem.x * L * 0.6, -0.1 + stem.y * L * 0.57, z + stem.z * L * 0.6]], [0.0075, 0.006, 0.003], '#6a5a4a', undefined, 3, 5);
+    }
+  }
+  const g = new THREE.BufferGeometry(); for (const [k, v, n] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as const) g.setAttribute(k, new THREE.Float32BufferAttribute(v, n)); g.setIndex(ix); b.add(green, g);
+}
 function snare(b: Build, M: CampMats, st: Structure) {
   const I = M.raised;
   if (I) {
-    const lost = st.result === 'lost', L = gearReady() && M.laid; b.add(M.bark.mat, raised('snare')).add(I.set, raised('snarecord')); if (L) b.add(L.boughs, gear('snarebrush')); else b.add(M.bough, raised('snarebough'));
-    b.add(st.cord ? I.set : M.plain, raised(st.cord ? (lost ? 'nooselost' : 'noose') : lost ? 'wirelost' : 'wire')); if (st.baited && !lost) b.add(M.plain, raised('bait'));
+    const lost = st.result === 'lost', L = M.laid; b.add(M.bark.mat, raised('snare')).add(I.set, raised('snarecord')); if (L) brush(b, M, L.boughs, st.id * 13 + 5); else b.add(M.bough, raised('snarebough'));
+    b.add(st.cord ? I.set : M.plain, st.cord ? raised(lost ? 'nooselost' : 'noose') : thin(raised(lost ? 'wirelost' : 'wire'), 0.0014)); if (st.baited && !lost) b.add(M.plain, raised('bait'));
     return;
   }
   snareFlag(b, M); const r = rand(st.id * 5 + 1);
@@ -1241,13 +1268,17 @@ function sod(b: Build, M: CampMats, at: (t: number, z: number) => V, face: V, z0
   const turn = face[0] < 0; for (let i = 0; i < nu + 2; i++) for (let j = 0; j < nv; j++) { const a = i * w + j, c = a + w; if (!turn) ix.push(a, c, a + 1, a + 1, c, c + 1); else ix.push(a, a + 1, c, a + 1, c + 1, c); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); g.computeVertexNormals(); b.add(M.sod, g);
 }
-/** Dead grass standing on it here and there, thicker along the ridge and the eaves. */
-function tufts(b: Build, M: CampMats, at: (t: number, z: number) => V, z0: number, z1: number, seed: number, n = 96) {
-  if (!M.tufts.map) return;
-  const r = rand(seed * 7 + 3), up = new Float32Array(12).map((_, i) => (i % 3 === 1 ? 1 : 0));
-  for (let i = 0; i < n; i++) {
-    const e = i % 3 === 0 ? r() * 0.1 : i % 3 === 1 ? 0.9 + r() * 0.09 : r(), [x, y, z] = at(e, z0 + (z1 - z0) * (0.02 + 0.96 * r())), s = 0.2 + r() * 0.24, c = new THREE.Color(['#a8925c', '#8f8a52', '#b7a26c', '#77804a'][Math.floor(r() * 4)]), a = r() * 3.14;
-    for (const q of [0, 1.57]) b.add(M.tufts, new THREE.PlaneGeometry(s * 1.15, s).translate(0, s / 2, 0).setAttribute('normal', new THREE.BufferAttribute(up.slice(), 3)), c, trs([x, y + 0.06, z], [0.12 * (r() - 0.5), a + q, 0]));
+/** What grows on it: the meadow's own grasses, gone to straw, in clumps with moss between them, thick along the ridge and hanging over the eaves. `down`: which way the slope falls. Needs `laidReady`. */
+function tufts(b: Build, M: CampMats, at: (t: number, z: number) => V, down: number, z0: number, z1: number, seed: number, n = 150) {
+  if (!M.laid) return; const r = rand(seed * 7 + 3), long = Math.abs(z1 - z0);
+  const kinds = ['fescue', 'grass', 'plumes'].map((k) => { const g = level(plant(k)), run = (g.userData.runs as [number, number][])[0]; return { g, ix: Array.from(g.index!.array.slice(run[0], run[0] + run[1])) }; });
+  for (let i = 0, tries = 0; i < n && tries < n * 6; tries++) {
+    const t = i % 5 === 0 ? 0.97 + 0.025 * r() : i % 5 === 1 ? r() * 0.07 : r() * 0.95, v = r(), here = 0.5 + 0.5 * sway(t * 4.2, v * long * 1.15, seed + 21), edge = t > 0.96 || t < 0.07; if (!edge && here + 0.35 * (r() - 0.5) < 0.5) continue; i++;
+    const [x, y, z] = at(t, z0 + (z1 - z0) * (0.03 + 0.94 * v)), which = r() < 0.72 ? 0 : r() < 0.75 ? 1 : 2, { g: from, ix } = kinds[which], s = (0.34 + 0.42 * r() * here + (edge ? 0.1 : 0)) * (which === 2 ? 0.75 : 1), g = new THREE.BufferGeometry(), old = r();
+    for (const k of ['position', 'uv', 'color']) g.setAttribute(k, from.attributes[k].clone()); g.setIndex(ix.slice()); const c = g.attributes.color, N = new Float32Array(c.count * 3), tone = 0.78 + 0.34 * r(), tint = old < 0.55 ? [0.76, 0.6, 0.3] : old < 0.8 ? [0.5, 0.48, 0.2] : [0.68, 0.45, 0.2];
+    for (let j = 0; j < c.count; j++) { N[j * 3 + 1] = 1; c.setXYZ(j, c.getX(j) * tone * tint[0], c.getY(j) * tone * tint[1], c.getZ(j) * tone * tint[2]); }
+    g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.applyMatrix4(new THREE.Matrix4().makeScale(s, s * (1.05 + 0.75 * r()), s).premultiply(new THREE.Matrix4().makeRotationY(r() * 6.283)).premultiply(new THREE.Matrix4().makeRotationZ(-down * (t > 0.96 ? 0.55 + 0.4 * r() : 0.12 + 0.12 * r()))).premultiply(new THREE.Matrix4().makeTranslation(x, y + 0.07, z)));
+    b.add(M.laid.grass, g);
   }
 }
 /** How far a tile of the boughs' picture goes, and a row of them (metres), as in ../art/blender/thatch.py. */
@@ -1636,7 +1667,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   banked(0.24, [-w - 0.14, z0, -w - 0.14, z1], [w + 0.14, z0, w + 0.14, z1], [-w, z1 - 0.14, w, z1 - 0.14], [-w, z0 + 0.14, -door - 0.35, z0 + 0.14], [door + 0.35, z0 + 0.14, w, z0 + 0.14]);
   // River stones under the bottom logs, sunk where the ground is high and showing where it falls away.
   if (hgt > 0) {
-    const q = rand(seed * 13 + 5), foot = (x: number, z: number, big = 1) => stone(b, M.rock, Math.floor(q() * 12), [x + (q() - 0.5) * 0.06, ground(x, z) - 0.02 + 0.05 * q(), z + (q() - 0.5) * 0.06], [(0.44 + 0.2 * q()) * big, (0.3 + 0.12 * q()) * big, (0.36 + 0.12 * q()) * big], ['#bdb6a9', '#cfc8b6', '#a9a398', '#c4b8a3'][Math.floor(q() * 4)], [(q() - 0.5) * 0.3, q() * 6.28, (q() - 0.5) * 0.3]);
+    const q = rand(seed * 13 + 5), foot = (x: number, z: number, big = 1) => stone(b, M.rock, Math.floor(q() * 12), [x + (q() - 0.5) * 0.06, ground(x, z) - 0.02 + 0.05 * q(), z + (q() - 0.5) * 0.06], [(0.44 + 0.2 * q()) * big, (0.3 + 0.12 * q()) * big, (0.36 + 0.12 * q()) * big], ['#a39a8a', '#b5aa92', '#928a7c', '#aa9a82'][Math.floor(q() * 4)], [(q() - 0.5) * 0.3, q() * 6.28, (q() - 0.5) * 0.3]);
     for (const x of [-w, w]) { for (const z of [z0, z1]) foot(x, z, 1.35); for (let z = z0 - 0.5; z > z1 + 0.3; z -= 0.42 + 0.2 * q()) foot(x + Math.sign(x) * 0.05, z); }
     for (let x = -w + 0.45; x < w - 0.3; x += 0.42 + 0.2 * q()) { foot(x, z1 - 0.05); if (x > 0.75) foot(x, z0 + 0.05); }
   }
@@ -1674,7 +1705,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     b.box(M.duff, [s * out / 2 + s * nx * 0.09, wall + 0.02 + rise / 2 + ny * 0.09, zm], [sLen, 0.07, len + 0.8], '#6d5636', [0, 0, -s * sl]);
     const at = (t: number, z: number): V => [s * (out * t + nx * 0.13), wall + rise * (1 - t) + ny * 0.13, z], face: V = [s * nx, ny, 0]; // (either side's turf runs on over the ridge to the other's)
     sod(b, M, depth ? (t, z) => at(t * 0.965, z) : at, face, z0 + (depth ? 0.38 : 0.44), z1 - (depth ? 0.38 : 0.44), seed + s); // (drawn in under the snow's own edge)
-    if (!depth) tufts(b, M, at, z0 + 0.4, z1 - 0.4, seed + s);
+    if (!depth) tufts(b, M, at, s, z0 + 0.4, z1 - 0.4, seed + s);
     b.log(M.bark, [s * (out + 0.12), wall + 0.09, z0 + 0.5], [s * (out + 0.12), wall + 0.08, z1 - 0.5], 0.05, WOOD, 0.043, 7);
     for (const z of [z0 + 0.485, z1 - 0.485]) b.log(M.bark, [-s * 0.12, wall + rise + 0.13, z], [s * (out + 0.1), wall + 0.03, z], 0.046, WOOD, 0.04, 7);
   }
