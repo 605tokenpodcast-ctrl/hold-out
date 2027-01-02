@@ -82,8 +82,10 @@ def torn(B):
     q = np.random.default_rng(41); c0 = A([-1.47, .60, .02]); ax = unit(A([-1, .16, -.05])); u = unit(np.cross([0, 1, 0], ax)); w = np.cross(ax, u); u = u * 1.22; up_ = A([0, 1, 0]); gr = lambda p: [p[0], max(p[1], -.14), p[2]]; R0 = 1.0
     great = np.arange(9) * 6.2832 / 9 + q.normal(0, .17, 9) + .2; far_ = q.uniform(.82, 1.12, 9); turned = lambda a, b: (a - b + 3.1416) % 6.2832 - 3.1416
     hold = lambda a: max(f * np.exp(-(turned(a, g_) / .40) ** 2) for g_, f in zip(great, far_)); reach_ = lambda a: (.77 + .23 * hold(a)) * (1 + .08 * np.cos(4 * a))
-    n = 20 if lo else 90; an = np.arange(n) / n * 6.2832; edge = A([reach_(x) for x in an]) + .04 * np.sin(5 * an + 2.) + .035 * np.sin(11 * an + 1.) * np.sin(3 * an) + q.normal(0, .035 if lo else .040, n) - .09 * (q.random(n) < .20); V, U, C, K = [], [], [], []
-    rows = ((0, .15), (.48, .13), (.86, .06), (1., .0), (.72, -.06), (.20, -.08)) if lo else ((0, .15), (.16, .155), (.32, .145), (.47, .125), (.61, .11), (.73, .09), (.84, .065), (.93, .035), (1.0, .0), (.95, -.045), (.70, -.065), (.20, -.08))
+    an = np.arange(90) / 90 * 6.2832; edge = A([reach_(x) for x in an]) + .04 * np.sin(5 * an + 2.) + .035 * np.sin(11 * an + 1.) * np.sin(3 * an) + q.normal(0, .040, 90) - .09 * (q.random(90) < .20)
+    if lo: an = np.arange(30) / 30 * 6.2832; edge = .95 + (edge.reshape(30, 3).mean(1) - .95) * .5 + .05 * (-1) ** np.arange(30) * q.uniform(.5, 1.3, 30)      # far off: as round as the turf and the roots make it look from there, by turns reaching out and torn in
+    n = len(an); V, U, C, K = [], [], [], []
+    rows = ((0, .15), (.60, .12), (1., .0), (.66, -.06), (.20, -.08)) if lo else ((0, .15), (.16, .155), (.32, .145), (.47, .125), (.61, .11), (.73, .09), (.84, .065), (.93, .035), (1.0, .0), (.95, -.045), (.70, -.065), (.20, -.08))
     for k, (rr, h) in enumerate(rows):
         for j in range(n + 1):
             a = an[j % n]; d = u * np.cos(a) + w * np.sin(a); face, back = h > .01 and rr > 0, h < -.01; p = c0 + d * R0 * rr * (1 + (edge[j % n] - 1) * rr ** 1.5) + ax * h; clod = np.clip(rough(p * 1.1 + 1) * .5 + rough(p * 3.2 + 2) * .8, -1, 1) if face else rough(p * 1.7)
@@ -109,7 +111,7 @@ def torn(B):
         F = grid(4, 3); B.add(V, outward(V, F, [A(v) - d * .2 - up_ * .2 for v in V]), U, C)
     def root(P, r, k, tone): P = [gr(p_ + ax * (.05 if lo and len(P) > 3 else 0)) for p_ in P]; r = [x * (1.35 if lo else 1) for x in r]; round_(B, P, r, k, (4 if len(P) > 3 else 2) if lo else len(P) * 2 - 1, 60 + int(q.integers(900)), tone, .12, turns=.4, paint=ground, grain=1.3)
     for i in range(9):
-        a = great[i]; d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); ln = R0 * far_[i] * q.uniform(1.02, 1.28); r = q.uniform(.046, .070); sway = q.normal(0, .10); tone = ROOT * q.uniform(.50, .80); b_ = c0 - ax * .09; snap = q.uniform(.22, .5)
+        a = great[i]; d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); ln = R0 * far_[i] * q.uniform(1.02, 1.28) * (1.12 if lo else 1); r = q.uniform(.046, .070); sway = q.normal(0, .10); tone = ROOT * q.uniform(.50, .80); b_ = c0 - ax * .09; snap = q.uniform(.22, .5)
         P = [b_ - ax * .20 + d * .08, b_ - ax * .05 + d * .24, b_ + ax * .005 + d * .50 * ln + s_ * sway * .4, b_ + ax * q.uniform(.01, .06) + d * .80 * ln + s_ * sway, b_ + ax * q.uniform(.0, .20) + d * ln + s_ * sway * 1.7 - up_ * .05]; root(P, (r * 1.9, r * 1.45, r * .95, r * .62, r * snap), 3 if lo else 7, tone)
         for k in range(i % 2 if lo else 4):
             j = [2, 3, 3, 2][k]; e = P[j]; g_ = unit(d * .9 + s_ * (1 if (k + i) % 2 else -1) * q.uniform(.4, 1.0) + ax * q.uniform(.0, .4)); l2 = q.uniform(.22, .48); root([e, e + g_ * l2 * .5 + up_ * .01, e + g_ * l2 - up_ * l2 * q.uniform(.10, .45)], (r * .55, r * .34, r * .10), 3, tone * q.uniform(.8, 1.1))
@@ -125,7 +127,7 @@ def torn(B):
         p, w_, t = along(T, x, a); limb(B, p, w_ + t * .55, l, r, i, tw, .10)
 # ================ snapped above the ground, and hung up on what's left standing
 def snapped(B):
-    lo = B.low; round_(B, [(-1.30, -.14, .06), (-1.29, .10, .05), (-1.27, .40, .04), (-1.24, .74, .03)], (.33, .235, .20, .185), 7 if lo else 12, 4 if lo else 7, 21, ends=(None, 1.9), foot=1.6, peel=.12, paint=ground)
+    lo = B.low; round_(B, [(-1.30, -.14, .06), (-1.29, .10, .05), (-1.27, .40, .04), (-1.24, .74, .03)], (.33, .235, .20, .185), 9 if lo else 12, 5 if lo else 7, 21, ends=(None, 1.9), foot=.6 if lo else 1.6, peel=.12, paint=ground)
     T = round_(B, [(-1.02, .80, .07), (-.55, .66, .06), (.0, .49, .10), (.6, .33, .17), (1.2, .19, .24), (1.88, .10, .30)], (.172, .168, .158, .142, .122, .098), 7 if lo else 12, 5 if lo else 10, 22, ends=(1.9, 1.1), peel=.30, paint=ground)
     q = np.random.default_rng(43)
     for i in range(2 if lo else 5): z = -.10 + .06 * i + q.normal(0, .015); a = A([-1.22 + q.uniform(-.05, .05), .58, z]); e = A([-.62 + q.uniform(-.12, .16), .70 + q.uniform(-.05, .07), z * .9 + .06]); round_(B, [a, A([-1.10, .80 + q.uniform(-.02, .06), z]), e], (.026, .034, .006), 3, 3 if lo else 4, 30 + i, TORN * q.uniform(.6, .95), .06, turns=.3)     # long splinters still holding the two together

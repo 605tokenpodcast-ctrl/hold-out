@@ -247,11 +247,17 @@ const DUSTED = (most: number, but = '1.0') => `if (uSnow > 0.25 || uRime > 0.0) 
   float clump = smoothstep(0.3, 0.7, vnoise(vWP.xz * 5.0 + vWP.y * 6.0));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.05), max(smoothstep(0.3, 0.8, uSnow) * (0.25 + 0.75 * clump) * ${most.toFixed(2)} * (1.0 - 0.75 * uShed), uRime * 0.6) * ${but});
 }`;
+/** What lies flat on the ground is under the first snow as soon as the ground is: whole patches of it, with leaves and tips still showing through between. */
+const COVERED = `if (uSnow > 0.1 || uRime > 0.0) {
+  float n = vnoise(vWP.xz * 7.0) * 0.5 + vnoise(vWP.xz * 29.0) * 0.5, c = smoothstep(n - 0.1, n + 0.1, 1.3 * smoothstep(0.12, 0.34, uSnow) - 0.1);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.965, 1.02), max(c, uRime * 0.45));
+}`;
 /** Grass standing out of the snow keeps its straw colour: a collar of snow at its foot, and a little caught in it. */
 /** How deep a tuft of grass stands in the snow (m), for the shader and for where it's put. */
 const SINKS = { bare: 0.02, snow: 0.16 };
 export const grassSinks = (snow: number) => SINKS.bare + SINKS.snow * snow;
 const COLLARED: Partial<Patch> = {
+  haze: 'smoothstep(0.08, 0.35, uSnow)', // (against snow single blades show, far thinner than a pixel; over its own kind and the ground a tuft is a tuft)
   vpars: 'varying float vUp;', vmain: `vUp = transformed.y;
           #ifdef USE_INSTANCING
             vUp *= length(instanceMatrix[1].xyz);
@@ -264,11 +270,12 @@ const COLLARED: Partial<Patch> = {
   }
 if (uSnow > 0.02) {
   float off = abs(fract(vMapUv.x * 4.0) - 0.5) * 2.0;
-  if (vUp < ${SINKS.bare} + ${SINKS.snow} * uSnow + smoothstep(0.02, 0.3, uSnow) * (0.02 + 0.26 * off * sqrt(off)) * vnoise(vec2(vMapUv.x * 90.0, vMapUv.y * 9.0))) discard;
+  if (vUp < ${SINKS.bare} + ${SINKS.snow} * uSnow + smoothstep(0.02, 0.7, uSnow) * (0.02 + 0.26 * off * sqrt(off)) * vnoise(vec2(vMapUv.x * 90.0, vMapUv.y * 9.0))) discard;
 }
-if (uSnow > 0.25 || uRime > 0.0) {
+if (uSnow > 0.08 || uRime > 0.0) {
   float clump = vnoise(vec2((vWP.x + vWP.z) * 17.0, vWP.y * 11.0)), lies = smoothstep(0.3, 0.8, uSnow);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.45, 1.36, 1.5), lies);
+  // (the light off the snow all round fills it, and by then it's bleached: pale straw, no longer gold)
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * vec3(1.45, 1.36, 1.5), dot(diffuseColor.rgb, vec3(0.5, 0.45, 0.05)) * vec3(2.05, 1.72, 1.22), 0.7), smoothstep(0.15, 0.65, uSnow));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.05), max(lies * max(0.8 * smoothstep(0.2, 0.12, vUp - clump * 0.07), 0.3 * smoothstep(0.7, 0.85, clump)), uRime * 0.5));
 }`,
 };
@@ -306,14 +313,14 @@ const leaf = (p: { key: string; sway?: Sway; through: number; wide?: boolean; cu
 export const REACH = { value: new THREE.Vector2(46, 60) };
 const UNDER = { key: 'under', sway: HERBS, through: 0.8, fade: [20, 29] as [number, number], near: [1.3, 2.6] as [number, number], snow: 0.4 };
 /** What lies on the ground, or close to it. */
-const LYING = { key: 'lying', through: 0, fade: [20, 29] as [number, number], snow: 1 };
+const LYING = { key: 'lying', through: 0, fade: [20, 29] as [number, number], snow: 1, more: { color: `${DUSTED(1)} diffuseColor.rgb *= 1.0 - 0.4 * uRained;` } }; // (rain darkens them as it does the ground they lie on)
 /** Dead bracken and leaves raked up over a debris hut (./camp.ts): the same picture, lying still. */
 export const rakedMat = () => leaf({ key: 'raked', through: 0.35, cut: true, snow: 0.35 });
 export function floraMats(): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'frond' | 'low' | 'turf' | 'drift' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
     spray: leaf({ key: 'spray', sway: BIRCH, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { tree: 1.2, full: 0, haze: `step(0.75, ${BARE})`, ...TURNING, ...bitten(0.5), stir: stirred.leaves(0.0023) } }), reed: leaf({ key: 'reed', sway: REEDS, through: 0.6, near: [1.4, 2.8], snow: 0, more: REED_SNOW }),
-    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), fireweed: leaf({ ...UNDER, map: 'fireweed' }), frond: leaf({ ...UNDER, map: 'heath' }), low: leaf({ ...UNDER, near: undefined, key: 'low', map: 'heath', snow: 0.75 }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: COLLARED }),
+    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), fireweed: leaf({ ...UNDER, map: 'fireweed' }), frond: leaf({ ...UNDER, map: 'heath' }), low: leaf({ ...UNDER, near: undefined, key: 'low', map: 'heath', more: { color: COVERED } }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: COLLARED }),
     drift: leaf({ key: 'drift', sway: GRASS, through: 0.9, snow: 0.7, more: { ...COLLARED, uniforms: { uReach: REACH }, vpars: `${COLLARED.vpars} uniform vec2 uReach;`, vmain: `${COLLARED.vmain}
           #ifdef USE_INSTANCING
             { float off = distance(instanceMatrix[3].xz, uMe.xz); transformed *= smoothstep(19.0, 27.0, off) * (1.0 - smoothstep(uReach.x, uReach.y, off)); }
