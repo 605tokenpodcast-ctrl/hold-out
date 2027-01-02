@@ -6,7 +6,7 @@ import { Kill, killReady } from '../src/kill';
 import { U } from '../src/kit';
 import { model, type AnimalModel } from '../src/models';
 
-const KINDS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon', 'raven'] as const satisfies Beast[];
+const KINDS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon', 'raven', 'eagle'] as const satisfies Beast[];
 const skins = (m: Creature) => m.root.children.filter((o): o is THREE.SkinnedMesh => (o as THREE.SkinnedMesh).isSkinnedMesh);
 
 describe('the animals built in Blender', () => {

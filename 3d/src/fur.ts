@@ -17,8 +17,8 @@ function lumps(a: ArrayLike<number>): number[][] {
   for (const i of left) boxes[a[i] > 0 ? 1 : 2].expandByPoint(v.fromArray(a, i));
   return boxes.filter((b) => !b.isEmpty()).map((b) => [b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z]).map((b) => [0, 2, 4].flatMap((k) => [(b[k] + b[k + 1]) / 2, Math.max(1e-4, (b[k + 1] - b[k]) / 2)]));
 }
-/** How the hair lies at each corner of the hide, as far as it reaches (metres), read off the locks nearest it; short where there are none. `nap`: how short. `torn`: where there are none it's flesh. */
-export function combed(hide: Group, coat: Group, wet: Group[], nap: number, torn = false): Float32Array {
+/** How the hair lies at each corner of the hide, as far as it reaches (metres), read off the locks nearest it; short where there are none. `nap`: how short. `torn`: where there are none it's flesh. `least`: how much of it there is right beside an eye (a bird's feathers come up to its lids). */
+export function combed(hide: Group, coat: Group, wet: Group[], nap: number, torn = false, least = 0): Float32Array {
   const P = hide.attributes.position.array, N = hide.attributes.normal.array, Q = coat.attributes.position.array, UV = coat.attributes.uv.array, n = hide.corners, out = new Float32Array(n * 3), locks = Math.floor(coat.corners / 4), root = new Float32Array(locks * 3), way = new Float32Array(locks * 3);
   let span = 0;
   for (let i = 0; i < locks; i++) {
@@ -43,17 +43,18 @@ export function combed(hide: Group, coat: Group, wet: Group[], nap: number, torn
     // The nap: back and down over the skin.
     const dot = -0.35 * ny + 0.94 * nz; let s = nap * Math.max(0.15, 1 - w * 3), ax = -nx * dot, ay = -0.35 - ny * dot, az = 0.94 - nz * dot; const l = Math.hypot(ax, ay, az) || 1; w = Math.max(w, 0.35);
     hx = hx / w + ax / l * s; hy = hy / w + ay / l * s; hz = hz / w + az / l * s;
-    s = 1; for (const b of balls) s = Math.min(s, Math.max(0, Math.min(1, (Math.hypot(x - b[0], y - b[1], z - b[2]) - b[3] * 1.05) / (b[3] * 0.9))));
+    s = 1; for (const b of balls) { const r = b[3] * (least ? 0.65 : 1.05), k = (Math.hypot(x - b[0], y - b[1], z - b[2]) - r) / (b[3] * 0.9); s = Math.min(s, k > 0 ? Math.min(1, Math.max(least, k)) : 0); }
     for (const b of noses) { const k = Math.hypot((x - b[0]) / b[1], (y - b[2]) / b[3], (z - b[4]) / b[5]); s = Math.min(s, k < 1.12 ? 0 : Math.min(1, 0.3 + (k - 1.12) * 0.35)); }
     out[i * 3] = hx * s; out[i * 3 + 1] = hy * s; out[i * 3 + 2] = hz * s;
   }
   return out;
 }
+const FEATHERED = new Set(['jay', 'owl', 'grouse']);
 /** The most layers drawn. */
 export const LAYERS = 8;
 /** The hide's shape for its fur: the same corners and triangles, drawn over and over, each with the way its hair lies. */
 export function furShape(s: Shape, name: string, nap: number, skull = -1, torn = false): THREE.InstancedBufferGeometry {
-  const hide = s.groups.get('hide')!, geo = new THREE.InstancedBufferGeometry(), lie = combed(hide, s.groups.get('coat')!, ['eye', 'eyes', 'nose'].flatMap((n) => s.groups.get(n) ?? []), nap, torn);
+  const hide = s.groups.get('hide')!, geo = new THREE.InstancedBufferGeometry(), lie = combed(hide, s.groups.get('coat')!, ['eye', 'eyes', 'nose'].flatMap((n) => s.groups.get(n) ?? []), nap, torn, FEATHERED.has(name) ? 0.35 : 0);
   for (const n of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']) if (hide.attributes[n]) geo.setAttribute(n, hide.attributes[n]);
   geo.setAttribute('aLie', new THREE.BufferAttribute(lie, 3));
   // The middling triangles: the simplest have no true place on the picture. On the head (joint `skull`), where the hair is shortest, the hide's own finest: the
