@@ -50,7 +50,8 @@ class Tree:
             return rows
         every, kh = list(range(nl + 1)), hang * np.clip(0.42 + 0.58 * l, 0.42, 1.1); s.strip('boughs', over(every, (-1, 0, 1))); yaw = np.radians(r.uniform(13, 21))
         for c in range(curtains): f = 1 if c % 2 else -1; s.strip('boughs', under(every, f * yaw if curtains > 1 else r.normal(0, 0.12), f if curtains > 1 else r.choice([-1, 1]), kh * r.uniform(0.85, 1.12)))
-        if low: s.n += 1; part = 'boughs_shade' if s.n % 2 else 'boughs_low'; s.strip(part, over([0, (nl + 1) // 2, nl], (-1, 1))); s.strip(part, under([0, (nl + 1) // 2, nl], 0.0, 1 if s.n % 4 < 2 else -1, kh * 1.1))
+        if low: s.n += 1; part = 'boughs_shade' if s.n % 2 else 'boughs_low'; few = [0, (nl + 1) // 2, nl] if low != 'flat' else [0, nl]; s.strip(part, over(few, (-1, 1)))
+        if low is True: s.strip(part, under(few, 0.0, 1 if s.n % 4 < 2 else -1, kh * 1.1))
     def deadwood(s, y, az, l, el, tone):
         """A bare twig with lichen on it, on edge, and another across it."""
         r = s.r; out, sd = A([np.sin(az), 0, np.cos(az)]), A([np.cos(az), 0, -np.sin(az)]); d = out * np.cos(el) + A([0, np.sin(el), 0]); u = A([0, np.cos(el), 0]) - out * np.sin(el); base = out * 0.07 + A([0, y, 0]); k = l / LONG['dead']
@@ -96,6 +97,25 @@ def ragged():
     for k in range(14): s.deadwood(s.r.uniform(0.5, 4.6), k * 2.4 + s.r.normal(0, 0.3), s.r.uniform(0.35, 0.8), s.r.uniform(-0.4, 0.05), s.r.uniform(0.7, 1.0))
     return s
 
+def young():
+    """A young one, as high as a child and made here a metre high: yearly storeys of five or six boughs with the stem to be seen between the upper ones, the lowest lying on the ground, short ones between, and a long leader with a few shoots round its foot.
+    The boughs are those of the big ones drawn at half their size, as the shoots of a young tree are. Goes into spruce.glb as `young` and, without the short ones and each of the rest but a leaf or two, `young_low`."""
+    T = 1.7; s = Tree(45, lambda y: np.interp(y, [0, 0.25, 0.8, 1.3, 1.7], [0.66, 0.70, 0.46, 0.22, 0.06])); r = s.r; turn = 0.0; y = 0.06
+    for i, step in enumerate((0.10, 0.12, 0.15, 0.17, 0.18, 0.19, 0.17, 0.16)):
+        f = y / T; n = (5, 6, 6, 6, 5, 5, 4, 4)[i]; turn += 0.55 + r.uniform(0, 0.3); year = r.uniform(0.86, 1.10)
+        for k in range(n + (2 if i < 6 else 1)):
+            between = k >= n; az = turn + k / n * 6.2832 + r.normal(0, 0.20) if not between else r.uniform(0, 6.28); yy = y + (step * r.uniform(0.35, 0.7) if between else r.normal(0, 0.012)); l = s.crown(yy) * year * (r.uniform(0.42, 0.66) if between else r.uniform(0.80, 1.14)); tone = (r.uniform(0.98, 1.26), r.normal(0.0, 0.035))
+            s.bough(yy, az, max(l, 0.09), -0.06 + 0.95 * f + r.normal(0, 0.07), 0.34 * (1 - f), 0.34, ('top1', 'top2')[r.integers(2)] if l > 0.50 else 'small', ('side1', 'side2')[r.integers(2)] if l > 0.50 else 'thin', tone, hang=0.62 if l > 0.3 else 0.5, wide=1.12, curtains=1, roll=r.normal(0, 0.14), low=(not between or i > 4) and ('flat' if f > 0.45 else k % 3 == 0 or 'bare'))
+        y += step
+    s.leader(1.24, 0.46, 0.38, 1.15)
+    stem = lambda y_, j: (A([np.sin(j * 2.094) * 0.022 * (1.05 - y_ / T), y_, np.cos(j * 2.094) * 0.022 * (1.05 - y_ / T)]), A([np.sin(j * 2.094), 0.2, np.cos(j * 2.094)]), [0.62, 0.46, 0.36], uv('top1', 0.0, 0.1 + 0.3 * y_ / T)); [s.strip(k, [[stem(y_, j) for j in range(4)] for y_ in (-0.05, 1.4)]) for k in ('boughs', 'boughs_low')]
+    out = {}
+    for name, parts in (('young', ('boughs',)), ('young_low', ('boughs_shade', 'boughs_low'))):
+        P, Nn, C, U, F = [], [], [], [], []
+        for k in parts: q = s.parts[k]; F += [[i + len(P) for i in f_] for f_ in q[4]]; P += [p_ / T for p_ in q[0]]; Nn += q[1]; C += q[2]; U += q[3]
+        out[name] = (P, Nn, C, U, F)
+    return out
+
 # ---- The trunk: tapered, a little crooked, swelling into roots, with snags of dead twigs low down.
 def trunk(seed, twigs, upto):
     """Its foot has twice as many sides as the rest. The roots spread as they come down, each its own way and as far as it likes, and get narrower as they go; they end well under the ground, which the game lays them along (`FOOT` in src/plants.ts)."""
@@ -132,6 +152,7 @@ def write(name, s, seed, twigs, upto):
     bpy.ops.wm.read_factory_settings(use_empty=True); (v, f, t, c), (sv, sf), lowf = trunk(seed, twigs, upto); said = []
     for part, (P, Nn, C, U, F, _) in s.parts.items(): mesh(part, b(A(P)), A(F), A(U), A(C), None, b(A(Nn))); said.append(f'{part} {len(F) * 2}')
     mesh('trunk', b(v), f, t, c, None); mesh('twigs', b(sv), sf, sv[:, :2], np.full((len(sv), 3), 0.5), None); lf, lv, lu, lc = used(lowf, v, t, c); mesh('trunk_shade', b(lv), lf, lu, lc, None)
+    for part, (P, Nn, C, U, F) in (young() if name == 'spruce' else {}).items(): mesh(part, b(A(P)), A(F), A(U), A(C), None, b(A(Nn))); said.append(f'{part} {len(F) * 2}')
     for o in bpy.data.objects: o.data.color_attributes.active_color = o.data.color_attributes['Col']
     os.makedirs(OUT, exist_ok=True); bpy.ops.object.select_all(action='SELECT'); bpy.ops.export_scene.gltf(filepath=f'{OUT}/{name}.glb', export_format='GLB', use_selection=True, export_yup=True, export_animations=False, export_materials='NONE', export_vertex_color='ACTIVE', export_active_vertex_color_when_no_material=True)
     P = A(s.parts['boughs'][0]); print('SPRUCE', name, *said, 'high', P[:, 1].max().round(2), 'low', P[:, 1].min().round(2), 'wide', np.hypot(P[:, 0], P[:, 2]).max().round(2), flush=True)

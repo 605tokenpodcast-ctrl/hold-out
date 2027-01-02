@@ -33,7 +33,7 @@ const PLAN = {
   ...Object.fromEntries(['owl', 'grouse', 'jay', 'loon'].map((n) => [n, [{ name: 'hide', tone: n, keep: [0.45, 0.16], parts: ['body', 'beak', ...(n === 'loon' ? [] : ['feet'])] }, { name: 'wing', tone: n, keep: [0.5, 0.2], parts: ['folded'] }, ...['eye', ...(n === 'owl' ? ['pupil'] : [])].map((name) => ({ name, keep: [0.5, 0.2], parts: [name] })), { name: 'coat', keep: [0.6, 0.3], parts: [['coat', 4]] }, { name: 'wingcoat', keep: [0.6, 0.35], parts: [['wingcoat', 4]] }, { name: 'tail', parts: ['tail'] }, ...(n === 'loon' ? [] : [{ name: 'spread', parts: ['spread'] }])]])),
   // Only ever seen on the wing, so they have no folded ones.
   ...Object.fromEntries(['raven', 'eagle'].map((n) => [n, [{ name: 'hide', tone: n, keep: [0.45, 0.16], parts: ['body', 'beak', 'feet'] }, { name: 'eye', keep: [0.5, 0.2], parts: ['eye'] }, { name: 'coat', keep: [0.6, 0.3], parts: [['coat', 4]] }, { name: 'tail', parts: ['tail'] }, { name: 'spread', parts: ['spread'] }]])),
-  flora: [['birchwood', '_shade', '_low'], ['birchcrown', '_shade', '_low'], ['birchwood2', '_shade', '_low'], ['birchcrown2', '_shade', '_low'], ['sapling', '_low'], ['grass', '_low'], ['sedge', '_low'], ['bush', '_low'], ['heath', '_low'], ['heath2', '_low'], ['berries'], ['cattail'], ['plumes', '_low'], ['fescue', '_low']].map(([name, ...ends]) => ({ name, parts: [name, ...ends.map((e) => name + e)] })),
+  flora: [['birchwood', '_shade', '_low'], ['birchcrown', '_shade', '_low'], ['birchwood2', '_shade', '_low'], ['birchcrown2', '_shade', '_low'], ['grass', '_low'], ['sedge', '_low'], ['bush', '_low'], ['heath', '_low'], ['heath2', '_low'], ['berries'], ['cattail'], ['plumes', '_low'], ['fescue', '_low']].map(([name, ...ends]) => ({ name, parts: [name, ...ends.map((e) => name + e)] })),
   wild: [['snag', 0.4, 0.14], ['stump', 0.45, 0.2], ['shrooms', 0.45, 0.2], ['moss', 0.5, 0.25]].map(([name, ...keep]) => ({ name, tone: 'wild', keep, parts: [name] })),
   birchstump: ['cut', 'bark'].map((n) => ({ name: 'birchstump_' + n, parts: ['', '_shade', '_low'].map((e) => `birchstump_${n}${e}`) })),
   rocks: [['big', 0.2, 0.05], ['mid', 0.25, 0.09], ['small', 0.34, 0.16], ['cobble', 0.32, 0.15]].flatMap(([kind, ...keep]) => [1, 2, 3].map((i) => ({ name: kind + i, keep, parts: [kind + i] }))),
@@ -53,7 +53,7 @@ const PLAN = {
   iceslabs: ['slab0', 'slab1', 'slab2'].map((name) => ({ name, parts: [name] })),
   cabinfront: ['front', 'front_plain', 'pane', 'door', 'door_plain', 'room', 'room_plain', 'floor'].map((name) => ({ name, parts: [name] })),
   wood: ['round1', 'round2', 'half1', 'half2', 'quarter1', 'quarter2', 'quarter3', 'block', 'chips', 'kindling'].map((name) => ({ name, parts: [name] })),
-  ...Object.fromEntries(['spruce', 'spruce2', 'spruce3', 'spruce4'].map((n) => [n, [{ name: 'boughs', parts: ['boughs', 'boughs_shade', 'boughs_low'] }, { name: 'trunk', parts: ['trunk', 'twigs', 'trunk_shade'] }]])),
+  ...Object.fromEntries(['spruce', 'spruce2', 'spruce3', 'spruce4'].map((n) => [n, [{ name: 'boughs', parts: ['boughs', 'boughs_shade', 'boughs_low'] }, { name: 'trunk', parts: ['trunk', 'twigs', 'trunk_shade'] }, ...(n === 'spruce' ? [{ name: 'young', parts: ['young', 'young_low'] }] : [])]])),
 };
 /** A bird's whole skull goes with its head, or the eyes and the beak, which do, leave the face when it looks round: from what height up it's all head, and how far back. */
 const SKULL = { owl: [0.4, 0.45, 9], grouse: [0.235, 0.262, 0], jay: [0.112, 0.13, -0.03], loon: [0.2, 0.262, 0] };

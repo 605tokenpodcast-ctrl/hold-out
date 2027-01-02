@@ -62,6 +62,8 @@ export const U = {
   home: { value: 1 },
   /** 1 when the screen is drawn with four samples a pixel, so things can thin out smoothly (set by the host); 0 thins them out in dots. */
   soft: { value: 0 },
+  /** Which of the pictures laid over each other this is (frame.ts): what fades out in a scatter of dots has another scatter in each, so that it's an even film in all of them. */
+  turn: { value: 0 },
 };
 
 /** #277: how much darker a blizzard is one way (`v`, from the eye) than level with you and down the wind: overhead, and where it comes from (the east). For the haze and for the sky behind it, so the two meet; `heavy` in sky.ts is the same sum. */
@@ -206,14 +208,29 @@ export const stilled = (code: string) => code.replace(/uniform (\w+) ([^;{}]+);/
 });
 export function stillOf(mat: THREE.Material): THREE.Material {
   let m = STILLS.get(mat); if (m) return m;
-  m = mat.clone(); m.customProgramCacheKey = () => `${mat.customProgramCacheKey()}still`; m.onBeforeCompile = (sh, r) => { mat.onBeforeCompile(sh, r); sh.fragmentShader = stilled(sh.fragmentShader); };
+  m = mat.clone(); m.blending = THREE.NormalBlending; m.customProgramCacheKey = () => `${mat.customProgramCacheKey()}still`; m.onBeforeCompile = (sh, r) => { mat.onBeforeCompile(sh, r); sh.fragmentShader = stilled(sh.fragmentShader); };
   const own = m; mat.addEventListener('dispose', () => { own.dispose(); STILLS.delete(mat); }); STILLS.set(mat, m); return m;
 }
+
+/**
+ * How much of a dot of the picture is something that flies through it: kept in the picture's fourth number, 1 for none of it. What lies and stands is laid over the pictures before, so it's calm
+ * (frame.ts); a flake or a spark would be all but gone by that. What's cut out of a picture leaves that number alone: how much of a dot a leaf covers is none of its business.
+ */
+const KEPT = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } as const;
+export const FLEET = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor } as const;
+
+/** Water: its ripples run on, so of the pictures before only some is kept (half, by frame.ts's sums). Once it's ice, set `blendAlpha` to 1. */
+export const STIRRED = { ...FLEET, blendDstAlpha: THREE.ConstantAlphaFactor, blendAlpha: 0.958 } as const;
+/** What walks, flies or is steered, with how far it reaches round a point `up` from its feet, metres: frame.ts looks for it where it was in the picture before, not where the ground was. */
+export interface Mover { of: WeakRef<THREE.Object3D>; r: number; up: number; was: THREE.Matrix4; at: number }
+export const MOVERS = new Set<Mover>();
+export function moves(root: THREE.Object3D, r: number, up = 0) { MOVERS.add({ of: new WeakRef(root), r, up, was: new THREE.Matrix4(), at: -2 }); }
 
 /** Where the engine asks whether the sun is hidden from a spot. */
 export const SUN_ASKS = /directLight\.color \*= [^;]*?(getShadow\( directionalShadowMap\[ i \][^;]*?\)) : 1\.0;/;
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
+  if (mat.alphaToCoverage) Object.assign(mat, KEPT); // (after `cut`)
   // Materials with one key share one program, so what the code is made with has to be in it: an animal's matte coat came out glossy when another's was there first.
   mat.customProgramCacheKey = () => p.key + (p.sway ? wayKey(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.full ?? '') + (p.haze ?? '') + (p.tree ?? '') + (p.aloof === undefined ? '' : 'aloof') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
   if (p.sway) SHADES.set(mat, { sway: p.sway });
@@ -225,7 +242,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   const low = !!p.fade && p.fade[1] < 30;
   mat.onBeforeCompile = (sh) => {
     const home = !!p.cut && HOME.has(mat);
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSkyMid: SUN.mid, uSkyPic: SUN.sky, uSunFar: SUN.far, uSunWay: SUN.way, uCanopy: CANOPY.map, uCanopyK: CANOPY.k }, home ? { uHome: U.home } : null, p.sway ? { ...BLOWS, ...wayOf(p.sway) } : null, p.aloof === undefined ? null : { uAloof: { value: p.aloof } }, low ? asks : null, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uTurn: U.turn, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSkyMid: SUN.mid, uSkyPic: SUN.sky, uSunFar: SUN.far, uSunWay: SUN.way, uCanopy: CANOPY.map, uCanopyK: CANOPY.k }, home ? { uHome: U.home } : null, p.sway ? { ...BLOWS, ...wayOf(p.sway) } : null, p.aloof === undefined ? null : { uAloof: { value: p.aloof } }, low ? asks : null, p.uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; varying float vOverhead; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;\n' + OVERHEAD + '\n' + (p.sway ? BLOWN + (asksWay(p.sway) ? ' uniform vec4 uWay; uniform vec2 uWay2;' : '') : '') + ((p.near ?? p.tree) !== undefined ? ' uniform vec3 uEye;' : '') + (p.tree !== undefined ? ' uniform vec3 uWork; varying float vTree;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (low ? DOWN : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -260,7 +277,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         ${HEAVY} ${OCC}
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
-        float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
+        uniform float uTurn; float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p) + 5.588238 * uTurn, vec2(0.06711056, 0.00583715)))); }
         ${home ? 'varying float vHome; uniform float uHome;' : ''} ${p.tree === undefined ? '' : 'varying float vTree;'}
         ${p.sway ? 'varying vec2 vRock; uniform vec4 uGale;' : ''} ${p.stir ? 'float gTurn = 0.0;' : ''}
         ${p.pars ?? ''}`)

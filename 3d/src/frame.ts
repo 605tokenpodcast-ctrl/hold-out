@@ -11,6 +11,7 @@
  * And what covers them sends its own light on: sunlit snow lights the logs over it, a fire's bright ground the legs beside it, red leaves the stone they lie on.
  */
 import * as THREE from 'three';
+import { MOVERS, U } from './kit';
 import { FELT, SUN } from './sunshade';
 
 /** For the materials (kit.ts): the last picture's shade, how much of it counts, and how that picture was looked at. */
@@ -66,6 +67,18 @@ const PLACE = `
 /** The sun in the air: how much of it, its colour on the screen, how much more lies low down, the sun's shadow picture, the way into it and how much is let off there, and whether the far one's there too. */
 export interface Air { k: number; tint: THREE.Vector3; low: number; map: THREE.Texture | null; way: THREE.Matrix4; bias: number; wide: boolean }
 
+/** The k-th number of an even scatter between 0 and 1, by the digits of k turned round. */
+export function radical(k: number, base: number) { let f = 1, s = 0; for (; k > 0; k = Math.floor(k / base)) { f /= base; s += f * (k % base); } return s; }
+
+/**
+ * How much of the pictures before is kept where the view stands still and where it goes by, and how much crispness is given back for it (it goes along in the kept picture's fourth number).
+ * Grass sways before you though the view stands still, and where it was isn't known: close by, where a blade is many dots wide and hardly glitters, little is kept (SWAYS: that share of it).
+ * Each step a picture is moved by a part of a dot, and is softer for it: kept for long on the way, fallen leaves are mush. Measured walking: this leaves a third less glitter than none, and
+ * things are as crisp as when you stand.
+ */
+const SWAYS = 0.55, STANDS = { keep: 0.9, crisp: 0.4 }, GOES = { keep: 0.65, crisp: 0.8 };
+/** How many moving things are followed, the nearest first, and how far off at the most, metres: farther off a step is less than a dot. */
+const MOST = 8, FAR = 45;
 export class Frame {
   private rt: THREE.WebGLRenderTarget; private a: THREE.WebGLRenderTarget; private b: THREE.WebGLRenderTarget; private b2: THREE.WebGLRenderTarget; private c: THREE.WebGLRenderTarget; private d: THREE.WebGLRenderTarget; private e: THREE.WebGLRenderTarget;
   private scene = new THREE.Scene(); private cam = new THREE.Camera(); private turn = 0; private fresh = true; private sunny = false;
@@ -159,13 +172,47 @@ export class Frame {
     void main() { gl_FragColor = vec4((one(vec2(-1.0)) + one(vec2(1.0, -1.0)) + one(vec2(-1.0, 1.0)) + one(vec2(1.0)) + 2.0 * (one(vec2(-2.0, 0.0)) + one(vec2(2.0, 0.0)) + one(vec2(0.0, -2.0)) + one(vec2(0.0, 2.0))) + 4.0 * one(vec2(0.0))) / 16.0, 1.0); }`);
   private rise = pass({ from: { value: null }, own: { value: null }, px: { value: new THREE.Vector2() } }, `uniform sampler2D from, own; uniform vec2 px; varying vec2 at;
     void main() { vec3 c = vec3(0.0); for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) c += texture2D(from, at + vec2(i, j) * px).rgb * float((2 - abs(i)) * (2 - abs(j))); gl_FragColor = vec4(mix(texture2D(own, at).rgb, c / 16.0, 0.62), 1.0); }`);
+  /**
+   * Leaves, needles and grass are finer than the screen's dots, so what a dot shows of them is luck, and it glitters as you walk. So each picture is taken a part of a dot to one side of the
+   * last, and laid over what the ones before showed of the same place: where that still holds, which is where it isn't further from what's round it now than that differs itself.
+   * Close to something that moves (kit.ts `moves`) a dot may be of that or of what's behind it, so both are looked up: where it was if it went along, and where it was if it stood.
+   */
+  private calm = pass({ ...this.u, from: { value: null }, old: { value: null }, back: { value: new THREE.Matrix4() }, now: { value: new THREE.Matrix4() }, was: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2() }, hold: { value: 0 }, near: { value: 1 }, moved: { value: Array.from({ length: MOST }, () => new THREE.Matrix4()) }, round: { value: Array.from({ length: MOST }, () => new THREE.Vector4()) }, many: { value: 0 } }, `${PLACE}
+    uniform sampler2D from, old; uniform mat4 back, now, was, moved[${MOST}]; uniform vec4 round[${MOST}]; uniform vec2 px; uniform float hold, many, near;
+    // The old picture between its dots, without going softer each time it's looked up (Catmull and Rom's curve, by five looks).
+    vec3 older(vec2 q) {
+      vec2 p = q / px, c = floor(p - 0.5) + 0.5, f = p - c, a = f * (-0.5 + f * (1.0 - 0.5 * f)), b = 1.0 + f * f * (-2.5 + 1.5 * f), d = f * (0.5 + f * (2.0 - 1.5 * f)), e = f * f * (-0.5 + 0.5 * f), m = b + d;
+      vec2 l = (c - 1.0) * px, h = (c + 2.0) * px, k = (c + d / m) * px;
+      vec4 s = vec4(texture2D(old, vec2(k.x, l.y)).rgb, 1.0) * m.x * a.y + vec4(texture2D(old, vec2(l.x, k.y)).rgb, 1.0) * a.x * m.y + vec4(texture2D(old, k).rgb, 1.0) * m.x * m.y + vec4(texture2D(old, vec2(h.x, k.y)).rgb, 1.0) * e.x * m.y + vec4(texture2D(old, vec2(k.x, h.y)).rgb, 1.0) * m.x * e.y;
+      return max(s.rgb / s.a, 0.0);
+    }
+    bool inside(vec2 q) { return all(greaterThan(q, vec2(0.0))) && all(lessThan(q, vec2(1.0))); }
+    float past(vec3 off, vec3 wide) { vec3 k = abs(off) / wide; return max(k.r, max(k.g, k.b)); }
+    void main() {
+      vec4 C = texture2D(from, at); vec3 c = C.rgb; float a2 = C.a * C.a, a4 = a2 * a2, a8 = a4 * a4, keep = hold * a8 * a8; if (keep <= 0.0) { gl_FragColor = vec4(c, 0.0); return; } // (a streak of rain hides a tenth of what's behind it, and is still to be seen)
+      vec3 sum = c, sq = c * c; float z = far(at); vec2 by = at;
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { if (i == 0 && j == 0) continue; vec2 q = at + vec2(i, j) * px; vec3 t = texture2D(from, q).rgb; sum += t; sq += t * t; float d = far(q); if (d < z) { z = d; by = q; } } // (an edge goes with what's nearer)
+      vec4 W = back * vec4(spot(by, min(z, 2000.0)), 1.0), a = now * W, b = was * W; vec2 here = a.xy / a.w, q = at + (b.xy / b.w - here) * 0.5;
+      vec3 mid = sum / 9.0, wide = sqrt(max(sq / 9.0 - mid * mid, 0.0)) * 1.25 + 0.004, o = mid; float over = 99.0, gone = length((q - at) / px); bool going = false;
+      if (b.w > 0.0 && inside(q)) { o = older(q); over = past(o - mid, wide); }
+      for (int i = 0; i < ${MOST}; i++) { if (float(i) >= many) break; if (distance(W.xyz, round[i].xyz) > round[i].w) continue; going = true;
+        b = was * (moved[i] * W); q = at + (b.xy / b.w - here) * 0.5; if (b.w <= 0.0 || !inside(q)) continue; vec3 t = older(q); float e = past(t - mid, wide); if (e < over) { o = t; over = e; gone = length((q - at) / px); } }
+      if (over > 98.0) keep = 0.0; else if (over > 1.0) { o = mid + (o - mid) / over; if (going) keep /= over * over; } // (an arm that swings fits neither: it's shown as it is now)
+      float goes = smoothstep(0.05, 0.8, gone); keep *= min(mix(1.0, ${(GOES.keep / STANDS.keep).toFixed(3)}, goes), mix(near, 1.0, smoothstep(3.0, 9.0, z))); gl_FragColor = vec4(mix(c, o, keep), keep > 0.0 ? mix(${STANDS.crisp.toFixed(2)}, ${GOES.crisp.toFixed(2)}, goes) : 0.0);
+    }`);
+  private h: THREE.WebGLRenderTarget; private h2: THREE.WebGLRenderTarget; private plain = new THREE.Matrix4(); private plainWas = new THREE.Matrix4(); private at = 0;
+  /** Whether pictures are laid over each other. */
+  calmed = true;
   private small = [2, 4, 8, 16, 32].map(() => [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter })));
-  private lay = pass({ from: { value: null }, show: { value: 0 }, glare: { value: null }, much: { value: 0 } }, `
-    uniform sampler2D from, glare; uniform float show, much; varying vec2 at; ${BRIGHT}
+  private lay = pass({ from: { value: null }, show: { value: 0 }, glare: { value: null }, much: { value: 0 }, crisp: { value: new THREE.Vector3() } }, `
+    uniform sampler2D from, glare; uniform float show, much; uniform vec3 crisp; varying vec2 at; ${BRIGHT}
     vec3 dulled(vec3 x) { return sqrt(max(x * (1.04 / (1.0 + max(x.r, max(x.g, x.b)))), 0.0)); }
     void main() {
-      vec4 c = texture2D(from, at); if (show > 0.5) { c = texture2D(from, vec2(at.x, (at.y + (show > 5.5 ? 1.0 : show > 4.5 ? 0.0 : show > 3.5 ? 1.0 : show > 2.5 ? 2.0 : 0.0)) / 3.0)); gl_FragColor = vec4(show > 4.5 ? c.aaa : show > 3.5 ? sqrt(c.rgb) : show > 2.5 ? c.aaa : show > 1.5 ? c.ggg : c.rrr, 1.0); return; }
-      vec3 o = c.rgb; float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+      vec4 c = texture2D(from, at); if (show > 0.5) { c = texture2D(from, vec2(at.x, (at.y + (show > 5.5 ? 1.0 : show > 4.5 ? 0.0 : show > 3.5 ? 1.0 : show > 2.5 ? 2.0 : 0.0)) / 3.0)); gl_FragColor = vec4(show > 6.5 ? texture2D(glare, at).aaa : show > 4.5 ? c.aaa : show > 3.5 ? sqrt(c.rgb) : show > 2.5 ? c.aaa : show > 1.5 ? c.ggg : c.rrr, 1.0); return; }
+      vec3 o = c.rgb; if (crisp.z > 0.0) { // (laid over each other, pictures are a little softer than one)
+        vec3 l = texture2D(from, at - vec2(crisp.x, 0.0)).rgb, r = texture2D(from, at + vec2(crisp.x, 0.0)).rgb, d = texture2D(from, at - vec2(0.0, crisp.y)).rgb, u = texture2D(from, at + vec2(0.0, crisp.y)).rgb;
+        o = clamp(o + (o - (l + r + d + u) * 0.25) * crisp.z * c.a, min(o, min(min(l, r), min(d, u))), max(o, max(max(l, r), max(d, u)))); }
+      float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
       if (much > 0.0) { vec3 x = bright(o); o += dulled(mix(x, texture2D(glare, at).rgb, much)) - dulled(x); } // (as a change, so that with nothing bright about each colour stays just what it was)
       gl_FragColor = vec4(o + n / 255.0, 1.0);
     }`);
@@ -178,16 +225,20 @@ export class Frame {
     // Has three draw into it as it draws to the screen: same tones, same colours, same programs (as mirror.ts).
     (this.rt as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true; this.rt.texture.colorSpace = THREE.SRGBColorSpace; this.rt.texture.internalFormat = 'RGBA8'; // (or three makes the picture of one kind and its samples of another, and can't put the one into the other)
     const half = (count = 1) => new THREE.WebGLRenderTarget(8, 8, { count, type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-    this.a = half(2); this.b = half(2); this.b2 = half(2); this.c = half(); this.d = half(); this.e = half(); this.tri.frustumCulled = false; this.scene.add(this.tri); this.u.deep.value = this.rt.depthTexture;
+    this.a = half(2); this.b = half(2); this.b2 = half(2); this.c = half(); this.d = half(); this.e = half(); this.h = half(); this.h2 = half(); this.tri.frustumCulled = false; this.scene.add(this.tri); this.u.deep.value = this.rt.depthTexture;
   }
   /** Draws the scene to the screen by way of the kept picture. `sun`: the way to the sun or moon that lights it, or null; `reach`: how far off things shade each other (1 out of doors). */
   draw(r: THREE.WebGLRenderer, scene: THREE.Scene, C: THREE.PerspectiveCamera, sun: THREE.Vector3 | null, reach = 1, air: Air | null = null, glare = 0) {
     r.getDrawingBufferSize(this.size); const w = this.size.x, h = this.size.y, hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
-    if (this.rt.width !== w || this.rt.height !== h) { this.rt.setSize(w, h); for (const t of [this.a, this.b, this.b2]) t.setSize(hw, hh); for (const t of [this.d, this.e]) t.setSize(Math.ceil(w / 4), Math.ceil(h / 4)); this.c.setSize(hw, hh * 3); this.small.forEach((p, i) => { for (const t of p) t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))); }); this.again(); }
+    if (this.rt.width !== w || this.rt.height !== h) { this.rt.setSize(w, h); for (const t of [this.h, this.h2]) t.setSize(w, h); for (const t of [this.a, this.b, this.b2]) t.setSize(hw, hh); for (const t of [this.d, this.e]) t.setSize(Math.ceil(w / 4), Math.ceil(h / 4)); this.c.setSize(hw, hh * 3); this.small.forEach((p, i) => { for (const t of p) t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))); }); this.again(); }
     O.k.value = this.fresh ? 0 : 1; O.occ.value = this.c.texture; O.px.value.set(hw, hh); O.back.value = THROWN / (r.toneMappingExposure % 16);
     O.airK.value = this.fresh || !this.sunny || !air ? 0 : air.k; if (air) O.tint.value.copy(air.tint);
-    r.setRenderTarget(this.rt); r.render(scene, C); O.k.value = O.airK.value = 0;
-    const P = C.projectionMatrix.elements, u = this.u; u.lens.value.set(P[0], P[5], P[8], P[9]); u.depths.value.set(P[14], P[10]);
+    const P = C.projectionMatrix.elements, [p8, p9] = [P[8], P[9]], t = performance.now(), dt = t - this.at; this.at = t;
+    this.plainWas.copy(this.plain); this.plain.copy(C.projectionMatrix);
+    if (this.calmed) { const k = this.turn % 8 + 1; P[8] += (radical(k, 2) - 0.5) * 2 / w; P[9] += (radical(k, 3) - 0.5) * 2 / h; C.projectionMatrixInverse.copy(C.projectionMatrix).invert(); }
+    U.turn.value = this.calmed ? this.turn : 0; r.setRenderTarget(this.rt); r.render(scene, C); O.k.value = O.airK.value = U.turn.value = 0;
+    this.plain.multiply(C.matrixWorldInverse); // (only now is it sure where the eye is)
+    const u = this.u; u.lens.value.set(P[0], P[5], P[8], P[9]); u.depths.value.set(P[14], P[10]);
     this.now.multiplyMatrices(C.projectionMatrix, C.matrixWorldInverse);
     const S = this.small, D = this.down.uniforms; let from = this.rt.texture, fw = w, fh = h;
     S.forEach(([t], i) => { D.from.value = from; D.px.value.set(1 / fw, 1 / fh); D.first.value = i ? 0 : 1; this.run(r, this.down, t); from = t.texture; fw = t.width; fh = t.height; });
@@ -203,22 +254,41 @@ export class Frame {
     }
     this.sunny = sunny; this.even.uniforms.air.value = this.e.texture;
     this.even.uniforms.from.value = this.b.texture; this.even.uniforms.from1.value = this.b.textures[1]; this.even.uniforms.px.value.set(1 / hw, 1 / hh); this.run(r, this.even, this.c);
-    const l = this.lay.uniforms; l.much.value = glare;
+    const l = this.lay.uniforms; l.much.value = glare; l.crisp.value.set(1 / w, 1 / h, this.calmed ? 1 : 0);
     if (glare > 0) {
       const R = this.rise.uniforms;
       for (let i = S.length - 2; i >= 0; i--) { R.from.value = from; R.px.value.set(1 / fw, 1 / fh); R.own.value = S[i][0].texture; this.run(r, this.rise, S[i][1]); from = S[i][1].texture; fw = S[i][1].width; fh = S[i][1].height; }
       l.glare.value = from;
     }
+    if (this.calmed) {
+      const q = this.calm.uniforms; q.from.value = this.rt.texture; q.old.value = this.h.texture; q.back.value.copy(C.matrixWorld); q.now.value.copy(this.plain); q.was.value.copy(this.plainWas); q.px.value.set(1 / w, 1 / h); q.near.value = reach < 1 ? 1 : SWAYS; q.hold.value = this.fresh ? 0 : Math.max(0.75, STANDS.keep ** Math.max(1, dt / 16.7)); // (as long by the clock on a slow machine as on a quick one)
+      this.follow(scene, C); this.run(r, this.calm, this.h2); [this.h, this.h2] = [this.h2, this.h]; P[8] = p8; P[9] = p9; C.projectionMatrixInverse.copy(C.projectionMatrix).invert();
+    }
     O.was.value.copy(this.now); this.seen.copy(this.now); this.fresh = false;
-    l.from.value = this.show ? this.c.texture : this.rt.texture; l.show.value = this.show; this.run(r, this.lay, null);
+    if (this.show === 7) l.glare.value = this.rt.texture;
+    l.from.value = this.show ? this.c.texture : this.calmed ? this.h.texture : this.rt.texture; l.show.value = this.show; this.run(r, this.lay, null);
+  }
+  private count = 0; private m = new THREE.Matrix4();
+  /** Finds what moves and is near, and how each has gone since the last picture. */
+  private follow(scene: THREE.Scene, C: THREE.PerspectiveCamera) {
+    const n = ++this.count, near: { d: number; was: THREE.Matrix4; now: THREE.Matrix4; at: THREE.Vector4 }[] = [], q = this.calm.uniforms;
+    for (const k of MOVERS) {
+      const o = k.of.deref(); if (!o) { MOVERS.delete(k); continue; }
+      let p: THREE.Object3D | null = o; while (p && p !== scene && p.visible) p = p.parent; if (p !== scene) continue; // (it's put away, hidden or in another world)
+      const M = o.matrixWorld, e = M.elements, d = Math.hypot(e[12] - C.position.x, e[13] - C.position.y, e[14] - C.position.z), r = k.r * M.getMaxScaleOnAxis();
+      if (k.at === n - 1 && d < FAR + r) near.push({ d: d - r, was: k.was.clone(), now: M, at: new THREE.Vector4(e[12] + e[4] * k.up, e[13] + e[5] * k.up, e[14] + e[6] * k.up, r) });
+      k.was.copy(M); k.at = n;
+    }
+    near.sort((a, b) => a.d - b.d); near.length = Math.min(near.length, MOST); q.many.value = near.length;
+    near.forEach((k, i) => { (q.round.value as THREE.Vector4[])[i].copy(k.at); (q.moved.value as THREE.Matrix4[])[i].multiplyMatrices(k.was, this.m.copy(k.now).invert()); });
   }
   /** Draws with what it only needs once the sun's shadows are there, for its shader. */
   ask(r: THREE.WebGLRenderer) { this.run(r, this.beams, this.d); }
   private run(r: THREE.WebGLRenderer, m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) { this.tri.material = m; r.setRenderTarget(to); r.render(this.scene, this.cam); }
   /** Forgets the pictures before: the screen's another size, or the graphics were lost and are back. */
   again() { this.fresh = true; }
-  private get pictures() { return [this.rt, this.a, this.b, this.b2, this.c, this.d, this.e, ...this.small.flat()]; }
+  private get pictures() { return [this.rt, this.a, this.b, this.b2, this.c, this.d, this.e, this.h, this.h2, ...this.small.flat()]; }
   /** Gives back what its pictures take up (some 15 screens' worth), while the device draws without them: they're made again with the next one drawn. */
   rest() { for (const t of this.pictures) t.dispose(); O.occ.value = null; this.again(); }
-  dispose() { this.rt.depthTexture?.dispose(); for (const t of this.pictures) t.dispose(); for (const m of [this.find, this.keep, this.even, this.beams, this.down, this.rise, this.lay]) m.dispose(); this.tri.geometry.dispose(); }
+  dispose() { this.rt.depthTexture?.dispose(); for (const t of this.pictures) t.dispose(); for (const m of [this.find, this.keep, this.even, this.beams, this.down, this.rise, this.calm, this.lay]) m.dispose(); this.tri.geometry.dispose(); }
 }

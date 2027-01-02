@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { Action, Game } from '../../src/sim/game';
 import type { LogEntry, Structure } from '../../src/sim/state';
-import { ASIDE as OWN_TIME, Ahead, cardOf, hurry, playedIn, type Coming } from './ahead';
+import { ASIDE as OWN_TIME, Ahead, cardOf, hurry, Veils, playedIn, type Coming } from './ahead';
 import { Shafts, shaftsShow } from './shafts';
 import { Casts, castNow, finenessOf } from './casts';
 import { HOW, LAMP_SOFT, LAMP_WIDE } from './shade';
@@ -143,8 +143,8 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
 /** The most the eye goes up (radians) to look down over a rise behind you. */
 const RISE = 0.36;
 const RADIO_MS = 5200;
-/** How long the lamps may be late at the first dusk of a run, while their shaders are being made, seconds. */
-const OWED = 30;
+/** How long the lamps, or something new in camp, may be late while their shaders are being made, seconds: if night falls within half a minute of the start it takes a PC forty. What isn't there by then stops the picture. */
+const OWED = 75;
 /** How white the country is to the eye, by the depth of its snow (0..1): a first thin fall that leaves grass and bare patches throws back nearly as much of the moon and a fire as deep snow does. */
 export const whiteBy = (snow: number) => ease(0.03, 0.5, snow);
 /** A layer nothing is on but for what's drawn by itself, once (`drawOnly`). */
@@ -439,7 +439,9 @@ export default class World3D implements World {
     let t = performance.now(), may = 4; const late = () => performance.now() - t > may, back = (had = t) => { t = performance.now(); may = clamp((t - had) / 10, 4, 40); }; // (what it may take of a picture's time: no more than is hardly noticed, and no less, or it'd take a slow device minutes)
     // (What's in sight as the lamps light it goes first: dusk, or a first fire, wants all of that at once, and what's hidden comes one thing at a time.)
     const now = oneOfEach(this.scene, true), seen = new Set(now), later = all.filter((o) => !seen.has(o));
-    for (const [lit, all] of [[!was, now], [was, later], [!was, later]] as const) {
+    // (Then your first camp, a fire and a tarp over poles: who walks for a minute and a half and puts one up stood before poles without a cloth for eight seconds.)
+    const c = this.camp.mats, camp = this.soon.first([...Object.values(c.fire ?? {}), c.tarp, c.plain, c.rock, c.thatch, c.bough]);
+    for (const [lit, all] of [[!was, now], [!was, camp], [was, later], [!was, later]] as const) {
       for (let i = 0; i < all.length;) { if (busy() < few && !late()) { const some = all.slice(i, i += 4); as(lit, () => { this.ask((f) => { some.forEach(f); }); }, some); } else { yield; back(); } }
       for (const by of [lit, was]) as(by, () => { this.shades.push(...this.askShades(true)); }); yield;
     }
@@ -497,7 +499,7 @@ export default class World3D implements World {
   private redraw() { this.pressed.again(); this.plants['baked'] = ''; this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); this.kept.again(); this.rays?.again(); this.sky.clouds.again(); this.land.sea.again(); }
   /** What isn't there when a run starts, for `soon`, the likeliest first: a fire, camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
-    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, ...(this.walls.logs ? [this.walls.logs] : []), pack, floor, bough, view, glint, rain, wick, haze, yard], camp = [...Object.values(c.fire ?? {}), ...this.you.stuffs.all, ...Object.values(c.laid ?? {}), ...Object.values(c.gear ?? {}), ...Object.values(c.ice ?? {}), ...(c.tool ? [c.tool] : []), ...(c.logs ? [c.logs] : []), ...c.all];
+    const c = this.camp.mats, { wall, pack, floor, bough, heap, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, ...(this.walls.logs ? [this.walls.logs] : []), pack, floor, bough, heap, view, glint, rain, wick, haze, yard], camp = [...Object.values(c.fire ?? {}), ...this.you.stuffs.all, ...Object.values(c.laid ?? {}), ...Object.values(c.gear ?? {}), ...Object.values(c.ice ?? {}), ...(c.tool ? [c.tool] : []), ...(c.logs ? [c.logs] : []), ...c.all];
     return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.hunt.coming(), ...this.far.coming(), ...rideStuffs(), ...(modelReady('medic') ? [medic] : [])];
   }
   private pxH = 900; private pxFov = 56;
@@ -1859,15 +1861,15 @@ export default class World3D implements World {
     this.light(lit); try { ask(); for (const o of kinds) for (const m of [(o as THREE.Mesh).material].flat()) { const p = properties.get(m).currentProgram; if (p) all.add(p); } } finally { this.light(was); if (lit !== was) ask(); }
     hurry(this.renderer, [...all].map((p) => p.program)); return [...all];
   }
-  private knew = -1; private veiled: { mask: THREE.Layers; was: number; of: Program[]; till: number }[] = [];
+  private knew = -1; private veils = new Veils();
   /** What's new in camp shows once its shader is made: a moment late, and not after a stop. */
   private unveil() {
     if (!this.renderer.extensions.has(OWN_TIME)) return;
     if (this.knew !== this.camp.built) {
-      this.knew = this.camp.built; for (const v of this.veiled.splice(0)) v.mask.mask = v.was; // (each thing's own, looked at afresh)
-      if (this.frames) for (const o of oneOfEach(this.camp.group, true)) { const of = this.programs(o, this.lamps()[0].visible); if (of.some((p) => !p.isReady())) this.camp.group.traverse((q) => { if ((q as THREE.Mesh).material === (o as THREE.Mesh).material) { this.veiled.push({ mask: q.layers, was: q.layers.mask, of, till: this.now + OWED * 1000 }); q.layers.mask = 0; } }); }
+      this.knew = this.camp.built; this.veils.clear(); // (each thing's own, looked at afresh)
+      if (this.frames) for (const o of oneOfEach(this.camp.group, true)) { const of = this.programs(o, this.lamps()[0].visible); if (of.some((p) => !p.isReady())) this.camp.group.traverse((q) => { if ((q as THREE.Mesh).material === (o as THREE.Mesh).material) this.veils.put(q.layers, of, this.now + OWED * 1000); }); }
     }
-    if (this.veiled.length) this.veiled = this.veiled.filter((v) => { if (v.till > this.now && v.of.some((p) => !p.isReady())) return true; v.mask.mask = v.was; return false; });
+    this.veils.lift(this.now);
   }
   private lamps(): THREE.Light[] { return [...this.fires, this.lamp]; }
   /** Fires nearest you light the ground; your headlamp shows where you're facing after dark. */

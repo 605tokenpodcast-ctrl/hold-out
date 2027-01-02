@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { BACK_AT, MEET_AT, type MedicPose, type Ride, type RidePose } from '../../src/game/pickup';
 import type { Patch } from './contact';
 import { blowsAt } from './drape';
-import { Build, S, U, clamp, dispose, ease, mix, patch } from './kit';
+import { Build, S, U, clamp, dispose, ease, mix, patch, moves } from './kit';
 import { facing } from './animals';
 import { groupShape, model } from './models';
 import { Person, strideRate } from './people';
@@ -76,7 +76,9 @@ const ROTOR = [0, 3.18, -0.2] as const, TAIL = [-0.24, 1.99, 5.62] as const;
 const AXLE = [1.18, 0.57, -0.95] as const, BEHIND = [0, 1.6, 4.75] as const, LOWER = 0.375, BACK = 0.2;
 /** A craft looking toward -z. `floats`: a floatplane (else skis). One that hasn't come from Blender yet is put together here, and stays so till it's gone. */
 export function craft(kind: Ride, floats = false): Craft {
-  if (!model('rides')) return plainCraft(kind, floats);
+  const c = model('rides') ? madeCraft(kind, floats) : plainCraft(kind, floats); moves(c.root, 8, 1.5); return c;
+}
+function madeCraft(kind: Ride, floats: boolean): Craft {
   const root = new THREE.Group(), spin: THREE.Object3D[] = [], own: THREE.Mesh[] = [];
   if (kind === 'boat') root.add(made('boat'));
   else if (kind === 'plane') {

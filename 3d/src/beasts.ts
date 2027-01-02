@@ -8,7 +8,7 @@ import type { CritterKind } from '../../src/game/critter-spots';
 import file from './art/beasts.bin?url';
 import lie from './art/lie.json';
 import { OUTLINE, SHADED, WINTER, combedMat, furShape, layered, pale, skied } from './fur';
-import { apart, clamp, patch } from './kit';
+import { apart, clamp, patch, moves } from './kit';
 import { DETAIL, JOINTED, groomed, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
 import { skinnedPicture } from './skinned';
 import { packed } from './packed';
@@ -193,10 +193,10 @@ interface Leg { bones: THREE.Bone[]; hind: boolean; side: number; p: [number, nu
 /** Where a foot is, metres from where it was sculpted, over the ground plane the animal stands on. While it's `down` it stays where it was put. */
 interface Foot { x: number; y: number; z: number; down: boolean; /** What it stands on (over the map's own zero), if known, and how far into the snow that is. */ ground: number | null; in?: number; /** How far through a step it is, where that began, and whether it's only a shuffle to stand better. */ s: number; x0: number; z0: number; small: boolean; /** Where the shoulder or hip hangs on the body, and how far through the stride's own step it was lifted. */ hip: THREE.Vector3; out: number; /** How hard it pushed off. */ push: number }
 /** How each kind of four-footed animal goes: strides a second when slow and per m/s more, speeds (m/s) it breaks into a trot and a gallop, how high it lifts its feet, how much its back works. */
-interface Gait { f0: number; f1: number; trot: number; run: number; lift: number; flex: number; /** A hare: both hind feet together, flat on the ground from toe to heel. */ bound?: boolean; /** How much it rolls its hips and shoulders, walking. */ roll: number; /** How low its nose comes to feed (metres), and how much of a trot's crossed pairs it has (a bear ambles, both feet of a side nearly together). */ feed: number; amble?: boolean; /** How far its front comes down with it to feed (radians). */ stoop?: number; /** How far its feet fly out ahead and behind at a run, and how high it leaps (shares of its height). */ stretch?: number; leap?: number }
+interface Gait { f0: number; f1: number; trot: number; run: number; lift: number; flex: number; /** A hare: both hind feet together, flat on the ground from toe to heel. */ bound?: boolean; /** How much it rolls its hips and shoulders, walking. */ roll: number; /** How low its nose comes to feed (metres), and how much of a trot's crossed pairs it has (a bear ambles, both feet of a side nearly together). */ feed: number; amble?: boolean; /** How far its front comes down with it to feed (radians). */ stoop?: number; /** How far its thighs swing forward from the way they were sculpted, walking or trotting and then flat out (radians). */ thigh?: [number, number]; /** How far its feet fly out ahead and behind at a run, and how high it leaps (shares of its height). */ stretch?: number; leap?: number }
 const GAIT: Partial<Record<Beast, Gait>> = {
-  moose: { f0: 0.5, f1: 0.2, trot: 2.4, run: 9, lift: 0.2, flex: 0.05, roll: 0.8, feed: 0.3 }, deer: { f0: 0.7, f1: 0.24, trot: 2, run: 5, lift: 0.13, flex: 0.14, roll: 0.8, feed: 0.05, stoop: -0.19 }, bear: { f0: 0.5, f1: 0.3, trot: 3, run: 4.5, lift: 0.09, flex: 0.12, roll: 2, feed: 0.12, amble: true },
-  wolf: { f0: 0.9, f1: 0.34, trot: 1.5, run: 5.5, lift: 0.075, flex: 0.17, roll: 1.1, feed: 0.24 }, fox: { f0: 1.1, f1: 0.42, trot: 1.2, run: 4.6, lift: 0.055, flex: 0.2, roll: 1, feed: 0.05, stoop: -0.19 }, hare: { f0: 1.5, f1: 0.24, trot: 0.2, run: 0.4, lift: 0.045, flex: 0.2, bound: true, roll: 0.6, feed: 0.03, stretch: 0.6, leap: 0.2, stoop: -0.25 }, otter: { f0: 1.3, f1: 0.7, trot: 0.9, run: 2, lift: 0.03, flex: 0.26, roll: 1.6, feed: 0.03 },
+  moose: { f0: 0.5, f1: 0.2, trot: 2.4, run: 9, lift: 0.2, thigh: [0.5, 0.7], flex: 0.05, roll: 0.8, feed: 0.3 }, deer: { f0: 0.7, f1: 0.24, trot: 2, run: 5, lift: 0.13, thigh: [0.5, 0.8], flex: 0.14, roll: 0.8, feed: 0.05, stoop: -0.19 }, bear: { f0: 0.5, f1: 0.3, trot: 3, run: 4.5, lift: 0.09, flex: 0.12, roll: 2, feed: 0.12, amble: true },
+  wolf: { f0: 0.9, f1: 0.34, trot: 1.5, run: 5.5, lift: 0.06, thigh: [0.48, 0.8], flex: 0.17, roll: 1.1, feed: 0.24 }, fox: { f0: 1.1, f1: 0.42, trot: 1.2, run: 4.6, lift: 0.055, thigh: [0.48, 0.8], flex: 0.2, roll: 1, feed: 0.05, stoop: -0.19 }, hare: { f0: 1.5, f1: 0.24, trot: 0.2, run: 0.4, lift: 0.045, flex: 0.2, bound: true, roll: 0.6, feed: 0.03, stretch: 0.6, leap: 0.2, stoop: -0.25 }, otter: { f0: 1.3, f1: 0.7, trot: 0.9, run: 2, lift: 0.03, flex: 0.26, roll: 1.6, feed: 0.03 },
 };
 /** When each foot lands in the stride (hind left, hind right, fore left, fore right), and the share of it on the ground. */
 const WALK = [0, 0.5, 0.22, 0.72], TROT = [0, 0.5, 0.5, 1], AMBLE = [0, 0.5, 0.13, 0.63], RUN = [0, 0.13, 0.52, 0.66], BOUND = [0, 0.04, 0.5, 0.62];
@@ -254,7 +254,7 @@ export class Creature {
     const at = H.bones.map(([, , x, y, z]) => new THREE.Vector3(x, y, z)), skin = made ? builtMat(kind as Built, 'hide', this.look, plain) : coat(kind, H.hair, this.look), body = new THREE.SkinnedMesh(made ? made[0][1] : s.body, skin);
     H.bones.forEach(([, p], i) => { if (p < 0) { this.list[i].position.copy(at[i]); body.add(this.list[i]); } else { this.list[i].position.copy(at[i]).sub(at[p]); this.list[p].add(this.list[i]); } });
     this.rest = this.list[0].position.y;
-    body.updateMatrixWorld(true);
+    body.updateMatrixWorld(true); { const up = Math.max(...at.map((p) => p.y)) / 2; moves(this.root, Math.max(...at.map((p) => Math.hypot(p.x, p.y - up, p.z))) * 1.15 + 0.1, up); }
     const bones = this.skeleton = new THREE.Skeleton(this.list);
     body.bind(bones); this.root.add(body); this.mats.push(skin); if (SPAN[kind]) this.bones.wingL0.scale.x = this.bones.wingR0.scale.x = SPAN[kind]!;
     const more = (g: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.SkinnedMesh(g, m); o.bind(bones, body.matrixWorld); o.frustumCulled = false; this.root.add(o); return o; };
@@ -447,6 +447,16 @@ export class Creature {
       if (F.down && hang) { const over = -dy - Math.sqrt(Math.max(0, most * most - dw * dw)); if (going && z > 0 && over > 0.025 * H) lift(u < duty); else short = Math.max(short, over); } // left too far behind, it comes up
       let t0 = angle(dy, dw) + L.bend * Math.acos(clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1)); if (L.hind) { const over = wrap(t0 + 1.25); if (over > 0 && over < 2.2) t0 -= over; } // a thigh comes up level with the belly, no higher
       const ey = Math.cos(t0) * a, ez = Math.sin(t0) * a, turns = [wrap(t0 - L.ang[0]), wrap(angle(dy / d0 * d - ey, dw / d0 * d - ez) - L.ang[1]), k - turn, roll4 - turn];
+      // A thigh swings forward only so far. What's left to fold, the knee and the hock fold between them, and the foot still comes where it was going.
+      if (L.hind && G.thigh) {
+        const soft = 0.4, far = L.ang[0] + G.thigh[0] + (G.thigh[1] - G.thigh[0]) * run - soft, past = wrap(t0 - far);
+        if (past > 0) {
+          const h = far + soft * (1 - Math.exp(-past / soft)), l = L.len[2], to1 = clamp(past / 0.5), yes = to1 * to1 * (3 - 2 * to1), y1 = dy / d0 * d, z1 = dw / d0 * d, fy = y1 + (hy - y1) * yes + Math.cos(c) * l - Math.cos(h) * a, fz = z1 + (at.z - Math.sin(a4) * L.len[3] - Math.sin(c) * l - z1) * yes + Math.sin(c) * l - Math.sin(h) * a;
+          const e = clamp(Math.hypot(fy, fz), Math.abs(b - l) * 1.05 + 1e-4, (b + l) * 0.998), to = angle(fy, fz), w = Math.acos(clamp((b * b + e * e - l * l) / (2 * b * e), -1, 1)), q = Math.sin(to + w) > Math.sin(to - w) ? to + w : to - w;
+          turns[0] = wrap(h - L.ang[0]); turns[1] = wrap(q - L.ang[1]); turns[2] = wrap(angle(Math.cos(to) * e - Math.cos(q) * b, Math.sin(to) * e - Math.sin(q) * b) - L.ang[2]);
+          turns[3] += wrap(turns[2] - (k - turn)) * 0.5 * Math.min(1, tuck * 2); // the toes hang, but not straight down
+        }
+      }
       // Flat out, a hare's hind legs stream out behind it between its leaps, one long line from hip to toe; the heels leave first, and the feet come forward first, while the heels are still up, so they clear the ground.
       if (trail > 0) STREAM.forEach((to, j) => { turns[j] += (wrap(to - L.ang[j]) - turns[j]) * (j > 1 ? sole : trail); });
       const [w0, w1, kk, k4] = turns;

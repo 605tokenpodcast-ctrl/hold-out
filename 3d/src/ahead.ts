@@ -52,6 +52,15 @@ export function inTurn(gl: WebGL2RenderingContext) {
   limits.set(gl, (n) => { most = n; });
   firsts.set(gl, (all) => { const some = [...all].filter((p) => queue.delete(p)), rest = [...queue]; queue.clear(); for (const p of [...some, ...rest]) queue.add(p); });
 }
+/** What's kept out of sight till its shaders are made, or till it has waited long enough. */
+export class Veils {
+  private all: { of: THREE.Layers; was: number; for: { isReady(): boolean }[]; till: number }[] = [];
+  /** (A thing may come up twice, for its material may be there in two kinds: how it was before the first time is how it was.) */
+  put(of: THREE.Layers, wants: { isReady(): boolean }[], till: number) { const had = this.all.find((v) => v.of === of); if (had) had.for.push(...wants); else { this.all.push({ of, was: of.mask, for: [...wants], till }); of.mask = 0; } }
+  /** Shows what has all it waited for. */
+  lift(now: number) { if (this.all.length) this.all = this.all.filter((v) => { if (v.till > now && v.for.some((p) => !p.isReady())) return true; v.of.mask = v.was; return false; }); }
+  clear() { for (const v of this.all.splice(0)) v.of.mask = v.was; }
+}
 /** Something to draw once. */
 interface Speck { root: THREE.Object3D; dispose(): void }
 /** One thing in a speck, and whether the speck can go once it's drawn. */
@@ -74,6 +83,11 @@ export class Ahead {
   /** Whether there's anything still to ask for, or to draw. */
   get busy() { return this.asked.length + this.made.length > 0 || [...this.all()].some((m) => !this.done.has(m)); }
 
+  /** Takes these first, for someone else to ask for, by any light: they're drawn with in their turn here. */
+  first(some: Coming[]): THREE.Object3D[] {
+    const mine: Part[] = []; for (const m of some) { if (this.done.has(m)) continue; this.done.add(m); mine.push(...this.taken(m)); }
+    this.asked.push(...mine); return mine.map((p) => p.part);
+  }
   /** Just before a picture of the world is drawn, `dt` seconds after the last. `under`: a place that the ground hides. `still`: nothing moves that would show a late picture. */
   step(dt: number, eye: THREE.Camera, under: THREE.Vector3, still: boolean) { this.eye = eye; this.under = under; this.still = still; if (this.r.extensions.has(ASIDE)) this.work.next(dt); }
   /** Just after it: the speck was there for that picture alone, not for the lake's (mirror.ts). */
@@ -98,9 +112,10 @@ export class Ahead {
   }
   /** Whether a part lies ready to be asked for; the next thing is taken to pieces for it. */
   private more(): boolean {
-    while (!this.made.length) { const m = this.next(); if (!m) return false; const of = typeof m === 'function' ? m() : speckOf(m), all = partsOf(of.root); if (!all.length) of.dispose(); this.made.push(...all.map((part, i) => ({ part, of, last: i === all.length - 1 }))); }
+    while (!this.made.length) { const m = this.next(); if (!m) return false; this.made.push(...this.taken(m)); }
     return true;
   }
+  private taken(m: Coming): Part[] { const of = typeof m === 'function' ? m() : speckOf(m), all = partsOf(of.root); if (!all.length) of.dispose(); return all.map((part, i) => ({ part, of, last: i === all.length - 1 })); }
   private next(): Coming | null { for (const m of this.all()) if (!this.done.has(m)) { this.done.add(m); return m; } return null; }
   private light(on: boolean) { for (const l of this.lamps) l.visible = on; }
   private ask(part: THREE.Object3D) { const lit = this.lamps[0].visible; for (const on of [!lit, lit]) { this.light(on); this.r.compile(part, this.eye, this.scene); } }
