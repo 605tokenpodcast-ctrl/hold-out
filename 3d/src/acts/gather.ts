@@ -515,7 +515,7 @@ const limb: Act = {
   },
 };
 /** No tool for it: a dead branch up off the ground, broken over the knee, and both halves under the arm; and you're down for the next as it's done. */
-const sticks: Act = {
+const OVER = 0.065, sticks: Act = { // (they lie on the sleeve, not in it)
   into: 430, beat: 1500, out: 900, least: 1, most: 1, spot: [0, 0.1, -0.5],
   start: [{ at: 0.6, what: 'shift', k: 0.5 }], beats: [{ at: 0.05, what: 'grab', k: 0.6 }, { at: 0.5, what: 'strike', k: 1 }, { at: 0.8, what: 'place', k: 0.6, say: 'sticks' }], end: [{ at: 0.4, what: 'grab', k: 0.4 }],
   pose(h, c, x) {
@@ -524,13 +524,13 @@ const sticks: Act = {
     // Up on the left leg, the right knee brought up under the stick.
     Object.assign(h, { px: -0.06 * knee, fyR: 0.42 * knee, fzR: h.fzR - 0.24 * knee, fpR: h.fpR + 0.5 * knee * (1 - knee) + 0.1 * knee, py: h.py - 0.03 * knee }); h.lean += 0.26 * knee + 0.1 * crack + 0.08 * up * k; h.nod += (0.42 * swell(0.2, 0.36, 0.6, 0.9, u) + 0.15 * ramp(0.7, 0.9, u)) * k; h.roll = 0.05 * knee; h.turn = 0.25 * ramp(0.66, 0.85, u) * k;
     const M = path(u, [[0, 0, 0.1, -0.5], [0.08, 0, 0.1, -0.5], [0.32, 0, 0.92, -0.42], [0.42, 0, 1.0, -0.4], [0.5, 0.04, 0.83, -0.4], [0.6, 0.02, 0.88, -0.4], [1, 0.02, 0.9, -0.38]]) as V, tuck = ramp(0.62, 0.86, u), a = snap ? 0.55 * (1 - Math.exp(-(Math.max(u, c.over ? 1 : 0) - 0.5) * 40)) * (1 - tuck) : 0, far = 0.29 - 0.03 * crack;
-    const b = a / 0.55, dR = unit([1, 0.4 * b, -0.12 * b]), R = plus(M, dR, far), dL = unit([-1, 0.4 * b, -0.12 * b]), arm: V = [-0.17, h.py + 0.16, -0.24], lay = unit([-0.35, 0.12, -1]);
-    const away = c.over ? smooth((c.over - 0.3) / 0.5) : 0, armful = between(arm, [-0.27, h.py + 0.3, 0.16], away), kb = c.over ? 1 - ramp(0.75, 1, c.over) : 1;
+    const b = a / 0.55, dR = unit([1, 0.4 * b, -0.12 * b]), R = plus(M, dR, far), dL = unit([-1, 0.4 * b, -0.12 * b]), arm: V = [-0.17, h.py + 0.16, -0.35], lay = unit([0.25, 0.08, -1]);
+    const away = c.over ? smooth((c.over - 0.3) / 0.5) : 0, armful = plus(between(arm, [-0.27, h.py + 0.3, 0.16], away), [0, OVER, 0]), kb = c.over ? 1 - ramp(0.75, 1, c.over) : 1;
     // Both halves come round to lie along the left forearm; the right hand lays the second one on.
-    hand(h, 'L', snap ? between(plus(M, dL, far), plus(armful, [0.05, -0.05, -0.16]), tuck) : plus(M, [-1, 0, 0], far), unit(between([0.9, 0.15, -0.3], [0.7, 0.3, -0.6], tuck)), c.over ? kb : ramp(0.25, 1, g), 0.12 + 0.35 * (1 - ramp(0.8, 1, g)), 0.1);
-    hand(h, 'R', snap ? between(R, plus(armful, [0.1, 0.07, -0.05]), tuck) : plus(M, [1, 0, 0], far), unit(between([-0.9, 0.15, -0.3], [-0.8, 0.1, -0.6], tuck)), c.over ? 1 - ramp(0.1, 0.5, c.over) : ramp(0.25, 1, g), 0.12 + 0.35 * (1 - ramp(0.8, 1, g)), 0.1);
+    hand(h, 'L', snap ? between(plus(M, dL, far), plus(armful, [0.05, -0.05 - OVER, -0.05]), tuck) : plus(M, [-1, 0, 0], far), unit(between([0.9, 0.15, -0.3], [0.7, 0.3, -0.6], tuck)), c.over ? kb : ramp(0.25, 1, g), 0.12 + 0.35 * (1 - ramp(0.8, 1, g)), 0.1);
+    hand(h, 'R', snap ? between(R, plus(armful, [0.1, 0.05, 0.03]), tuck) : plus(M, [1, 0, 0], far), unit(between([-0.9, 0.15, -0.3], [-0.8, 0.1, -0.6], tuck)), c.over ? 1 - ramp(0.1, 0.5, c.over) : ramp(0.25, 1, g), 0.12 + 0.35 * (1 - ramp(0.8, 1, g)), 0.1);
     const s = 1 - 0.6 * ramp(0.7, 0.98, away); if (!snap && g > 0.7) x.props.push({ what: 'gather-stick', at: M, dir: [-1, 0, -0.02], up: [0, 1, 0], size: ramp(0.55, 0.9, g) });
-    else if (snap && away < 0.98) x.props.push({ what: 'gather-half', at: between(plus(M, dL, 0.235), armful, tuck), dir: unit(between(dL, lay, tuck)), up: [0, 1, 0], size: s }, { what: 'gather-half', at: between(plus(M, dR, 0.235), plus(armful, [0.03, 0.035, 0.03]), tuck), dir: unit(between(dR, plus(lay, [0.12, 0, 0]), tuck)), up: [0, 1, 0], size: s });
+    else if (snap && away < 0.98) x.props.push({ what: 'gather-half', at: between(plus(M, dL, 0.235), armful, tuck), dir: unit(between(dL, lay, tuck)), up: [0, 1, 0], size: s }, { what: 'gather-half', at: between(plus(M, dR, 0.235), plus(armful, [-0.04, 0.004, 0.02]), tuck), dir: unit(between(dR, plus(lay, [-0.06, 0, 0]), tuck)), up: [0, 1, 0], size: s });
     stretch(h, x);
   },
 };

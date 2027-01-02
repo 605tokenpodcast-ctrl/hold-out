@@ -33,5 +33,7 @@ export class LampGlow {
     this.it.visible = k > 0.01; if (!this.it.visible) return;
     this.mat.opacity = k; this.it.position.copy(this.lamp.worldToLocal(this.at.addScaledVector(this.to, Math.min(OUT, far * 0.3) / far)));
   }
-  dispose() { this.it.removeFromParent(); this.mat.dispose(); this.pic.dispose(); }
+  /** One to make its shader with before it first shows (ahead.ts): a picture would wait for it, at nightfall of all times. */
+  coming = () => ({ root: new THREE.Group().add(new THREE.Sprite(this.mat)), dispose() { } });
+  dispose() { this.it.removeFromParent(); this.it.geometry.dispose(); /* (every sprite's: three.js sends it to the card again for the next run) */ this.mat.dispose(); this.pic.dispose(); }
 }

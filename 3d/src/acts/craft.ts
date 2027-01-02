@@ -588,10 +588,11 @@ function hoop(S: Parameters<Make>[0], n: number) {
   const b = new Build(), P: V[] = [[0.004, 0, 0.41], [0.018, 0, 0.27], [0.075, 0, 0.09], [0.115, 0, -0.1], [0.11, 0, -0.25], [0.06, 0.01, -0.36], [0, 0.015, -0.39], [-0.06, 0.01, -0.36], [-0.11, 0, -0.25], [-0.115, 0, -0.1], [-0.075, 0, 0.09], [-0.018, 0, 0.27], [-0.004, 0, 0.41]]; bent(b, S.plain, P, [0.009, 0.0095, 0.009], '#a87c4c', undefined, 26, 5);
   b.log(S.plain, [-0.11, 0.002, -0.2], [0.11, 0.002, -0.2], 0.0085, '#b98f60', 0.0085, 6).log(S.plain, [-0.1, 0.002, 0.03], [0.1, 0.002, 0.03], 0.0085, '#b98f60', 0.0085, 6); for (let i = 0; i < n; i++) { const z = -0.33 + i * 0.03, w = (q: number) => (q < -0.3 ? 0.07 : 0.11), s = i % 2 ? 1 : -1; b.log(S.plain, [-w(z) * s, 0, z], [w(z + 0.05) * s, 0, z + 0.05], 0.0028, CORD, 0.0028, 4); } return b;
 }
-/** With only a hatchet to whittle with, it's held up close under the head, and its edge goes where the knife's would have. Each of these jobs has it that way too. */
-const edged = (all: Record<string, Act>): Record<string, Act> => Object.fromEntries(Object.entries(all).flatMap(([n, a]) => [[n, a], [`${n}-hatchet`, { ...a, pose(h: Hold, c: Clock, x: Hands) {
+/** With only a hatchet to whittle with, it's held up close under the head, and its edge goes where the knife's would have (`SWUNG`: turned on that, radians, and how much of its rise is kept, so that the rest of the helve goes by your right side and not into you). Each of these jobs has it that way too. */
+const SWUNG: Record<string, [number, number]> = { spear: [0.9, 0.4], bonehook: [0.4, 1] }, edged = (all: Record<string, Act>): Record<string, Act> => Object.fromEntries(Object.entries(all).flatMap(([n, a]) => [[n, a], [`${n}-hatchet`, { ...a, pose(h: Hold, c: Clock, x: Hands) {
   a.pose(h, c, x); if (x.tool !== 'knife') return;
-  const b = unit(h.tu, h.tv, h.tw), e = cross(cross(b, [h.bu, h.bv, h.bw]), b); tool(h, x, 'hatchet', off(off([h.tx, h.ty, h.tz], b, 0.105), b, -0.31, e, -0.117), b, e, [NaN, x.held[1] === 0 ? -0.23 : NaN]);
+  const k = unit(h.tu, h.tv, h.tw), e0 = cross(cross(k, [h.bu, h.bv, h.bw]), k), w = cross(k, e0), s = w[0] > 0 ? 1 : -1, [t, up] = SWUNG[n] ?? [0, 1], b = unit(...off(off([0, 0, 0], k, Math.cos(t)), unit(s * w[0], s * w[1] * up, s * w[2]), -Math.sin(t))), e = cross(cross(b, e0), b);
+  tool(h, x, 'hatchet', off(off([h.tx, h.ty, h.tz], k, 0.105), b, -0.31, e, -0.117), b, e, [NaN, x.held[1] === 0 ? -0.23 : NaN]);
 } }]]));
 export const acts: Record<string, Act> = {
   ...edged({ carve: whittle('whittle'), 'carve-spoon': whittle('craft-spoon'), 'carve-cup': whittle('craft-cup', 0.03), 'carve-men': whittle('craft-men'), bonehook: hook, spear, icepicks: picks, goggles, bowdrill: drill }), 'carve-cup': hollow, fletch,

@@ -237,7 +237,7 @@ export class Pressed {
     if (want.length > KEPT) { want.sort((a, b) => a.d - b.d); want.length = KEPT; }
     const cut = want.filter((q) => this.cut(q.s)); if (cut.length > CUT) { cut.sort((a, b) => a.d - b.d); const over = new Set(cut.slice(CUT)); want.splice(0, want.length, ...want.filter((q) => !over.has(q))); }
     const now = new Set(want.map((q) => q.s)); for (const s of [...this.fine.keys()]) if (!now.has(s)) this.give(s);
-    for (const { s } of want) if (!this.fine.has(s)) { const d = new Float32Array(KNOWN * (this.cut(s) ? BITS : 1)); this.fine.set(s, d); this.ask(s, d); this.land.hole(s, true); this.over?.hole(s, true); }
+    for (const { s } of want) if (!this.fine.has(s)) { const d = new Float32Array(KNOWN * (this.cut(s) ? BITS : 1)); this.fine.set(s, d); this.land.hole(s, true); this.over?.hole(s, true); this.ask(s, d); } // (in that order: it tells how the ground lies once it's drawn from here)
     this.rims(now); const many = this.mesh.map(() => 0);
     // (One with no size to it is always drawn, or the shader would be made at the first print.)
     const small = this.bits.map(() => 0); for (const m of this.mesh) { this.about(m, 'sq').setXYZ(0, 0, 0, -1); }

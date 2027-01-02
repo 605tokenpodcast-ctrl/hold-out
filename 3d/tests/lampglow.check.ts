@@ -12,7 +12,7 @@ it('shows only to whoever the lamp looks at, and hangs between the lamp and the 
   const at = lamp.getWorldPosition(new THREE.Vector3()), ahead = lamp.getWorldDirection(new THREE.Vector3()).negate(), eye = at.clone().addScaledVector(ahead, 4);
   g.update(1, eye); expect(it.visible).toBe(true); head.updateMatrixWorld(true); const hung = it.getWorldPosition(new THREE.Vector3()); expect(hung.distanceTo(at)).toBeLessThan(0.2); expect(hung.distanceTo(eye)).toBeLessThan(at.distanceTo(eye));
   g.update(1, at.clone().addScaledVector(ahead, -4)); expect(it.visible, 'from behind').toBe(false); g.update(1, eye); expect(it.visible).toBe(true); g.update(0, eye); expect(it.visible, 'out').toBe(false);
-  g.dispose(); expect(lamp.children).toHaveLength(0);
+  let freed = 0; it.geometry.addEventListener('dispose', () => { freed++; }); g.dispose(); expect(lamp.children).toHaveLength(0); expect(freed, 'nothing of it stays on the card when a run ends (#157)').toBe(1);
 });
 it('sits on the lens that the hat is painted with', () => {
   const [, x, y, z] = /vOP - vec3\(([-\d.]+), ([-\d.]+), ([-\d.]+)\); float r = length/.exec(readFileSync(new URL('../src/figure.ts', import.meta.url), 'utf8'))!.map(Number);

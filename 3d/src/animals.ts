@@ -14,7 +14,8 @@ import { HABITAT, isWet, spotFor, type CritterKind } from '../../src/game/critte
 import { jaySpots, robbers } from '../../src/game/camp-birds';
 import { BEAR_CAMP, BEAR_CLOSER, BEAR_DARK, bearHold, bearNight, bearSpot, bearWait, nightOf } from '../../src/game/bear-look';
 import { comeDown, gutsAt, gutsKind, perch, poseRaven, settled, type Down } from './guts';
-import { Creature, beastsReady, seated } from './beasts';
+import type { Coming } from './ahead';
+import { Creature, beastsIn, beastsReady, seated, type Beast } from './beasts';
 import type { Patch } from './contact';
 import type { Press } from './wake';
 import { S, clamp, dispose, ease, mix } from './kit';
@@ -229,6 +230,12 @@ export class Animals {
     if (a.phase === 'out' && p >= 1) { m.dispose(); this.list.splice(this.list.indexOf(a), 1); }
   }
 
+  /** One of each kind that's in, kept all the while: their shaders go with the last that uses them. */
+  private likes = new Map<Beast, Coming>(); private kept: Creature[] = [];
+  /** What to make ready before it's first seen (ahead.ts): a jay that flew in stopped a PC's picture for a second and a half, and two ravens for five. */
+  coming(): Coming[] {
+    return beastsIn().map((k) => { let c = this.likes.get(k); if (!c) this.likes.set(k, c = () => { const m = new Creature(k, k === 'moose'); this.kept.push(m); return { root: m.root, dispose() {} }; }); return c; });
+  }
   /** Grey jays hop round camp when food lies about, and a pair of ravens circles a kill. */
   private camp(dt: number) {
     const g = this.g, s = g.s;
@@ -371,5 +378,5 @@ export class Animals {
   private scatter() { for (const w of this.pack.splice(0)) w.m.dispose(); }
   /** Where the wolves are and what they're about, for a check. */
   wolfPack() { return { mood: this.mood, at: this.pack.map((w) => ({ x: w.x, y: w.y, show: w.m.look.show.value })) }; }
-  dispose() { for (const a of this.list) a.m.dispose(); for (const b of this.jays) b.m.dispose(); for (const r of this.ravens) r.m.dispose(); this.bear?.m.dispose(); for (const w of this.pack) w.m.dispose(); }
+  dispose() { for (const m of this.kept) m.dispose(); for (const a of this.list) a.m.dispose(); for (const b of this.jays) b.m.dispose(); for (const r of this.ravens) r.m.dispose(); this.bear?.m.dispose(); for (const w of this.pack) w.m.dispose(); }
 }

@@ -59,7 +59,8 @@ export class Veils {
   put(of: THREE.Layers, wants: { isReady(): boolean }[], till: number) { const had = this.all.find((v) => v.of === of); if (had) had.for.push(...wants); else { this.all.push({ of, was: of.mask, for: [...wants], till }); of.mask = 0; } }
   /** Shows what has all it waited for. */
   lift(now: number) { if (this.all.length) this.all = this.all.filter((v) => { if (v.till > now && v.for.some((p) => !p.isReady())) return true; v.of.mask = v.was; return false; }); }
-  clear() { for (const v of this.all.splice(0)) v.of.mask = v.was; }
+  /** Shows all of it, `but` these. */
+  clear(but?: ReadonlySet<THREE.Layers>) { const all = this.all; this.all = all.filter((v) => but?.has(v.of)); for (const v of all) if (!but?.has(v.of)) v.of.mask = v.was; }
 }
 /** Something to draw once. */
 interface Speck { root: THREE.Object3D; dispose(): void }
@@ -69,7 +70,7 @@ interface Part { part: THREE.Object3D; of: Speck; last: boolean }
 export type Coming = THREE.Material | (() => Speck);
 const speckOf = (m: THREE.Material): Speck => { const root = new Build().box(m, [0, 0, 0], [0.02, 0.02, 0.02]).group(); return { root, dispose() { for (const o of root.children) (o as THREE.Mesh).geometry.dispose(); } }; };
 /** Everything drawn in it, out of sight till its turn; what hangs on another comes before that one. */
-const partsOf = (root: THREE.Object3D) => { const all: THREE.Object3D[] = []; root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { all.unshift(o); o.frustumCulled = false; o.layers.disableAll(); } }); return all; };
+const partsOf = (root: THREE.Object3D) => { const all: THREE.Object3D[] = []; root.traverse((o) => { if ((o as THREE.Mesh).isMesh || (o as THREE.Sprite).isSprite) { all.unshift(o); o.frustumCulled = false; o.layers.disableAll(); } }); return all; };
 
 export class Ahead {
   private done = new Set<Coming>(); private made: Part[] = []; private asked: Part[] = []; private shown: Speck | null = null; private work = this.go();
