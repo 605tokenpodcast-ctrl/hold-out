@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { clockAt, DOWN, lastsFor, type Doing, type Hands, type Put } from './acts';
 import { SLANT, Wrist } from './wrists';
+import { crease } from './creases';
 import { BONE, BONES, GRIP, HAND, bowSaw, makeBody, pull, toolShape, wearBody, type Body } from './figure';
 import { unclench } from './fingers';
 import type { Patch } from './contact';
@@ -674,7 +675,7 @@ export class Person {
       if (i === B.upperL || i === B.upperR) bones[i].position.y = b.at.y - BONES[b.parent].at.y + this.chest * 0.011; // shoulders up and down with the breath
       if (i === B.pack && J.off > 0.001) bones[i].position.copy(P[i]).sub(P[b.parent]).applyQuaternion(_q.copy(Q[b.parent]).invert()); else if (i === B.pack) bones[i].position.copy(b.at).sub(BONES[b.parent].at).setY( b.at.y - BONES[b.parent].at.y + clamp((W.y - drive) * 0.35, -0.018, 0.018)).add(this.slid);
     });
-    wearBody(this.body, this.kind); this.body.skirt?.update(dt, P, Q, this.root, { air: st.air, open: st.open, wet: this.body.wear.wet.value, ground: st.ground, abed });
+    wearBody(this.body, this.kind); crease(this.body.bones, this.body.folds); this.body.skirt?.update(dt, P, Q, this.root, { air: st.air, open: st.open, wet: this.body.wear.wet.value, ground: st.ground, abed });
   }
 
   /** How a foot lies on the ground under it, `k` of the way down to it. */
