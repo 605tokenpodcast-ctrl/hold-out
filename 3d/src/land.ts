@@ -506,7 +506,7 @@ export class Land {
             bool up = n.y > 0.72, east = abs(n.x) > abs(n.z); vec2 by = east ? vWP.zy : vWP.xy, at = up ? turned * 0.641 : by * 0.333;
             c.rgb = uSheen > 0.5 || dist < 20.0 ? texture2D(uStone, at).rgb : vec3(0.51, 0.502, 0.478); float grit = c.g; // which from afar is all one colour, so slow devices don't look it up
             float crust = g1 * 0.5 + g2 * 0.35 + grit * 0.4; // black crust over most of it, clean in patches, and lichen the colour of rust
-            c.rgb *= mix(vec3(0.68, 0.70, 0.72), vec3(1.03, 1.0, 0.96), smoothstep(0.52, 0.78, crust)) * mix(vec3(1.0), vec3(1.30, 0.94, 0.52), smoothstep(0.56, 0.68, (1.0 - g1) * 0.7 + grit * 0.5) * (up ? 0.6 : 1.0));
+            c.rgb *= mix(vec3(0.65, 0.70, 0.77), vec3(0.97, 1.0, 1.05), smoothstep(0.52, 0.78, crust)) * mix(vec3(1.0), vec3(1.30, 0.94, 0.52), smoothstep(0.56, 0.68, (1.0 - g1) * 0.7 + grit * 0.5) * 0.6);
             c = vec4(c.rgb * max(tone, up ? 0.38 : 0.46) * 1.42, 0.3 + 0.3 * grit); // nothing grows in the hollows of a steep face to hide how dark they'd be
             // Its grain and the lichen's crust stand up from it, close by, and at your feet it shows what it's made of: on a steep face as on a flat one.
             if (uSheen > 0.5 && dist < 12.0) {
@@ -553,7 +553,7 @@ export class Land {
           hue = mix(hue, mix(mix(vec3(0.20, 0.036, 0.008), vec3(0.23, 0.108, 0.016), smoothstep(-0.14, 0.12, g3 * 1.5 + a1)), vec3(0.115, 0.070, 0.045), uLate), he.y * k * mix(0.55, 1.0, leaf));
           float much = max(max(he.x, he.y), max(he.z, he.w)) * k; t = mix(t, vec3(dot(t, vec3(0.3, 0.59, 0.11))), 0.75 * much); diffuseColor.rgb = hue;
         }
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.16, 0.145), steep * 0.8);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.146, 0.152, 0.158), steep * 0.85);
         // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
         vec3 even = vec3(dot(t, vec3(0.33))); diffuseColor.rgb *= mix(even, t, 0.85) * mix(even, t, 0.2) * mix(vec3(5.2), vec3(5.35, 5.0, 5.9), (w.x + w.y) * (1.0 - off)) * (0.55 + g2 * 0.95);
         diffuseColor.rgb *= max(0.12, 1.0 + 2.6 * (tuft.r - 0.5) * off); if (off > 0.01) gLie += (texture(uLean, vec3(vWP.xz * 0.13, 1.0)).rg - 0.502) * off * 1.2;
@@ -577,7 +577,8 @@ export class Land {
         if (uSnow >= 0.02) {
         vec4 fr = texture2D(uDrift, vWP.xz * 0.075); // the wind's long drifts, how they slope, and the ripples on them
         float lie = smoothstep(0.62, 0.3, (1.0 - fr.r) * 0.55 + g1 * 0.45 - (n.y - 0.9) * 1.2);
-        cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - gH * 0.18 * (1.0 - far) - gShade * 0.12 - 0.05) * (1.0 - max(steep * 0.75, abs(sum - 3.5) < 2.0 ? 0.0 : w.z * smoothstep(0.86, 0.68, n.y + (g1 - 0.5) * 0.3))); // (a rock face holds only what lodges on its small steps)
+        cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - gH * 0.18 * (1.0 - far) - gShade * 0.12 - 0.05); float bare = max(steep * 0.75, abs(sum - 3.5) < 2.0 ? 0.0 : w.z * smoothstep(0.88, 0.66, n.y + (g1 - 0.5) * 0.3));
+        cover *= 1.0 - mix(bare, smoothstep(0.44 - 0.2 * far, 0.66 + 0.008 * dist, bare + (0.43 - c.a) * 1.6 + (g1 - 0.5) * (0.7 + 1.6 * far)), w.z); // (a rock face holds only what lodges on its small steps: here some and there none, never a thin white all over)
         cover *= smoothstep(-0.06, 0.1, vWP.y) * (1.0 - smoothstep(0.55, 0.9, brook) * smoothstep(0.6, 0.35, uSnow));
         cover *= 1.0 - mk.b * 0.55 * (1.0 - smoothstep(0.7, 1.0, uSnow) * 0.6); cover = max(cover, heap * smoothstep(0.02, 0.2, uSnow));
         snow = vec3(0.92, 0.94, 0.975) * (0.90 + 0.10 * g2 + 0.12 * (fr.a - 0.5) + 0.12 * (fr.r - 0.5));
@@ -645,7 +646,7 @@ export class Land {
         if (ash > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.167, 0.162), ash * mix(0.4, 0.92, cover)); gDrift *= 1.0 - 0.4 * ash; }
         // #289: and what has come down from a cabin's chimney, on the snow.
         if (uFleck[0].z + uFleck[1].z > 0.0 && cover > 0.02 && dist < 60.0) { vec2 fl = flecksAt(vWP.xz, dist, uGrain) * cover; diffuseColor.rgb = mix(diffuseColor.rgb * mix(vec3(1.0), vec3(0.44, 0.432, 0.424), fl.y), vec3(0.075, 0.07, 0.068), 0.85 * fl.x); }
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.75, 0.8), uRime * 0.35 * (1.0 - cover) * (1.0 - gMelt));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.75, 0.8), uRime * (0.35 - 0.25 * w.z) * (1.0 - cover) * (1.0 - gMelt));
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.84, 0.84), gShade * (1.0 - 0.35 * cover));
         // #170: rain darkens the open ground and stands in its low spots.
         diffuseColor.rgb *= 1.0 - 0.4 * uRained * (1.0 - cover) * (1.0 - wet);
