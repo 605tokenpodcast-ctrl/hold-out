@@ -19,5 +19,6 @@ interface Trade { acts: Record<string, Act>; pick(j: Job): string | null; props?
 const TRADES: Trade[] = [wood, gather, game, water, hearth, craft, build, camp];
 export const ACTS: Record<string, Act> = Object.assign({}, ...TRADES.map((t) => t.acts));
 export const PROPS: Record<string, Make> = Object.assign({}, props, ...TRADES.map((t) => t.props ?? {}));
+export { COVERS } from './camp';
 /** The name of the act for a job. */
 export function actFor(j: Job): string | null { for (const t of TRADES) { const n = t.pick(j); if (!n) continue; if (!ACTS[n]) { const a = t.made?.(n); if (a) ACTS[n] = a; } return n; } return null; }

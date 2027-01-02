@@ -73,6 +73,14 @@ export function hung(inv: Record<string, number>): { color: string; size: V; wha
   return out.slice(0, 9);
 }
 
+/** A cabin's shelf over the bed: its middle, and the top of its board (metres). */
+const SHELF: V = [2.06, 1.2, -0.86];
+/** Where your odds and ends are and how they're turned, from the middle of the shelf (along it, and out from the wall), or on the ground about you from `comfort` (across, and toward the door). */
+const ODDS = {
+  shelf: { bowl: [-0.52, 0.01, 0], journal: [-0.3, 0.0, 1.5], kit: [-0.03, -0.02, 0.06], figure: [0.19, -0.03, -0.3], cup: [0.27, 0.05, 0.6], cards: [0.36, -0.03, 0.15], harmonica: [0.38, 0.08, 0.2], pieces: [0.47, -0.05, 0], spoon: [0.55, 0.08, 1.2] },
+  floor: { bowl: [-0.3, -0.12, 0], journal: [0, 0, 0.4], kit: [0.1, -0.28, 0.2], figure: [0.35, -0.1, 0.5], cup: [0.42, 0.2, 0.8], cards: [-0.2, 0.14, 0.7], harmonica: [0.27, 0.12, -0.5], pieces: [-0.35, 0.32, 0], spoon: [0.05, 0.32, -0.15] },
+} as const;
+
 /** What a room's walls, roof and floor are made of, and its flames. One set lasts a run, so going in again, or putting on a log, has no shaders to make. */
 export class RoomMats {
   readonly frost = { value: 0 }; readonly wet = { value: 0 };
@@ -391,14 +399,14 @@ export class Room {
     }
     // The bed: boughs, then whatever you brought to put on them.
     const L = 1.9, bed = new Build(), over = new Build(); // `over`: what's pulled over you, which is turned back as you lie down (`cover`)
-    if (this.tex.thatch) boughBed(bed, M, 0.86, L + 0.12, this.st.id, 0.11, undefined, undefined, has('groundsheet') || has('pad') || has('bag') ? 0.1 : 0);
+    const lift = this.bedUp = has('pad') ? 0.155 : 0.11, topped = g.count('robe') > 0 ? -0.44 : has('blanket') ? -0.5 : 0; // `topped`: from how far up the bed something lies over it that hangs down its sides, with the boughs under that
+    if (this.tex.thatch) boughBed(bed, M, 0.86, L + 0.12, this.st.id, 0.11, undefined, undefined, has('groundsheet') || has('pad') || has('bag') || topped ? 0.1 : 0, topped ? (x, z) => (z > topped ? lift - 0.034 - (lift - 0.034) * 0.95 * Math.max(ease(0.27, 0.4, Math.abs(x)), ease(0.9, 1, z)) : Infinity) : undefined);
     else for (let i = 0; i < 60; i++) { const c = 0.5 + r() * 0.35; bed.card(M.bough, [(r() - 0.5) * 0.75, 0.04 + r() * 0.05, (r() - 0.5) * L], 0.55, 0.55, new THREE.Color(c, c, c * 0.9), [1.35 + r() * 0.2, r() * 6, 0]); }
     if (has('groundsheet')) bed.box(M.cloth, [0, 0.11, 0], [0.98, 0.015, L + 0.05], '#3d5a49');
-    const lift = this.bedUp = has('pad') ? 0.155 : 0.11;
     if (G) {
-      if (has('pad')) bed.add(G, gear('pad'), 0xffffff, trs([0, 0.115, 0]));
-      if (has('bag')) over.add(G, gear('bag'), 0xffffff, trs([0, lift, 0]));
-      if (has('blanket') && !(g.count('robe') > 0)) over.add(G, gear('blanket'), 0xffffff, trs([0, lift, 0], [0, 0, 0], [1, has('bag') ? 1 : 0.35, 1]));
+      const R = M.gear!.beds; if (has('pad')) bed.add(R, gear('pad'), 0xffffff, trs([0, 0.115, 0]));
+      if (has('bag')) over.add(R, gear('bag'), 0xffffff, trs([0, lift, 0]));
+      if (has('blanket') && !(g.count('robe') > 0)) over.add(R, gear(has('bag') ? 'blanket' : 'blanketlow'), 0xffffff, trs([0, lift + 0.01, 0]));
     } else {
       if (has('pad')) bed.box(M.cloth, [0, 0.145, 0], [0.62, 0.06, L - 0.05], '#d8752a');
       if (has('bag')) over.ball(M.cloth, [0, 0.23, 0.08], [0.36, 0.12, 0.86], '#27496d', [0, 0, 0], 16).ball(M.cloth, [0, 0.24, -0.78], [0.25, 0.1, 0.2], '#3c6a96', [0, 0, 0], 12);
@@ -413,7 +421,11 @@ export class Room {
     const logs = Math.min(12, timber(g)), [wx, , wz] = P.wood;
     if (cutReady()) for (const p of stacked(logs, Math.min(green, logs), birch)) b.add(M.bark.mat, shorter(p, 0.36, 0.76), 0xffffff, trs([wx + 0.05, 0.015, wz - 0.06], [0, Math.PI / 2, 0]));
     else for (let i = 0; i < logs; i++) { const row = i < 5 ? 0 : i < 9 ? 1 : 2, k = i - [0, 5, 9][row], left = logs - 1 - i, kind = left < Math.min(green, logs) ? (left < birch ? M.birch : M.spruce) : null; b.log(kind ?? M.bark, [wx - 0.18, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], [wx + 0.28, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], 0.085, kind ? (kind === M.birch ? '#c9c2b6' : ['#5c4637', '#6a5140', '#513e32'][i % 3]) : '#a08b75', 0.08, 9); }
-    for (let i = 0; i < Math.min(8, g.count('stick')); i++) b.log(M.bark, [wx - 0.1 + i * 0.03, 0.02, wz + 0.62 + (i % 3) * 0.04], [wx + 0.05 + i * 0.03, 0.55 + (i % 4) * 0.08, wz + 0.5], 0.014, '#7d6650', 0.01, 5);
+    // Sticks stood up against the wall: each its own length and thickness, a little crooked, lighter where the bark's off.
+    for (let i = 0, n = Math.min(8, g.count('stick')), q = rand(this.st.id * 7 + 3), s = Math.sign(wx), hut = this.walled ? 1 : 0.8; i < n; i++) {
+      const x = wx + s * (0.02 + 0.05 * q()), z = wz + 0.56 + 0.2 * q(), tall = (0.62 + 0.34 * q()) * hut, r0 = 0.011 + 0.007 * q(), lean = s * (0.12 + 0.07 * q()), fan = (q() - 0.5) * 0.3, kink = (q() - 0.5) * 0.05, mid: V = [x + lean * 0.5 + kink, tall * 0.52, z + fan * 0.5 - kink], c = ['#c9b8a2', '#a8988a', '#d8c6aa', '#968779'][i % 4];
+      b.log(M.bark, [x, 0.01, z], mid, r0, c, r0 * 0.88, 7).log(M.bark, mid, [x + lean, tall, z + fan], r0 * 0.88, c, r0 * 0.6, 7); if (i % 2) b.log(M.bark, mid, [mid[0] - s * 0.03, mid[1] + 0.07, mid[2] + (fan > 0 ? 0.05 : -0.05)], r0 * 0.45, c, r0 * 0.25, 5);
+    }
     // Food on a line under the roof: across the room, or in a debris hut, where there's no height for that, along the slope over the wood.
     const [fx, fy, fz] = P.food, items = hung(inv), low = this.kind === 'debris', far = this.kind === 'aframe' ? 0.72 : 1, sag = 0.05 * Math.min(1, items.length / 4) + 0.015, on = (t: number): V => { const y = fy - sag * 4 * t * (1 - t); return low ? [fx, y - 0.16 * t, fz - 0.9 * t] : [fx + (t * 1.5 - 0.75) * far, y, fz]; }; // (it hangs by what's on it)
     if (items.length) { for (let i = 0; i < 8; i++) b.log(M.plain, on(i / 8), on((i + 1) / 8), 0.0045, '#a48c5f', 0.0045, 4); items.forEach(({ color, size, what }, i, a) => { const at = on(0.087 + (i + 0.5) * 0.826 / a.length); if (G) { const cut = what === 'joint'; b.add(M.gear!.food, gear(cut ? `slice${(i % 3 + 1) as 1 | 2 | 3}` : what), 0xffffff, trs(at, [0, (low ? Math.PI / 2 : 0) + (cut ? (i % 2 ? Math.PI : 0) + 0.25 * Math.sin(i * 2.3) : what === 'fishraw' ? i * 1.3 : 0), 0])); } else b.ball(M.plain, [at[0], at[1] - 0.17, at[2]], size, color, [0, i, 0], 8); }); }
@@ -431,22 +443,25 @@ export class Room {
     if (g.count('spear') > 0) { const z = slot(); spear(b, M, [tx + lean, 0, z], [tx, 1.6, z]); }
     if (g.count('snowshoes') > 0) { const z = slot() + 0.06; for (const q of [0, 0.05]) if (G) b.add(G, gear('snowshoe'), 0xffffff, new THREE.Matrix4().makeTranslation(tx + lean + q, 0, z).multiply(new THREE.Matrix4().makeRotationZ(lean > 0 ? 0.16 : -0.16)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2))); else b.ball(M.cut, [tx + lean * 0.5 + q, 0.4, z], [0.012, 0.4, 0.13], '#a88452', [0, 0, lean > 0 ? 0.18 : -0.18], 12); }
     // Odds and ends within reach.
-    const [cx, , cz] = P.comfort, [px, pz] = this.potAt;
-    if (this.kind === 'debris') b.at = trs([cx, 0, cz], [0, Math.PI / 2, 0]).multiply(trs([-cx, 0, -cz])); // (in a debris hut they're in a row along the wall)
-    if (has('journal')) loose('journal', (q) => { q.at = b.at; journal(q, M, [cx, 0.004, cz], 0.4); });
-    if (has('harmonica')) loose('harmonica', (q) => { q.at = b.at; harmonica(q, M, [cx + 0.27, 0.004, cz + 0.12], -0.5); });
-    if (has('cards')) loose('cards', (q) => { q.at = b.at; cards(q, M, [cx - 0.2, 0.004, cz + 0.14], 0.7); });
-    if (g.count('firstaid') > 0 && M.indoors) placeScan(b, M.indoors, 'kit', [cx + 0.1, 0, cz - 0.28], 0.2, 0.55);
-    else if (g.count('firstaid') > 0) b.box(M.cut, [cx + 0.1, 0.06, cz - 0.28], [0.22, 0.1, 0.15], '#c1272d').box(M.cut, [cx + 0.1, 0.112, cz - 0.28], [0.09, 0.005, 0.025], '#fff').box(M.cut, [cx + 0.1, 0.112, cz - 0.28], [0.025, 0.005, 0.09], '#fff');
+    const [cx, , cz] = P.comfort, [px, pz] = this.potAt, board = this.kind === 'cabin', odd = ODDS[board ? 'shelf' : 'floor'], by = (n: keyof typeof odd, y = 0.004): V => [cx + odd[n][0], y, cz + odd[n][1]];
+    if (board) { // a board split from a log, on two pegs driven into the wall
+      const [sx, sy, sz] = SHELF; b.at = trs([sx, sy, sz], [0, -Math.PI / 2, 0]).multiply(trs([-cx, 0, -cz]));
+      b.plank(M.wood, [cx, -0.02, cz], [1.34, 0.036, 0.235], '#8f7f6a', [0, 0, 0.006]); for (const x of [-0.5, 0.47]) b.log(M.bark, [cx + x, -0.052, cz - 0.17], [cx + x + 0.008, -0.05, cz + 0.155], 0.019, '#8a745a', 0.016, 8);
+    }
+    if (has('journal')) loose('journal', (q) => { q.at = b.at; journal(q, M, by('journal'), odd.journal[2]); });
+    if (has('harmonica')) loose('harmonica', (q) => { q.at = b.at; harmonica(q, M, by('harmonica'), odd.harmonica[2]); });
+    if (has('cards')) loose('cards', (q) => { q.at = b.at; cards(q, M, by('cards'), odd.cards[2]); });
+    if (g.count('firstaid') > 0 && M.indoors) placeScan(b, M.indoors, 'kit', by('kit', 0), odd.kit[2], 0.55);
+    else if (g.count('firstaid') > 0) b.box(M.cut, by('kit', 0.06), [0.22, 0.1, 0.15], '#c1272d').box(M.cut, by('kit', 0.112), [0.09, 0.005, 0.025], '#fff').box(M.cut, by('kit', 0.112), [0.025, 0.005, 0.09], '#fff');
     const turned = b.at, [sx, , sz] = P.sacks; b.at = null;
     ['trailmix', 'pemmican', 'bars', 'flour', 'bannock'].filter((q) => (inv[q] ?? 0) > 0).forEach((_, i) => { const c = ['#b89a5e', '#7b4a2c', '#486a86', '#e2dccb', '#c89a5a'][i]; if (G) b.add(G, gear('sack', c), c, trs([sx, 0, sz + i * 0.2], [0, i * 2.1, 0])); else b.ball(M.cloth, [sx, 0.09, sz + i * 0.2], [0.08, 0.1, 0.075], c, [0, 0, 0], 9); });
     b.at = turned;
-    if ((inv.berries ?? 0) + (inv.mushrooms ?? 0) + (inv.roots ?? 0) > 0) { if (M.indoors) placeScan(b, M.indoors, 'bowl', [cx - 0.3, 0, cz - 0.12], 1, 0.85); else b.log(M.cut, [cx - 0.3, 0.0, cz - 0.12], [cx - 0.3, 0.07, cz - 0.12], 0.09, '#a5814f', 0.12, 12); for (let i = 0; i < 26; i++) { const d = 0.062 * Math.sqrt((i + 0.4) / 26), k = 0.0085 + r() * 0.004; b.ball(M.cut, [cx - 0.3 + Math.cos(i * 2.4) * d, 0.078 + 0.014 * (1 - d / 0.062) + r() * 0.004, cz - 0.12 + Math.sin(i * 2.4) * d], [k, k * 0.95, k], ['#7d1418', '#9c1b1d', '#5e1016', '#8a2a20'][i % 4], [0, 0, 0], 6); } }
+    if ((inv.berries ?? 0) + (inv.mushrooms ?? 0) + (inv.roots ?? 0) > 0) { const B = by('bowl'); if (M.indoors) placeScan(b, M.indoors, 'bowl', by('bowl', 0), 1, 0.85); else b.log(M.cut, by('bowl', 0), by('bowl', 0.07), 0.09, '#a5814f', 0.12, 12); for (let i = 0; i < 26; i++) { const d = 0.062 * Math.sqrt((i + 0.4) / 26), k = 0.0085 + r() * 0.004; b.ball(M.cut, [B[0] + Math.cos(i * 2.4) * d, 0.078 + 0.014 * (1 - d / 0.062) + r() * 0.004, B[2] + Math.sin(i * 2.4) * d], [k, k * 0.95, k], ['#7d1418', '#9c1b1d', '#5e1016', '#8a2a20'][i % 4], [0, 0, 0], 6); } }
     const carved = s.carved ?? [];
-    if (carved.includes('figure')) carvedMan(b, M, [cx + 0.35, 0, cz - 0.1], 0.5);
-    if (carved.includes('spoon')) spoon(b, M, [cx + 0.05, 0.002, cz + 0.32], -0.15);
-    if (carved.includes('cup')) cup(b, M, [cx + 0.42, 0, cz + 0.2], 0.8);
-    if (carved.includes('pieces')) for (let i = 0; i < 6; i++) b.log(M.cut, [cx - 0.35 + (i % 3) * 0.05, 0, cz + 0.32 + (i > 2 ? 0.06 : 0)], [cx - 0.35 + (i % 3) * 0.05, 0.05, cz + 0.32 + (i > 2 ? 0.06 : 0)], 0.013, i % 2 ? '#c9a77a' : '#5b3d25', 0.009, 7);
+    if (carved.includes('figure')) carvedMan(b, M, by('figure', 0), odd.figure[2]);
+    if (carved.includes('spoon')) spoon(b, M, by('spoon', 0.002), odd.spoon[2]);
+    if (carved.includes('cup')) cup(b, M, by('cup', 0), odd.cup[2]);
+    if (carved.includes('pieces')) for (let i = 0; i < 6; i++) b.log(M.cut, [by('pieces')[0] + (i % 3) * 0.05, 0, by('pieces')[2] + (i > 2 ? 0.06 : 0)], [by('pieces')[0] + (i % 3) * 0.05, 0.05, by('pieces')[2] + (i > 2 ? 0.06 : 0)], 0.013, i % 2 ? '#c9a77a' : '#5b3d25', 0.009, 7);
     b.at = null;
     // The pot by the stones, where your right hand finds it from where you kneel to the fire; and the pan.
     if (has('pot') && M.tool) b.add(M.tool, sootyPot(this.soot(), true), 0xffffff, trs([px, 0.01, pz], [0, 0.7 + P.round, 0]));
@@ -612,9 +627,9 @@ export class Room {
   /** A hut is lit from its open end: daylight lies over the sill and on the floor inside it, and fades toward the back. What the boughs throw back of it is little, and green. `fire`: how bright that is, 0..1. */
   private through(dt: number, dark: number, fire: number) {
     const k = this.bright < 0 ? 1 - dark : this.bright, c = this.sky, lit = Math.min(k, 1.3), P = this.plan, shut = 0.7 * this.barred, low = this.kind === 'debris';
-    this.door.color.copy(c); this.door.intensity = mix(24, 8, shut) * lit; this.door.angle = 1.05; this.door.position.set(0.1, low ? 1.1 : 1.75, P.d / 2 + (low ? 0.9 : 1.1)); this.door.target.position.set(0, low ? 0.1 : 0.25, -P.d / 2 + 0.4);
-    this.day.color.copy(c); this.day.intensity = mix(0.5, 0.15, shut) * lit;
-    const cool = mix(0.42, 0.2, shut) * lit, warm = 0.03 + 0.11 * fire + 0.05 * this.lit; this.hemi.intensity = cool + warm; this.hemi.color.setRGB(mix(1, c.r * 0.94, cool / (cool + warm)), mix(0.74, c.g, cool / (cool + warm)), mix(0.5, c.b * 0.88, cool / (cool + warm)));
+    this.door.color.copy(c); this.door.intensity = mix(17, 6.5, shut) * lit; this.door.angle = 1.05; this.door.position.set(0.1, low ? 1.1 : 1.75, P.d / 2 + (low ? 0.9 : 1.1)); this.door.target.position.set(0, low ? 0.1 : 0.25, -P.d / 2 + 0.4);
+    this.day.color.copy(c); this.day.intensity = mix(0.3, 0.12, shut) * lit;
+    const cool = mix(0.68, 0.27, shut) * lit, warm = 0.03 + 0.11 * fire + 0.05 * this.lit; this.hemi.intensity = cool + warm; this.hemi.color.setRGB(mix(1, c.r * 0.94, cool / (cool + warm)), mix(0.74, c.g, cool / (cool + warm)), mix(0.5, c.b * 0.88, cool / (cool + warm)));
     this.own.view.uniforms.gain.value = mix(1.1, 0.55, dark); this.own.yard.uniforms.fire.value.z = fire * (0.3 + 1.1 * dark) * (low ? 1.4 : 1);
     this.falling(dt, k, fire, shut, P.w * 0.6);
   }

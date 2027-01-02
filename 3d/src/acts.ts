@@ -50,6 +50,8 @@ export interface Put {
   /** Which way its -z and its y look. */
   dir?: [number, number, number]; up?: [number, number, number];
   size?: number;
+  /** For what changes its shape as it goes (../src/spread.ts): how far into the act it is, seconds. */
+  age?: number;
 }
 /** What a pose asks for besides how you stand. */
 export interface Hands {

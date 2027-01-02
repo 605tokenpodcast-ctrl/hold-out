@@ -1,4 +1,4 @@
-// Makes src/art/survivor.bin, spruce.bin, spruce2.bin, spruce3.bin, spruce4.bin, flora.bin, wild.bin, rocks.bin, camp.bin, larder.bin, bow.bin, rides.bin, medic.bin, tools.bin, sled.bin, fishing.bin, stores.bin, roofs.bin, fallen.bin, wood.bin, handtools.bin, cabinfront.bin, iceslabs.bin, lodge.bin, shrooms.bin, logsnow.bin (at one detail) and birchstump.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
+// Makes src/art/survivor.bin, spruce.bin, spruce2.bin, spruce3.bin, spruce4.bin, flora.bin, wild.bin, rocks.bin, camp.bin, larder.bin, bedding.bin, bow.bin, rides.bin, medic.bin, tools.bin, sled.bin, fishing.bin, stores.bin, roofs.bin, fallen.bin, wood.bin, handtools.bin, cabinfront.bin, iceslabs.bin, lodge.bin, shrooms.bin, logsnow.bin (at one detail) and birchstump.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
 // amounts of detail over the same corners. Needs the meshoptimizer package.
 //
 //   node art/models.mjs <folder with survivor.glb, moose.glb and so on, and what pictures.py puts there> [names...]        (names: only those)
@@ -25,7 +25,8 @@ const PLAN = {
   moose: [{ name: 'hide', tone: 'moose', keep: [0.45, 0.16], parts: ['body', 'ear', 'hoof'] }, { name: 'antler', tone: 'moose', keep: [0.45, 0.16], parts: ['antler'] }, { name: 'eyes', keep: [0.5, 0.2], parts: ['eye'] }, { name: 'coat', keep: [0.42, 0.13], parts: [['coat', 4]] }],
   ...Object.fromEntries(['moosecut', 'moosebare', 'deercut', 'deerbare'].map((n) => [n, [{ name: 'hide', tone: n, keep: [0.42, 0.15], parts: ['body', 'ear', 'hoof', ...(n[0] === 'm' ? ['antler'] : [])] }, { name: 'eye', keep: [0.5, 0.2], parts: ['eye'] }, { name: 'coat', keep: [0.42, 0.13], parts: [['coat', 4]] }]])),
   bear: beast('bear', ['body', 'ear', 'claw'], ['eye', 'nose']), deer: beast('deer', ['body', 'ear', 'hoof'], ['eye']), wolf: beast('wolf', ['body', 'ear', 'claw'], ['eye', 'nose']),
-  camp: ['bag', 'blanket', 'pad', 'snowshoe', 'fishraw', 'joint', 'hide'].map((name) => ({ name, parts: [name] })),
+  camp: ['snowshoe', 'fishraw', 'joint', 'hide'].map((name) => ({ name, parts: [name] })),
+  bedding: ['bag', 'blanket', 'blanketlow', 'pad', 'robe', 'robelow', 'drawn'].map((name) => ({ name, parts: [name] })),
   stack: ['hearth', 'chimney'].map((name) => ({ name, parts: [name] })), // (then into camp.bin: blender/stack/3_into_camp.mjs)
   larder: ['sack', 'sack2', 'sack3', 'jerky1', 'jerky2', 'jerky3', 'strip', 'slice1', 'slice2', 'slice3', 'split1', 'split2', 'split3', 'snarebrush'].map((name) => ({ name, parts: [name] })),
   fox: beast('fox', ['body', 'ear', 'claw'], ['eye', 'nose'], [0.62, 0.24]), hare: beast('hare', ['body', 'ear'], ['eye'], [0.62, 0.24]), otter: beast('otter', ['body', 'ear'], ['eye', 'nose'], [0.62, 0.24]),
