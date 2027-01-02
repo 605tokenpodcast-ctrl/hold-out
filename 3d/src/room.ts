@@ -147,7 +147,7 @@ export class RoomMats {
         diffuseColor.rgb *= (0.7 + 0.55 * a) * mix(1.0, mix(0.45, 1.0, smoothstep(0.0, 0.2, s) * smoothstep(1.0, 0.95, s)) * (0.9 + 0.3 * smoothstep(0.5, 0.95, s)) * (0.85 + 0.3 * b), fine);
         if (k > 0.82) { vec2 q = (at - vec2(0.5, 0.2 + 0.6 * h21(id + 9.0))) * vec2(0.21, 0.37); float t = q.y + q.x * (k * 6.5 - 5.9), on = smoothstep(0.05, 0.025, abs(q.x) + 0.02 * b); diffuseColor.rgb *= (1.0 - 0.7 * on * smoothstep(0.008, 0.0, abs(t))) * (1.0 + 0.4 * on * smoothstep(0.004, 0.012, t) * smoothstep(0.045, 0.02, t)); }
       }`;
-    this.wall = patch(new THREE.MeshLambertMaterial({ map: tex.timber, normalMap: tex.timberN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-wall', color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.04, 1.0, 0.94), 0.45);' + torn + frosted }); // gone grey with smoke and age
+    this.wall = patch(new THREE.MeshLambertMaterial({ map: tex.timber, normalMap: tex.timberN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-wall', color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.03, 1.0, 0.95), 0.62); if (uLie.x > 0.0 && vWP.y > 0.05 && vWP.y < 2.3) { vec2 off = uLie.xy - abs(vWP.xz); float n = abs(normalize(vWN).y); diffuseColor.rgb *= 1.0 - 0.6 * smoothstep(0.5, 0.95, n) * smoothstep(0.3, 0.12, min(off.x, off.y)); }' + torn + frosted }); // gone grey with smoke and age, and dark where one log lies on another
     this.pack = duffMat(tex, 'room-pack', { ...rime, snow: false, color: frosted }); this.pack.side = THREE.FrontSide;
     // The boughs' undersides, dried brown by the fire.
     this.bough = patch(new THREE.MeshLambertMaterial({ map: tex.thatch, normalMap: tex.thatchN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-bough', color: frosted });
@@ -685,7 +685,7 @@ export class Room {
     this.door.position.set(mix(0.05, PANE.x + 0.1, shut), mix(1.45, 1.75, shut), P.d / 2 + mix(0.75, 0.6, shut)); this.door.target.position.set(mix(0, PANE.x - 0.25, shut), mix(0.1, 0, shut), mix(-0.2, 0.7, shut));
     this.day.color.copy(c); this.day.intensity = mix(0.2, 0.09, shut) * lit;
     // What the walls throw back: the sky's cool light by day, the fire's warm light whenever it burns.
-    const cool = mix(0.24, 0.14, shut) * lit, warm = 0.03 + 0.11 * fire + 0.055 * this.lit; this.hemi.intensity = cool + warm; this.hemi.color.setRGB(mix(1, c.r, cool / (cool + warm)), mix(0.72, c.g, cool / (cool + warm)), mix(0.5, c.b, cool / (cool + warm)));
+    const cool = mix(0.85, 0.38, shut) * lit, warm = 0.03 + 0.11 * fire + 0.055 * this.lit; this.hemi.intensity = cool + warm; this.hemi.color.setRGB(mix(1, c.r, cool / (cool + warm)), mix(0.72, c.g, cool / (cool + warm)), mix(0.5, c.b, cool / (cool + warm)));
     this.own.glint.color.copy(c).multiplyScalar(Math.min(0.8, k * 0.55)); this.own.rain.color.copy(c).multiplyScalar(Math.min(1, 0.25 + k * 0.5));
     this.own.view.uniforms.gain.value = mix(1.18, 0.55, dark); // from a lit room the night outside is darker than it is to eyes used to it
     this.falling(dt, k, fire, shut, 0);

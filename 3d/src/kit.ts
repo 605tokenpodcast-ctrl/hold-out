@@ -419,6 +419,10 @@ export class Build {
   at: THREE.Matrix4 | null = null;
   /** What's added is one of your shelters', and the cutaway leaves it whole (see `homely`); or it's the posts of something about camp, or what they hold up (`CUT.posts`). */
   home: boolean | 'post' | 'load' = false;
+  /** Where it goes into the ground on a leg (x, z, and half how thick that is there): the wind shapes the snow about each (./wells.ts). */
+  readonly feet: [x: number, z: number, r: number][] = [];
+  /** And where its walls do (from x, z to x, z), and how high the snow's banked against them (metres). */
+  readonly walls: [x: number, z: number, x2: number, z2: number, high: number][] = [];
 
   add(stuff: Stuff, geo: THREE.BufferGeometry, color: THREE.ColorRepresentation = 0xffffff, m?: THREE.Matrix4): this {
     const g = geo.index ? geo : geo.clone();
