@@ -9,7 +9,7 @@ import rig from './art/figure.json';
 import { CREASED, creases, creasing, type Creases } from './creases';
 import { Fingers, jointed, type Hand } from './fingers';
 import { finer } from './finer';
-import { patch, strands, type Build } from './kit';
+import { U, patch, strands, type Build } from './kit';
 import { loadLods } from './lods';
 import { DETAIL, JOINTED, groupShape, model as built, modelReady, picture, relief, ranged, seat } from './models';
 import { packed } from './packed';
@@ -170,7 +170,7 @@ interface Made { frost?: number; wet?: number; mitt?: boolean; gloss?: number; w
 const MADE: Record<string, Made> = {
   coat: { frost: 0.55, wet: 1, weave: ['coat', 0.8], dirt: 0.8, own: 0.076, medic: ['#c2560f', 0.138] }, hood: { frost: 0.55, wet: 1, weave: ['coat', 0.7], own: 0.032, medic: ['#c2560f', 0.15] }, trousers: { frost: 0.15, wet: 1, weave: ['twill', 1], dirt: 1, own: 0.066, medic: ['#201f1e', 0.13] },
   boot: { wet: 0.5, gloss: 0.34, weave: ['hide', 0.9], dirt: 1, own: 0.034, medic: ['#2a241f', 0.061] }, sole: { dirt: 0.5, own: 0.013, medic: ['#15120f', 0.078] }, sock: { frost: 0.4, weave: ['knit', 1], dirt: 0.7, own: 0.087, medic: ['#26241f', 0.336] }, laces: { dirt: 0.8, own: 0.089, medic: ['#a08a5e', 0.389] }, glove: { mitt: true, gloss: 0.24, weave: ['hide', 0.9], dirt: 0.5, own: 0.042, medic: ['#1b1e22', 0.13] },
-  hat: { frost: 0.5, weave: ['knit', 0.5], own: 0.04 }, band: { frost: 0.4, weave: ['knit', 0.5], own: 0.029 }, headlamp: { gloss: 0.2 }, lens: { gloss: 0.9 }, harness: { gloss: 0.15, weave: ['twill', 0.7] }, buckles: { gloss: 0.7 }, pack: { frost: 0.35, wet: 0.5, weave: ['twill', 0.7], dirt: 0.6, own: 0.057 }, lid: { frost: 0.6, wet: 0.5, weave: ['twill', 0.7], dirt: 0.3, own: 0.046 }, packstraps: { gloss: 0.3, wet: 0.3, weave: ['hide', 0.7] }, bedroll: { frost: 0.6, wet: 0.5, weave: ['twill', 0.8], dirt: 0.3, own: 0.049 },
+  hat: { frost: 0.5, weave: ['knit', 0.5], own: 0.04 }, band: { frost: 0.4, weave: ['knit', 0.5], own: 0.029 }, headlamp: { gloss: 0.36 }, lens: { gloss: 0.9 }, headband: { frost: 0.3, weave: ['twill', 0.4] }, harness: { gloss: 0.15, weave: ['twill', 0.7] }, buckles: { gloss: 0.7 }, pack: { frost: 0.35, wet: 0.5, weave: ['twill', 0.7], dirt: 0.6, own: 0.057 }, lid: { frost: 0.6, wet: 0.5, weave: ['twill', 0.7], dirt: 0.3, own: 0.046 }, packstraps: { gloss: 0.3, wet: 0.3, weave: ['hide', 0.7] }, bedroll: { frost: 0.6, wet: 0.5, weave: ['twill', 0.8], dirt: 0.3, own: 0.049 },
   sweater: { frost: 0.15, wet: 0.3, weave: ['knit', 1] },
 };
 /** Your clothes' colours, in place of the brighter ones painted on the model's picture. A part left out keeps its picture's own; so does everything, if this is empty. */
@@ -178,7 +178,7 @@ const WORN: Record<string, string> = { coat: '#3a251b', hood: '#241812', trouser
 /** How much of the picture's own colouring is left under a dye of yours. */
 const OWN = 0.05;
 /** What's flat or hard-edged, and looks no better for more corners (finer.ts). */
-const FLAT = new Set(['sole', 'laces', 'band', 'headlamp', 'lens', 'harness', 'buckles', 'packstraps']);
+const FLAT = new Set(['sole', 'laces', 'band', 'headlamp', 'lens', 'headband', 'harness', 'buckles', 'packstraps']);
 const made = new Map<string, THREE.BufferGeometry>();
 const HANDS: Hand[] = HAND.map((h, i) => ({ ...h, wrist: BONES[BONE[i ? 'handR' : 'handL']].at }));
 const side = (n: string) => [BONE[n + 'L'], BONE[n + 'R']] as const, LEGS: Legs = { pelvis: BONE.pelvis, thigh: side('thigh'), shin: side('shin'), foot: side('foot') }, ARMS = new Set(['upper', 'fore', 'hand'].flatMap(side));
@@ -232,11 +232,11 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THR
   // Both sides: the coat's skirt is a sheet, and shows its lining when you crouch.
   return patch(new THREE.MeshLambertMaterial({ map: picture('survivor'), ...relief('survivor_n'), side: THREE.DoubleSide }), {
     plain,
-    key: medic ? 'made-medic' : 'made', shine: { gloss: 'vDye.a * (1.0 - 0.8 * gDirt) * (1.0 + 0.35 * weaveH) + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uMitt: w.mitt, uWeave: { value: fabric() }, uDrape: drape, uCrease: folds, uCreases: { value: picture('creases') }, ...(medic ? {} : w.garb) },
+    key: medic ? 'made-medic' : 'made', shine: { gloss: 'vDye.a * (1.0 - 0.8 * gDirt) * (1.0 + 0.35 * weaveH) + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uLamp: U.lamp, uFrostK: w.frost, uWet: w.wet, uMitt: w.mitt, uWeave: { value: fabric() }, uDrape: drape, uCrease: folds, uCreases: { value: picture('creases') }, ...(medic ? {} : w.garb) },
     before: SKIRT.before, after: SKIRT.after + (medic ? '' : GAPE_AFTER), vpars: (medic ? '' : WORN_VPARS + GAPE) + SKIRT.vpars + CREASED.vpars + 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
     vmain: `vOP = position; vON = normal; vStuff = aStuff; vDye = aDye; vWeave = aWeave; ${CREASED.vmain} ${medic ? '' : WORN_VMAIN + GAPE_VMAIN}
       ${JOINTED} ${SKIRT.vmain}`,
-    pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0, gRib = 0.0, gFine = 0.0; vec2 gFlat = vec2(0.0);' + CREASED.pars + (medic ? '' : HATTED + WORN_PARS + GAPE),
+    pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uLamp, uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0, gRib = 0.0, gFine = 0.0; vec2 gFlat = vec2(0.0);' + CREASED.pars + (medic ? '' : HATTED + WORN_PARS + GAPE),
     // (The picture's trousers are jeans with pale turn-ups; yours are wool, and a medic's are for snow, dark right down to the boot.)
     color: `if (vWeave.y > 0.6 && vOP.y < 0.9) diffuseColor.rgb *= min(1.0, 0.085 / max(0.001, dot(diffuseColor.rgb, vec3(0.3333))));
       if (vDye.r >= 0.0) diffuseColor.rgb = min(vec3(0.9), mix(dot(diffuseColor.rgb, vec3(0.3333)) * vDye.rgb, diffuseColor.rgb, ${medic ? '0.0' : OWN.toFixed(2)}));
@@ -275,7 +275,7 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THR
         normal = normalize(abs(det) * normal - deep * sign(det) * (h.x * r1 + h.y * r2)); } }`,
     // Cloth is rough, so it stays bright toward its edges, and its nap catches light there.
     light: 'mix(max(ndl, 0.0), smoothstep(-0.12, 1.0, ndl) * 0.96, min(1.0, dot(vWeave.xyz, vec3(1.0))))',
-    glow: `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))), nap = dot(vWeave.xyz, vec3(1.0)); outgoingLight += uBounce * (diffuseColor.rgb * 1.25 + 0.008) + (uSkyC * (0.05 + diffuseColor.rgb) * 0.4 + reflectedLight.directDiffuse * 0.5) * 0.35 * e * e * (0.35 + 0.65 * e) * (0.35 + nap) * (1.0 - 0.6 * uWet); }`,
+    glow: `${medic ? '' : 'if (vDye.a > 0.85) outgoingLight += uLamp * (0.15 + diffuseColor.rgb) * vec3(7.0, 7.2, 7.0); // the headlamp, lit\n    '}{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))), nap = dot(vWeave.xyz, vec3(1.0)); outgoingLight += uBounce * (diffuseColor.rgb * 1.25 + 0.008) + (uSkyC * (0.05 + diffuseColor.rgb) * 0.4 + reflectedLight.directDiffuse * 0.5) * 0.35 * e * e * (0.35 + 0.65 * e) * (0.35 + nap) * (1.0 - 0.6 * uWet); }`,
   });
 }
 /**

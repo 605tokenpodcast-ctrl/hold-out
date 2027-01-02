@@ -26,6 +26,8 @@ export const U = {
   work: { value: new THREE.Vector3(0, 0, 0) },
   /** Snow lying on the ground and on things, 0..1. */
   snow: { value: 0 },
+  /** Your headlamp, 0 out to 1 lit. */
+  lamp: { value: 0 },
   /** Hoarfrost on the trees, 0..1. */
   rime: { value: 0 },
   /** The camera and the player's chest, for the cutaway. */
