@@ -83,7 +83,8 @@ export function skinMats(): Skins {
     key: 'c-fur', snow: true, lie: [0.55, 0.98], hold: 'mix(0.22, 0.8, smoothstep(0.3, 0.8, normalize(vWN).y))', /* (frost only greys it: a beaver stays brown) */ cut: true, rim: 0.25, uniforms: { uPile: P }, pars: 'uniform sampler2D uPile; float gHigh = 1.0;',
     color: `{ float at = floor(vMapUv.x / ${APART}.0 + 0.5); gHigh = texture2D(uPile, vMapUv).r;
       if (at > 0.5) { diffuseColor.a = 0.5 + (gHigh - at * ${(0.92 / PILE).toFixed(4)}) * 4.0; if (diffuseColor.a < 0.2) discard; }
-      diffuseColor.rgb *= 1.45 * mix(0.5, 1.06, smoothstep(0.0, 0.9, (at + 0.6) * ${(1 / PILE).toFixed(4)} / max(gHigh, 0.25))); }`,
+      { vec2 q = vec2(vMapUv.x - at * ${APART}.0, vMapUv.y); float n = vnoise(q * vec2(2.6, 1.3) + 5.0), m = vnoise(q * vec2(9.0, 3.4)); diffuseColor.rgb *= 0.78 + 0.28 * n + 0.2 * m; } // (never one flat colour: it parts here and there)
+      diffuseColor.rgb *= 1.45 * mix(0.42, 1.08, smoothstep(0.0, 0.9, (at + 0.6) * ${(1 / PILE).toFixed(4)} / max(gHigh, 0.25))); }`,
     light: '0.45 * max(ndl, 0.0) + 0.55 * smoothstep(-0.3, 1.0, ndl)',
     glow: `${SHADED} if (uSheen > 0.5) { vec3 px = dFdx(vWP), py = dFdy(vWP); vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv); vec3 run = py * ux.x - px * uy.x; float d = ux.x * uy.y - uy.x * ux.y; run *= sign(d); float len = length(run); if (len > 1e-9) { vec3 t = normalize(-run / len + normalize(vWN) * (0.12 + 0.3 * (gHigh - 0.5)));
         float s = dot(t, normalize(normalize(uEye - vWP) + uSunD)), lit = min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunC, vec3(0.33)), 0.004)); s = max(0.0, 1.0 - s * s); outgoingLight += uSunC * lit * 0.5 * gHigh * (pow(s, 60.0) * 0.05 + pow(s, 9.0) * diffuseColor.rgb * 0.7); } }`,
@@ -110,7 +111,7 @@ export function furSide(b: Build, mat: THREE.Material, q: Sheet, deep: number, l
   for (let j = 0; j <= q.nv; j++) for (let i = 0; i <= q.nu; i++) {
     const in_ = (q.round ? j === q.nv ? [-w] : [] : [...(j === q.nv ? [-w] : j ? [] : [w]), ...(i === q.nu ? [-1] : i ? [] : [1])]), k = j * w + i; if (!in_.length) continue;
     let x = 0, y = 0, z = 0, run = 0; for (const d of in_) { const a = [0, 1, 2].map((t) => P.getComponent(k, t) - P.getComponent(k + d, t)), l = Math.hypot(...a) || 1; x += a[0] / l; y += a[1] / l; z += a[2] / l; run += (U.getY(k + d) - U.getY(k)) / l * TILE; }
-    const far = deep * (0.5 + 1.1 * clamp(run / in_.length)); out.set(k, [x * far, y * far, z * far]);
+    const far = deep * (0.7 + 1.1 * clamp(run / in_.length)); out.set(k, [x * far, y * far, z * far]);
   }
   for (let t = 0; t < layers; t++) {
     const g = t ? base.clone() : base.clone(), p = g.attributes.position, uv = g.attributes.uv, h = ((t + 0.3) / layers) * deep * 0.5;
@@ -122,12 +123,12 @@ export function furSide(b: Build, mat: THREE.Material, q: Sheet, deep: number, l
 interface Coat { deep: number; paint(x: number, y: number, c: THREE.Color): void }
 const tint = (...hex: string[]) => hex.map((h) => new THREE.Color(h));
 const coats = (() => {
-  const [back, dark, leg, belly, tail] = tint('#564c42', '#372f29', '#665540', '#8f8578', '#b5aea2'), [mo, moHump, moLeg] = tint('#4a3a2d', '#5d4a39', '#7d7062'), [white, grey] = tint('#cfcdc7', '#a0968a'), [bv, bvDark, bvEdge] = tint('#5b3c26', '#3b2618', '#806043');
+  const [back, dark, leg, belly, tail] = tint('#564c42', '#372f29', '#665540', '#8f8578', '#b5aea2'), [mo, moHump, moLeg] = tint('#4a3a2d', '#5d4a39', '#7d7062'), [white, grey] = tint('#c4c1ba', '#7f7468'), [bv, bvDark, bvEdge] = tint('#47301f', '#281b13', '#6f543c');
   return {
     deer: { deep: 0.018, paint: (x, y, c) => { c.copy(back).lerp(dark, 0.7 * ease(0.16, 0.02, x)).lerp(belly, ease(0.5, 0.64, x) * ease(0.56, 0.4, Math.abs(y + 0.05))).lerp(leg, ease(0.6, 0.78, x) * ease(0.45, 0.6, Math.abs(y))).lerp(tail, ease(-0.84, -0.94, y)); } },
     moose: { deep: 0.03, paint: (x, y, c) => { c.copy(mo).lerp(moHump, ease(0.4, 0.05, x) * ease(-0.2, 0.5, y)).lerp(moLeg, ease(0.62, 0.85, x) * ease(0.45, 0.6, Math.abs(y))); } },
-    hare: { deep: 0.018, paint: (x, y, c) => { c.copy(white).lerp(grey, 0.4 * ease(0.5, 0.1, x) * (0.6 + 0.4 * Math.sin(y * 7))); } },
-    beaver: { deep: 0.016, paint: (x, _y, c) => { c.copy(bv).lerp(bvDark, 0.8 * ease(0.5, 0.05, x)).lerp(bvEdge, ease(0.75, 1, x) * 0.7); } },
+    hare: { deep: 0.022, paint: (x, y, c) => { c.copy(white).lerp(grey, 0.5 * ease(0.55, 0.05, x) * (0.7 + 0.3 * Math.sin(y * 7)) + 0.35 * ease(0.8, 1, Math.abs(y))); } },
+    beaver: { deep: 0.021, paint: (x, _y, c) => { c.copy(bv).lerp(bvDark, 0.9 * ease(0.6, 0.05, x)).lerp(bvEdge, ease(0.6, 1, x) * 0.8); } },
   } satisfies Record<string, Coat>;
 })();
 type Whose = keyof typeof coats;
@@ -213,9 +214,9 @@ export function hung(b: Build, K: Kit, k: Kept) {
   let x = -L / 2 + 0.1;
   /** One laid over it by the middle, tail down in front: `half` its half width, `front` and `back` how far it comes down, `out` which side shows, `soft` how deep its folds are. */
   const over = (whose: Whose, shape: [number, number][], half: number, front: number, back: number, out: 'fur' | 'bare', look: { mid: string; rim: string; wet: number }, soft: number, seed: number) => {
-    const R = 0.042, len = front + back, cx = x + half * 0.84, mid = new THREE.Color(look.mid), rim = new THREE.Color(look.rim), hair = coats[whose], big = half > 0.2, nu = big ? 12 : 6, nv = big ? 28 : 16, wide = (v: number) => wideAt(shape, v * 2 - 1);
+    const R = 0.042, len = front + back, cx = x + half * 0.84, mid = new THREE.Color(look.mid), rim = new THREE.Color(look.rim), hair = coats[whose], big = half > 0.2, nu = big ? 12 : 8, nv = big ? 28 : 22, wide = (v: number) => wideAt(shape, v * 2 - 1);
     const at = (u: number, v: number): V => {
-      const q = u * 2 - 1, e = q * wide(v) * (1 + 0.035 * Math.sin(v * 41 + seed + q * 2)), s = v * len - front, a = Math.min(1, Math.abs(s) / (R * 1.57)), way = s < 0 ? 1 : -1, past = Math.max(0, Math.abs(s) - R * 1.57), limp = ease(0.5, 1, Math.abs(e)) * ease(0.02, 0.3, past), down = past + limp * half * 0.34, fold = 0.5 + 0.5 * Math.sin(e * 6.5 + seed + (way > 0 ? 0 : 2));
+      const q = u * 2 - 1, e = q * wide(v) * (1 + (big ? 0.035 : 0.06) * Math.sin(v * 41 + seed + q * 2)), s = v * len - front, a = Math.min(1, Math.abs(s) / (R * 1.57)), way = s < 0 ? 1 : -1, past = Math.max(0, Math.abs(s) - R * 1.57), limp = ease(0.5, 1, Math.abs(e)) * ease(0.02, 0.3, past), down = past + limp * half * 0.34, fold = 0.5 + 0.5 * Math.sin(e * 6.5 + seed + (way > 0 ? 0 : 2));
       return [cx - e * half * (0.84 - 0.1 * limp) + 0.014 * Math.sin(v * 15 + seed) + 0.008 * Math.sin(v * 37 + e * 3), Y + 0.006 + R * Math.cos(a * 1.57) - down, way * (R * Math.sin(a * 1.57) + 0.012 + down * 0.05 + soft * down * fold + limp * 0.05 * Math.sin(seed * 3 + e * 4))];
     };
     const spot = (u: number, v: number) => [(u * 2 - 1) * wide(v), v * 2 - 1] as const, both = { nu, nv, at };
