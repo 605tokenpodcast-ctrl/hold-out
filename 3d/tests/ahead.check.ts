@@ -38,11 +38,12 @@ describe('what is still to come', () => {
     expect(w.asked.linkProgram).toBe(made);
   });
 
-  it('is asked for one thing at a time, and only while nothing moves that would show a late picture', () => {
+  it('is asked for one thing at a time, on the move as well, and drawn with only while nothing moves that would show a late picture', () => {
     const mats = Array.from({ length: 4 }, (_, i) => Object.assign(new THREE.MeshLambertMaterial(), { defines: { N: i } })), w = world(() => mats); w.draw(false);
-    expect(w.go(5, false, false).every((n) => n === 0)).toBe(true); // walking
+    let walked = 0; w.scene.onBeforeRender = () => { walked += w.scene.children.length - w.here; };
+    const way = w.go(2 * (EVERY + 0.2), false, false); expect(way.filter((n) => n).length).toBe(2); expect(Math.max(...way)).toBe(2); expect(walked).toBe(0); // walking
     const each = w.go(5 * (EVERY + 0.3)), busy = each.map((n, i) => (n ? i : -1)).filter((i) => i >= 0);
-    expect(busy.length).toBeGreaterThanOrEqual(4); expect(Math.max(...each)).toBeLessThanOrEqual(4); // by day and by lamplight; and the shadow it throws
+    expect(busy.length).toBeGreaterThanOrEqual(3); expect(Math.max(...each)).toBeLessThanOrEqual(4); // the two that are left, by day and by lamplight; and the shadow they throw
   });
 
   it('is never waited for: nothing more is asked while the last is being made, and nothing at all of a browser that makes shaders only in turn', () => {

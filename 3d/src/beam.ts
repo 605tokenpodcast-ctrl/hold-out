@@ -68,7 +68,7 @@ export class Beam {
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p), j = mod(i + 1.0, 64.0); i = mod(i, 64.0); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(vec2(j.x, i.y)), f.x), mix(h21(vec2(i.x, j.y)), h21(j), f.x), f.y); } // over and over every 64, so that what drifts by never has to jump
         /** How much of the lamp's light gets to a place: less toward the rim of it, none far off, and it only starts to show an arm's length before the lamp. */
-        float gets(vec3 q) { float s = dot(q, way), r = length(q); return smoothstep(rim.x, rim.y, s / max(r, 0.01)) * smoothstep(0.1, 1.5, s) * smoothstep(${REACH.toFixed(1)}, ${(REACH * 0.6).toFixed(1)}, s) * exp(-air.z * r); }
+        float gets(vec3 q) { float s = dot(q, way), r = length(q); float e = smoothstep(rim.x, rim.y, s / max(r, 0.01)); return e * e * smoothstep(0.1, 1.5, s) * smoothstep(${REACH.toFixed(1)}, ${(REACH * 0.6).toFixed(1)}, s) * exp(-air.z * r); }
         void main() {
           // From this sheet to the next along the line of sight, or to the ground if that's sooner (a little over it, for it isn't as flat as that).
           vec3 d = at - cameraPosition; float a = length(d), b = a * to.x; d /= a;

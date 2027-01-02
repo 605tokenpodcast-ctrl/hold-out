@@ -14,8 +14,13 @@ type V = readonly [number, number, number];
 export const HOW = { round: 1, hearth: 2, beam: 3 } as const;
 /** How near the light a thing may be, and how far off, and still throw a shadow (metres): your own brow isn't in the headlamp's way, nor a fire's own flames and wood in its. */
 export const NEAR = 0.3, FAR = 18;
+/**
+ * How far to each side the headlamp shines (radians), and how much of that is its fading rim. A lamp's spot has no edge: light spills out round it, fainter and fainter, where the bare
+ * rule stops short at a line that shows on snow before your boots. So the rim is wide, and its share of the light is taken twice over, which leaves the spot itself as it was (tone.ts).
+ */
+export const LAMP_WIDE = 0.76, LAMP_SOFT = 0.755;
 /** How far a view reaches to each side, as the tangent of its angle: a fire's a little past the half of a quarter turn, and a hearth's of a third, so that a soft edge never feels past the rim of one view into the next; and the headlamp's as far as its light. */
-export const WIDE = 1.11, WIDER = 1.85, BEAM = Math.tan(0.62);
+export const WIDE = 1.11, WIDER = 1.85, BEAM = Math.tan(LAMP_WIDE);
 /** How much nearer the light everything is taken to be than it is, or rough bark would throw its shadow on itself (metres). */
 export const LIFT = 0.035;
 /** The views from a fire in the open, and from a hearth: which way each looks, what's to the right and up in it, and its quarter of the map. */
