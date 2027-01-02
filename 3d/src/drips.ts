@@ -1,7 +1,7 @@
 /** Meltwater in a warm spell (#207): now and then a drop swells at the tip of a bough or the lip of a shelter's roof, lets go and falls. */
 import * as THREE from 'three';
 import { thawing } from '../../src/game/room-look';
-import { clamp, mix } from './kit';
+import { FLEET, clamp, mix } from './kit';
 
 /** Where a drop hangs before it falls, in metres. */
 export interface Hang { x: number; y: number; z: number }
@@ -37,7 +37,7 @@ export class Drips {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', this.pos); g.setAttribute('look', this.look); g.setDrawRange(0, 0);
     for (const a of [this.pos, this.look]) a.setUsage(THREE.DynamicDrawUsage);
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, toneMapped: false, uniforms: this.u,
+      ...FLEET, transparent: true, depthWrite: false, toneMapped: false, uniforms: this.u,
       // look: how wide the bead is and how long it's drawn out, in metres.
       vertexShader: `attribute vec2 look; uniform float px; varying float slim, a;
         void main() {

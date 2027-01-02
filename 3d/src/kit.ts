@@ -206,14 +206,27 @@ export const stilled = (code: string) => code.replace(/uniform (\w+) ([^;{}]+);/
 });
 export function stillOf(mat: THREE.Material): THREE.Material {
   let m = STILLS.get(mat); if (m) return m;
-  m = mat.clone(); m.customProgramCacheKey = () => `${mat.customProgramCacheKey()}still`; m.onBeforeCompile = (sh, r) => { mat.onBeforeCompile(sh, r); sh.fragmentShader = stilled(sh.fragmentShader); };
+  m = mat.clone(); m.blending = THREE.NormalBlending; m.customProgramCacheKey = () => `${mat.customProgramCacheKey()}still`; m.onBeforeCompile = (sh, r) => { mat.onBeforeCompile(sh, r); sh.fragmentShader = stilled(sh.fragmentShader); };
   const own = m; mat.addEventListener('dispose', () => { own.dispose(); STILLS.delete(mat); }); STILLS.set(mat, m); return m;
 }
+
+/**
+ * How much of a dot of the picture is something that flies through it: kept in the picture's fourth number, 1 for none of it. What lies and stands is laid over the pictures before, so it's calm
+ * (frame.ts); a flake or a spark would be all but gone by that. What's cut out of a picture leaves that number alone: how much of a dot a leaf covers is none of its business.
+ */
+const KEPT = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } as const;
+export const FLEET = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor } as const;
+
+/** What walks, flies or is steered, with how far it reaches round a point `up` from its feet, metres: frame.ts looks for it where it was in the picture before, not where the ground was. */
+export interface Mover { of: WeakRef<THREE.Object3D>; r: number; up: number; was: THREE.Matrix4; at: number }
+export const MOVERS = new Set<Mover>();
+export function moves(root: THREE.Object3D, r: number, up = 0) { MOVERS.add({ of: new WeakRef(root), r, up, was: new THREE.Matrix4(), at: -2 }); }
 
 /** Where the engine asks whether the sun is hidden from a spot. */
 export const SUN_ASKS = /directLight\.color \*= [^;]*?(getShadow\( directionalShadowMap\[ i \][^;]*?\)) : 1\.0;/;
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
+  if (mat.alphaToCoverage) Object.assign(mat, KEPT); // (after `cut`)
   // Materials with one key share one program, so what the code is made with has to be in it: an animal's matte coat came out glossy when another's was there first.
   mat.customProgramCacheKey = () => p.key + (p.sway ? wayKey(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.full ?? '') + (p.haze ?? '') + (p.tree ?? '') + (p.aloof === undefined ? '' : 'aloof') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
   if (p.sway) SHADES.set(mat, { sway: p.sway });

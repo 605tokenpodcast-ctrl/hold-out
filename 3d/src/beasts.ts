@@ -8,7 +8,7 @@ import type { CritterKind } from '../../src/game/critter-spots';
 import file from './art/beasts.bin?url';
 import lie from './art/lie.json';
 import { OUTLINE, SHADED, WINTER, combedMat, furShape, layered, pale, skied } from './fur';
-import { apart, clamp, patch } from './kit';
+import { apart, clamp, patch, moves } from './kit';
 import { DETAIL, JOINTED, groomed, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
 import { skinnedPicture } from './skinned';
 import { packed } from './packed';
@@ -254,7 +254,7 @@ export class Creature {
     const at = H.bones.map(([, , x, y, z]) => new THREE.Vector3(x, y, z)), skin = made ? builtMat(kind as Built, 'hide', this.look, plain) : coat(kind, H.hair, this.look), body = new THREE.SkinnedMesh(made ? made[0][1] : s.body, skin);
     H.bones.forEach(([, p], i) => { if (p < 0) { this.list[i].position.copy(at[i]); body.add(this.list[i]); } else { this.list[i].position.copy(at[i]).sub(at[p]); this.list[p].add(this.list[i]); } });
     this.rest = this.list[0].position.y;
-    body.updateMatrixWorld(true);
+    body.updateMatrixWorld(true); { const up = Math.max(...at.map((p) => p.y)) / 2; moves(this.root, Math.max(...at.map((p) => Math.hypot(p.x, p.y - up, p.z))) * 1.15 + 0.1, up); }
     const bones = this.skeleton = new THREE.Skeleton(this.list);
     body.bind(bones); this.root.add(body); this.mats.push(skin); if (SPAN[kind]) this.bones.wingL0.scale.x = this.bones.wingR0.scale.x = SPAN[kind]!;
     const more = (g: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.SkinnedMesh(g, m); o.bind(bones, body.matrixWorld); o.frustumCulled = false; this.root.add(o); return o; };

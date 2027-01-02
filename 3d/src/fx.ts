@@ -30,7 +30,7 @@ export class Puffs {
     this.fogU = { fogC: { value: new THREE.Color() }, fogR: { value: new THREE.Vector2() } };
     this.fogOf = () => { this.fogU.fogC.value.copy(fog.color).convertLinearToSRGB(); this.fogU.fogR.value.set(fog.near, fog.far); };
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, toneMapped: false, ...(tex ? {} : GLOWING),
+      transparent: true, depthWrite: false, toneMapped: false, ...(tex ? {} : { ...GLOWING, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }), // (an ember flies: kit.ts FLEET)
       uniforms: { map: { value: tex }, px: this.px, ...this.fogU },
       vertexShader: tex
         ? `attribute vec4 data; attribute vec3 tint; varying vec3 c; varying float a, z, age; varying vec2 cell; varying mat2 turn; uniform float px;

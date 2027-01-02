@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { Weapon } from '../../src/sim/hunting';
-import { Build, clamp, dispose, ease, hide, mix, patch } from './kit';
+import { Build, clamp, dispose, ease, hide, mix, patch, moves } from './kit';
 import { groupShape, loadModel, model, picture, relief } from './models';
 import { quiverShape, roughArrow } from './quiver';
 
@@ -87,7 +87,7 @@ export class Hands {
 
   /** `shafts`: what's in the quiver besides the one on the string; `rough`: that one is of your own making; `worn`: how your gloves and sleeves have fared (worn.ts). */
   constructor(private kind: Weapon, shafts: boolean[] = [], rough = false, seed = 0, worn?: number[]) {
-    const bow = kind === 'bow', M = this.plain;
+    const bow = kind === 'bow', M = this.plain; moves(this.root, 1.6);
     this.line = new THREE.MeshLambertMaterial({ color: bow ? '#a89c82' : '#b98b45' });
     const B = this.built;
     if (!B) void loadHands(); // for the next one

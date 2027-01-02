@@ -23,7 +23,7 @@ import { FireProps, firePose, fireTools, type FireTool } from './firepose';
 import { COVERS, PROPS } from './acts/late';
 import { Stuffs } from './acts/stuff';
 import type { Textures } from './paint';
-import { Build, STEEL, U, clamp, dispose, mix, patch } from './kit';
+import { Build, STEEL, U, clamp, dispose, mix, patch, moves } from './kit';
 import { caked, dressIn, type Garb } from './worn';
 import type { Wind } from './drape';
 
@@ -147,7 +147,7 @@ export class Person {
 
   constructor(readonly kind: 'you' | 'medic', tex: Textures | null = null) {
     this.body = makeBody(kind); this.stuffs = new Stuffs(this.kit, tex);
-    this.root.add(this.body.mesh);
+    this.root.add(this.body.mesh); moves(this.root, 1.5, 1);
     this.lamp.position.set(0, 0.155, -0.16); this.mouth.position.set(0, 0.04, -0.15); this.body.bones[BONE.head].add(this.lamp, this.mouth);
     if (kind === 'you') this.makeTools(); else this.own = 5.3 * ++medics; // no two alike
   }

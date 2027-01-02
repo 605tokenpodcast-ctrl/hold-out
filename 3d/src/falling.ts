@@ -4,7 +4,7 @@
  * blizzard as streaks and rain as threads. In the hard cold of deep winter there's ice hanging in the still air, that glints. All of it is worked out on the graphics chip from one list of points.
  */
 import * as THREE from 'three';
-import { U, clamp, rand } from './kit';
+import { FLEET, U, clamp, rand } from './kit';
 
 /** Most flakes or drops at once, by pace step. */
 const COUNT = [14000, 12000, 9000, 6500, 4500, 3500, 2500], DRIFT = 420, DBOX = 22, SPLASH = 1500, NEARBY = 8;
@@ -49,7 +49,7 @@ export class Falling {
       g.setAttribute('at', new THREE.InstancedBufferAttribute(Float32Array.from({ length: n * 4 }, r), 4));
       g.instanceCount = n; return g;
     };
-    const look = { transparent: true, depthWrite: false, toneMapped: false, uniforms: this.u };
+    const look = { ...FLEET, transparent: true, depthWrite: false, toneMapped: false, uniforms: this.u };
     // A card from `a` to `b` (view space), `hw` half as wide, never thinner than a pixel but fainter instead.
     const card = `uniform float px; varying vec2 q; varying float alpha;
       vec4 card(vec3 a, vec3 b, float hw, float lines) {
@@ -129,7 +129,7 @@ export class Falling {
     }));
     // Flat crystals sinking slowly and turning over: each is lost to sight until, for an instant, it throws the light at you. They flash most toward the sun.
     this.ice = new THREE.Mesh(cards(GLINTS), new THREE.ShaderMaterial({
-      ...look, blending: THREE.AdditiveBlending,
+      ...look, blendDst: THREE.OneFactor,
       vertexShader: `attribute vec4 at; uniform float uTime, glint, lampK; uniform vec3 eye, sunD, sunC, lampAt, lampTo; varying float stretch; varying vec3 c; ${card}
         void main() {
           float s = at.w; alpha = 0.0; stretch = 0.0; q = vec2(0.0); c = vec3(0.0); gl_Position = vec4(2.0, 2.0, 2.0, 1.0);

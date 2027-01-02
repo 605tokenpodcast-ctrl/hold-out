@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { readdirSync, readFileSync } from 'node:fs';
-import { patch, SUN_ASKS } from '../src/kit';
+import { FLEET, patch, stillOf, SUN_ASKS } from '../src/kit';
 import { AIRED, BACK, BRIGHT, Frame, O, OCC } from '../src/frame';
 import { FELT, SUN, SUNNY, SunShade } from '../src/sunshade';
 import { shown } from '../src/tone';
@@ -77,5 +77,23 @@ describe('the sun\'s shadows', () => {
   it('between the shadows of clouds the sun is stronger than that day has on the whole, but no stronger than on a clear one (of which a windy day has about 0.7), and the day stays light', () => {
     const line = /return (\(1\.0 \+ .+?\)) \* \(1\.0 - uSunK\.z \* \(1\.0 - textureLod/.exec(SUNNY)![1], gap = run(`return ${line.replace(/(\d)\.0\b/g, '$1')};`, 'uSunK');
     for (const w of [0, 0.33, 0.47, 0.56]) { const g = gap({ z: 0.9, w }), day = g * (1 - 0.9 * w); expect(g).toBeGreaterThanOrEqual(1); expect(g).toBeLessThan(1 / 0.67); expect(day).toBeGreaterThan(0.68); }
+  });
+});
+
+describe('pictures laid over the ones before', () => {
+  /** A renderer that only notes what the camera was like as the world was drawn. */
+  const seen: number[][] = [], r = { toneMappingExposure: 1, getDrawingBufferSize: (v: THREE.Vector2) => v.set(200, 100), setRenderTarget() { /* */ }, render(_: unknown, C: THREE.Camera) { if (C instanceof THREE.PerspectiveCamera) seen.push([...C.projectionMatrix.elements]); } } as unknown as THREE.WebGLRenderer;
+  it('are each taken a part of a dot to one side, evenly all round, and the camera is as it was after every one', () => {
+    const C = new THREE.PerspectiveCamera(50, 2), was = [...C.projectionMatrix.elements], back = [...C.projectionMatrixInverse.elements], f = new Frame(), world = new THREE.Scene(); seen.length = 0;
+    for (let i = 0; i < 16; i++) { f.draw(r, world, C, null); expect(C.projectionMatrix.elements).toEqual(was); C.projectionMatrixInverse.elements.forEach((v, k) => { expect(v).toBeCloseTo(back[k], 9); }); }
+    const off = seen.map((e) => [(e[8] - was[8]) * 100, (e[9] - was[9]) * 50]); expect(off).toHaveLength(16); // (in dots)
+    for (const [x, y] of off) { expect(Math.abs(x)).toBeLessThanOrEqual(0.5); expect(Math.abs(y)).toBeLessThanOrEqual(0.5); }
+    for (const k of [0, 1]) { const mid = off.slice(0, 8).reduce((s, o) => s + o[k], 0) / 8; expect(Math.abs(mid)).toBeLessThan(0.08); } expect(new Set(off.map((o) => o.join())).size).toBe(8);
+    f.calmed = false; seen.length = 0; f.draw(r, world, C, null); expect(seen[0]).toEqual(was); f.dispose();
+  });
+  it('a leaf leaves the number alone that says what flies, a flake lowers it, and a picture of a tree still gets its own edges', () => {
+    const leaf = patch(new THREE.MeshLambertMaterial({ alphaTest: 0.4 }), { key: 'leaf', cut: true }), log = patch(new THREE.MeshLambertMaterial(), { key: 'log' });
+    expect([leaf.blending, leaf.blendSrc, leaf.blendDst, leaf.blendSrcAlpha, leaf.blendDstAlpha]).toEqual([THREE.CustomBlending, THREE.OneFactor, THREE.ZeroFactor, THREE.ZeroFactor, THREE.OneFactor]); expect(log.blending).toBe(THREE.NormalBlending); expect(stillOf(leaf).blending).toBe(THREE.NormalBlending);
+    expect([FLEET.blendSrc, FLEET.blendDst, FLEET.blendSrcAlpha, FLEET.blendDstAlpha]).toEqual([THREE.SrcAlphaFactor, THREE.OneMinusSrcAlphaFactor, THREE.ZeroFactor, THREE.OneMinusSrcAlphaFactor]);
   });
 });
