@@ -153,10 +153,13 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
       const img = sc.objImages.get(o.id);
       if (!img || !img.visible || img.alpha < 0.9) continue;
       const b = img.getBounds();
-      const c = client(b.centerX, b.bottom - b.height * 0.1);
-      if (c.x < 30 || c.x > r.width - 30 || c.y < 140 || c.y > r.height - 220) continue;
-      const on = [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]].every(([x, y]) => { const hit = sc.thingAt(c.x + x, c.y + y); return hit.kind === 'obj' && hit.id === o.id; });
-      if (on) out.push({ id: o.id, type: o.type, d, ...c });
+      // At the foot, or else further up: in a thicket the next tree's crown stands before every foot (map raven-island-27:5).
+      for (const up of [0.1, 0.2, 0.35, 0.5, 0.65]) {
+        const c = client(b.centerX, b.bottom - b.height * up);
+        if (c.x < 30 || c.x > r.width - 30 || c.y < 140 || c.y > r.height - 220) continue;
+        const on = [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]].every(([x, y]) => { const hit = sc.thingAt(c.x + x, c.y + y); return hit.kind === 'obj' && hit.id === o.id; });
+        if (on) { out.push({ id: o.id, type: o.type, d, ...c }); break; }
+      }
     }
     out.sort((a, b) => a.d - b.d);
     return out[0] ?? null;
