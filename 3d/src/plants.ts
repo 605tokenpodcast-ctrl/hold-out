@@ -21,6 +21,7 @@ import { DETAIL, model, modelReady, ranged, tiered, type Model } from './models'
 import { needleMat } from './needles';
 import { Felled, wayDown, type Fell, type Tree } from './felled';
 import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
+import { Roots } from './roots';
 import { BoulderSnow, capOf, heaped, type Boulders } from './rocks';
 import { heap, onGround, rockMat, scan, scanMat, scanned, type Lay, type Scan } from './scans';
 import type { Textures } from './paint';
@@ -237,8 +238,12 @@ export class Plants {
     this.makeSmall();
     this.makeBeyond();
     this.boulders = [...this.spots.values()].filter((sp) => sp.o.type === 'rocks' || sp.o.type === 'deadfall'); this.heaped = new BoulderSnow(land); this.group.add(this.heaped.mesh);
+    this.rooted = new Roots(land.relief, [...this.spots.values()].filter((sp) => isTree(sp.o.type) && sp.s > 0.72).map((sp) => ({ id: sp.o.id, x: sp.x / S, y: sp.z / S, r: 0.15 * Math.hypot(sp.m[0], sp.m[2]) })));
+    const over = this.inst(this.rooted.geo, this.mats.fell, 1, false); over.setMatrixAt(0, this.m.identity()); over.count = 1;
   }
   private boulders: Spot[]; private heaped: BoulderSnow;
+  /** Roots over the ground about the bigger trees (roots.ts), in the bark of a fallen log. */
+  private rooted: Roots;
   /** The boulders and fallen trees near enough for the snow on them to be a shape of its own, once it lies deep. */
   private snowy(px: number, py: number, as: (sp: Spot) => string | null): Boulders[] {
     if (heaped(U.snow.value) <= 0) return [];
@@ -701,7 +706,7 @@ export class Plants {
 
   /** Picks what to draw round the player (tiles), of what the camera can see. */
   update(px: number, py: number, yaw: number, dt: number, eye: Eye) {
-    this.fallStep(dt);
+    this.fallStep(dt); this.rooted.update(px, py, U.snow.value, this.clear.map((c) => ({ x: c.x / S, y: c.z / S, r: c.r / S })));
     const g = this.g, look = `${g.season}|${Math.round(U.snow.value * 20)}|${heaped(U.snow.value) > 0 && modelReady('logsnow')}`, at = this.at;
     // On a clear day every tree there is, however far off; in haze those it doesn't hide (it goes by depth, so it hides less at the sides).
     const R = this.lost > 55 ? 999 : Math.ceil(Math.max(this.lost * Math.hypot(1, eye.tan) + Math.hypot(px - eye.x, py - eye.y), eye.shade) / 3) * 3;
@@ -1001,7 +1006,7 @@ export class Plants {
     for (const { f } of this.falling) f.dispose(); this.falling = [];
     for (const k of this.kinds.values()) { for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); } if (k.far) { k.far.mesh.geometry.dispose(); (k.far.mesh.material as THREE.Material).dispose(); k.far.mesh.dispose(); k.far.rt.dispose(); } }
     for (const m of [...this.small, ...this.smallLow]) if (m) { m.geometry.dispose(); m.dispose(); }
-    this.mounds.dispose(); this.heaped.mesh.geometry.dispose(); onGround();
+    this.mounds.dispose(); this.heaped.mesh.geometry.dispose(); this.rooted.geo.dispose(); onGround();
     for (const m of this.beyond) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); }
     for (const m of Object.values(this.mats)) m.dispose();
   }
