@@ -227,6 +227,9 @@ def closed_in(names, reach, by, k0=.9, low=.45):
                 if hit is not None: s += 1 - hit / reach
             C[i] *= max(low, 1 - k0 * s / len(DIR))
 closed_in(['debris'], .22, ['debris', 'debrissticks', 'debrisboughs'], .7, .55); closed_in(['aframepoles', 'debrissticks'], .15, ['debris', 'debrisboughs', 'aframe', 'aframemore'], .6)
+# And so do the coals, the burnt logs and the ash of a fire (../camp/5_firebed.py, with its ring).
+fb = np.load(H0 + '/../camp/work/firebed.npz')
+for k in ('coals', 'brand1', 'brand2', 'ashbed'): raw[k] = [fb[f'{k}_{j}'] for j in 'VFTCN']
 raw['snowheap'] = [sh['V'], sh['F'], np.zeros((len(sh['V']), 2)), lin(sh['C']), sh['N']]
 for name, (V, F, T, C, N) in raw.items(): o = mesh(name, b(V), F, T, np.clip(C, 0, 1), None, b(N)); o.data.color_attributes.active_color = o.data.color_attributes['Col']; done[name] = o
 bpy.ops.object.select_all(action='SELECT'); bpy.ops.export_scene.gltf(filepath=OUT + 'roofs.glb', export_format='GLB', use_selection=True, export_yup=True, export_animations=False, export_materials='NONE', export_vertex_color='ACTIVE', export_active_vertex_color_when_no_material=True); SC['kind'] = str({k: v.kind for k, v in P.items()}); bpy.ops.wm.save_as_mainfile(filepath=WK + 'roofs.blend')

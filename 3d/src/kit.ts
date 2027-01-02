@@ -384,7 +384,7 @@ export type Stuff = THREE.Material | Grain;
 const grained = (m: Stuff): m is Grain => 'strip' in m;
 /** A number 0..1 from a place, so each log has its own part of the grain, the same every time. */
 const from = (a: V, k: number) => { const n = Math.sin(a[0] * 12.9 + a[1] * 78.2 + a[2] * 37.7 + k * 9.1) * 43758.5; return n - Math.floor(n); };
-type V = [number, number, number];
+export type V = [number, number, number];
 export const v3 = (a: V) => new THREE.Vector3(...a);
 
 /** Steel among painted colours: grey, and lighter than rubber. */
@@ -476,7 +476,7 @@ export class Build {
       if (HOME.has(mat)) { const says = new Uint8Array(mesh.geometry.attributes.position.count); let at = 0; for (const g of list) says.fill(g.userData.home as number, at, at += g.attributes.position.count); mesh.geometry.setAttribute('aHome', new THREE.BufferAttribute(says, 1, true)); }
       // Tarps among them: whose corners are whose (./pitched.ts moves them).
       { let at = 0; const hangs = []; for (const g of list) { if (g.userData.hangs) hangs.push({ ...g.userData.hangs, at }); at += g.attributes.position.count; } if (hangs.length) mesh.geometry.userData.hangs = hangs; }
-      mesh.castShadow = cast; mesh.receiveShadow = receive;
+      mesh.castShadow = cast && mat.depthWrite; mesh.receiveShadow = receive; // (what's only laid over the ground throws none)
       out.add(mesh);
     }
     return out;

@@ -338,7 +338,7 @@ describe('the camp', () => {
       const freed = new Set<string>(); for (const [k, q] of was) q.addEventListener('dispose', () => freed.add(k));
       const changed = (forced: boolean) => { camp.refresh(forced); const is = now(), fresh = [...is.keys()].filter((k) => !was.has(k)), left = [...was.keys()].filter((k) => !is.has(k)); for (const k of fresh) is.get(k)!.addEventListener('dispose', () => freed.add(k)); was = is; expect(left.every((k) => freed.has(k))).toBe(true); expect([...is.keys()].some((k) => freed.has(k))).toBe(false); return [fresh.length, left.length]; };
       expect(changed(true), 'nothing changed').toEqual([0, 0]);
-      const flame = camp.fires[0].flames[0]; s.structures[1].fuel = 20; let [fresh, left] = changed(false); expect(fresh).toBeGreaterThan(0); expect(fresh).toBeLessThan(5); expect(left).toBe(fresh); expect(camp.fires[0].flames[0], 'the same flame').toBe(flame);
+      const flame = camp.fires[0].flames[0]; s.structures[1].fuel = 20; let [fresh, left] = changed(false); expect(fresh).toBeGreaterThan(0); expect(fresh).toBeLessThan(6); expect(Math.abs(left - fresh), 'the one fire, with or without a log still in its bark').toBeLessThan(2); expect(camp.fires[0].flames[0], 'the same flame').toBe(flame);
       s.structures[1].fuel = 0; changed(false); expect(flame.mesh.visible).toBe(false); s.structures[1].fuel = 300; changed(false); expect(camp.fires[0].flames[0]).toBe(flame); expect(flame.mesh.visible).toBe(true);
       s.inv.log = 0; s.inv.stick = 0; [fresh, left] = changed(false); expect(fresh).toBe(0); expect(left).toBeGreaterThan(0);
       s.structures.splice(1, 1); changed(true); camp.animate(2, 0, puffs, puffs); expect(flame.mesh.parent, 'a cleared fire takes its flames with it').toBeNull(); camp.dispose();

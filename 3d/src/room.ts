@@ -31,6 +31,7 @@ import { aframeWithin, debrisWithin, type DenKit, floorWithin, MOUTH, outMat, ou
 import { Flame, PUFF, Puffs } from './fx';
 import { cutReady, gear, gearReady, type Gear, held, heldReady, laidReady, tool, toolsReady } from './gear';
 import { shorter, stacked } from './firewood';
+import { NARROW } from './firebed';
 import { hungClothes, hungFar, hungKey, hungNow, hungSteam, hungWisps } from './hung';
 import { steamTone } from './drying';
 import { DOORWAY, curtain, robe, swayOf } from './hides3d';
@@ -349,7 +350,7 @@ export class Room {
   refresh() {
     const g = this.g, s = g.s, inv = s.inv, f = this.fireOf(), has = (k: string) => s.kit.includes(k);
     const food = ['berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars'].map((k) => Math.min(3, Math.ceil(inv[k] ?? 0)));
-    const come = `${gearReady()}${toolsReady()}${laidReady()}${cutReady()}${heldReady()}${this.walled && `${shelterLook(this.st, 0).gaps}${this.black()},${tarStep(this.st)}`}`, green = Math.min(12, greenLogs(g)), birch = Math.min(green, Math.round(green * g.count('green_birch') / Math.max(1, greenLogs(g))));
+    const come = `${!!this.mats.fire}${gearReady()}${toolsReady()}${laidReady()}${cutReady()}${heldReady()}${this.walled && `${shelterLook(this.st, 0).gaps}${this.black()},${tarStep(this.st)}`}`, green = Math.min(12, greenLogs(g)), birch = Math.min(green, Math.round(green * g.count('green_birch') / Math.max(1, greenLogs(g))));
     const key = [f ? fireKey(f.fuel, f.coals) + woodKey(f) : '-', Math.min(12, timber(g)), green, birch, Math.min(8, g.count('stick')), food.join(''), hung(inv).map((x) => x.what).join(), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('robe') > 0, !!this.st.curtain, g.count('cordage') > 0, g.count('firstaid') > 0, lampOwned(g), (s.carved ?? []).join(), this.soot(), come, hungKey(f && hungNow(g))].join('|');
     if (key === this.key) return;
     if (this.come !== come && this.key) { dispose(this.shell); this.shell = this.build(); this.scene.add(this.shell); } // the shapes came, the chinking went or was seen to, or the hearth got sootier, while you were in here
@@ -358,7 +359,7 @@ export class Room {
     for (const c of [...this.stuff.children]) dispose(c);
     const M = this.mats, P = this.plan, b = new Build(), r = rand(this.st.id + 11), [bx, , bz] = P.bed, G = M.gear?.cool;
     if (f) {
-      const fb = new Build(); campfire(fb, M, f, true); const o = fb.group(false); o.position.set(P.fire[0], 0.02, P.fire[2]); o.scale.setScalar(0.92); this.stuff.add(o);
+      const fb = new Build(); campfire(fb, M, f, true, undefined, NARROW - 0.451 + P.round); const o = fb.group(false); o.position.set(P.fire[0], 0.02, P.fire[2]); o.scale.setScalar(0.92); this.stuff.add(o);
       if (f.fuel > 0) for (let i = 0; i < (this.film ? 2 : 3); i++) { const x = this.own.flame(i); x.mesh.position.set(P.fire[0] + [0, 0.13, -0.12][i], this.film ? 0.02 : 0.1, P.fire[2] + [0, 0.07, 0.05][i]); this.stuff.add(x.mesh); this.flames.push(x); }
     }
     // #292: your wet things on sticks by the hearth, clear of where you see to it from.

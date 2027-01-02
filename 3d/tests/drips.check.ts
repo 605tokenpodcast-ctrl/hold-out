@@ -6,7 +6,7 @@ import { SHELTER_TYPES } from '../../src/sim/data';
 import type { Structure } from '../../src/sim/state';
 import { Camp } from '../src/camp';
 import { Drips, boughTips, dripGap, type Hang } from '../src/drips';
-import { loadGear } from '../src/gear';
+import { loadGear, loadRaised } from '../src/gear';
 import type { Land } from '../src/land';
 import { loadModel, model } from '../src/models';
 import type { Textures } from '../src/paint';
@@ -45,7 +45,7 @@ describe('a thaw', () => {
   });
 
   it('hangs from the lip of every kind of shelter, once it is finished, with nothing under it', async () => {
-    await loadGear();
+    await loadGear(); await Promise.all([loadRaised(), loadModel('spruce'), loadModel('flora')]); // (as they're drawn once all has come)
     for (const type of SHELTER_TYPES) {
       const g = new Game(newGame('camp', 0, [])); g.s.inv = {};
       const st = { id: 900, type, x: Math.floor(g.s.x), y: Math.floor(g.s.y), progress: 9999, built: true, fuel: 0, lastCheck: 0 } as Structure; g.s.structures = [st];

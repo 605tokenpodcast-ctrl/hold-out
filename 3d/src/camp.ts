@@ -53,7 +53,8 @@ import { Sap, burnOf, freshLog, greenLogsOf, greenPile, gutter, lie, woodKey } f
 import { ChimneyFire, blackened, chimneySmoke, flueKey } from './chimney';
 import { FIRE_COLD, FireMarks, dawnAfter } from './firemarks';
 import { PotUse, fireSteam, sootOf, sootyPot } from './pot';
-import { LAID, rock, rockMat, scan, scanMat, type Scan } from './scans';
+import { LAID, rock, rockMat, scan, scanMat, scanned, type Scan } from './scans';
+import { NARROW, firebed, fireMats, strewn, type FireMats } from './firebed';
 import { bent, carvedMan } from './things';
 import cairns from './art/cairns.json';
 import { blockSpot, gentle, onSlope, stacked } from './firewood';
@@ -135,7 +136,7 @@ export function lipOf(type: string): V[] {
   const { half: w, near, far } = BODY[type] ?? BODY.aframe, z = -near, along = (n: number, at: (t: number) => V) => Array.from({ length: n }, (_, i) => at(i / (n - 1)));
   switch (type) {
     case 'leanto': return along(9, (t) => [w * (t * 2 - 1), 1.7, z - 0.07]); // the hem over its open side
-    case 'debris': return along(6, (t) => [0.45 * (t * 2 - 1), 1.24, z - 0.05]);
+    case 'debris': return [-1, 1].flatMap((s) => [[0.04, 1.1], [0.13, 1.01], [0.2, 0.91]].map(([x, y]): V => [s * x, y - 0.02, z - 0.02])); // the edge of its covering, down each side of the way in
     case 'quinzhee': return along(5, (t) => [0.3 * (t * 2 - 1), 0.82, z + 0.55]); // over the crawl-way in
     case 'cabin': return [-1, 1].flatMap((s) => along(12, (t): V => [s * (w + 0.48), 1.98, z + 0.42 - t * (far - near + 0.84)])); // the ends of its roof poles
     default: return [-1, 1].flatMap((s) => along(5, (t): V => { const k = (1 + t * 4) / 8; return [s * w * k, 2.35 * (1 - k) - 0.03, z + 0.17]; })); // the poles down each side of its mouth
@@ -150,7 +151,7 @@ export class CampMats {
   /** For the things built in Blender (gear.ts); null until they've come. */
   get gear() { if (!this.made && gearReady()) { this.made = gearMats(this.pit); this.all.push(...Object.values(this.made).map(homely)); } return this.made; }
   private edge: THREE.Material | null = null;
-  private pit: THREE.Texture;
+  private pit: THREE.Texture; private pics: Textures;
   /** For the pole lashings and the tools about a shelter, the same way (#204). */
   get tool() { if (!this.edge && toolsReady()) { this.edge = homely(toolMat('c-tools', true)); this.all.push(this.edge); } return this.edge; }
   private chopped: ReturnType<typeof iceMats> | null = null;
@@ -160,8 +161,12 @@ export class CampMats {
   get raised() { return raisedReady() ? this.ice : null; }
   private cover: { boughs: THREE.Material; bracken: THREE.Material } | null = null;
   /** For the loose boughs on the shelters and the bracken over a debris hut, once their shapes and both their pictures have come. */
+  /** What a fire's built of (firebed.ts), once its stones and coals have come. */
+  get fire() { if (!this.lit && this.laid && scanned()) { this.lit = fireMats(this.pics); this.all.push(...Object.values(this.lit).map(homely)); } return this.lit; }
+  private lit: FireMats | null = null;
   get laid() { if (!this.cover && laidReady()) { this.cover = { boughs: needleMat({ key: 'c-needles', cut: true }, true, true), bracken: rakedMat() }; this.all.push(...Object.values(this.cover).map(homely)); } return this.cover; }
   constructor(tex: Textures) {
+    this.pics = tex;
     this.pit = tex.stone;
     const lam = (o: THREE.MeshLambertMaterialParameters, key: string, snow = true, color?: string, hold?: string) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), { key, snow, cut: true, color, hold });
     // What's painted nearly black is indoors, where neither snow nor frost gets to it: you see in through a cabin's open door.
@@ -497,7 +502,7 @@ export class Camp {
   private build() {
     const g = this.g, s = g.s, cover = snowCover(g.season), M = this.mats, lamp = this.lampIn();
     const lit = this.fires; this.fires = []; this.pot = null; this.potBy = -1; this.targets = []; this.solids = []; this.hulls = []; this.vents = []; this.chimneys = []; this.lips = [];
-    const hidden = new Set<number>(), clear: Solid[] = [], gone = new Set(this.parts.keys()), come = `${M.gear ? 'm' : ''}${M.tool ? 't' : ''}`, set = M.ice ? 'i' : '', up = M.raised ? 'r' : '', over = `${M.laid ? 'l' : ''}${frontReady() ? 'f' : ''}`; // the models from Blender change most things as they come
+    const hidden = new Set<number>(), clear: Solid[] = [], gone = new Set(this.parts.keys()), come = `${M.fire ? 'F' : ''}${M.gear ? 'm' : ''}${M.tool ? 't' : ''}`, set = M.ice ? 'i' : '', up = M.raised ? 'r' : '', over = `${M.laid ? 'l' : ''}${frontReady() ? 'f' : ''}`; // the models from Blender change most things as they come
     const put: Put = (name, look, make, x, y, z, rot = 0) => {
       const now = `${look}|${come}`; let p = this.parts.get(name); gone.delete(name);
       if (p?.look !== now) { if (p) { this.tarps.drop(p.o); dispose(p.o); } const b = new Build(); make(b); this.parts.set(name, p = { look: now, o: b.group() }); this.group.add(p.o); this.tarps.hang(p.o, pace.level > 1 ? 2 : 1); }
@@ -547,7 +552,7 @@ export class Camp {
       if (st.type === 'campfire') {
         if (inHearth(g, st)) continue;
         const [ox, oz] = this.laid(st), fx = cx + ox, fz = cz + oz, fy = ox || oz ? this.land.relief.at(fx / S, fz / S) : y;
-        put(`st${st.id}`, `campfire${!st.built ? '' : st.fuel > 0 ? `lit${fireTier(st.fuel)}${woodKey(st)}` : coalStep(st.coals)}`, (b) => campfire(b, M, st), fx, fy, fz, st.id);
+        put(`st${st.id}`, `campfire${!st.built ? '' : st.fuel > 0 ? `lit${fireTier(st.fuel)}${woodKey(st)}` : coalStep(st.coals)}`, (b) => campfire(b, M, st, false, (lx, lz) => { const c = Math.cos(st.id), k = Math.sin(st.id); return this.land.relief.at((fx + lx * c + lz * k) / S, (fz - lx * k + lz * c) / S) - fy; }), fx, fy, fz, st.id);
         this.solids.push({ x: fx, z: fz, r: 0.62 }); clear.push({ x: fx, z: fz, r: 1.3 }); target(0.55, 0.7, fx, fz);
         if (st.built) this.fires.push(this.fire(st, new THREE.Vector3(fx, fy, fz)));
         continue;
@@ -780,9 +785,10 @@ export class Camp {
     if (fire && bones) put('bones', bones, (b) => { for (let i = 0; i < bones * 3; i++) { const a = 0.6 + i * 0.5; b.log(M.plain, [Math.cos(a) * 0.95, 0.03, Math.sin(a) * 0.95], [Math.cos(a) * 0.95 + 0.17, 0.035, Math.sin(a) * 0.95 + 0.06], 0.011, '#e7e0cf', 0.005, 5); } }, fire.at.x, fire.at.y, fire.at.z);
     const kettle = M.scan;
     if (fire && kettle && s.kit.includes('pot')) {
-      // Drawn in close, into a gap between the stones: there are two wide enough (`STONES`), and it's the one away from where the carved man stands.
-      const [a, soot] = [[4.4, 1.31].map((q) => q - fire.st.id * 2.7).find((q) => Math.hypot(Math.cos(q) * POT - 0.75, Math.sin(q) * POT - 0.4) > 0.45)!, this.soot()];
-      this.pot = new THREE.Vector3(fire.at.x + Math.cos(a) * POT, fire.at.y, fire.at.z + Math.sin(a) * POT); this.potBy = fire.st.id; put('pot', soot, (b) => b.add(kettle, sootyPot(soot)), this.pot.x, this.pot.y, this.pot.z, a); }
+      // Drawn in close against the stones where they're narrow: there are two places, and it's the one away from where the carved man stands.
+      const [a, soot] = [[NARROW, 4.5].map((q) => q - fire.st.id * 2.7).find((q) => Math.hypot(Math.cos(q) * POT - 0.75, Math.sin(q) * POT - 0.4) > 0.45)!, this.soot()];
+      // On the ground where it stands: on a slope it was buried to its lid.
+      const px = fire.at.x + Math.cos(a) * POT, pz = fire.at.z + Math.sin(a) * POT; this.pot = new THREE.Vector3(px, this.land.relief.at(px / S, pz / S) + 0.01, pz); this.potBy = fire.st.id; put('pot', soot, (b) => b.add(kettle, sootyPot(soot)), this.pot.x, this.pot.y, this.pot.z, a); }
     if (companion(g)) {
       const homes = s.structures.filter((h) => h.built && SHELTER_TYPES.includes(h.type)), near = (f: Fire) => Math.min(99, ...homes.map((h) => Math.hypot(h.x - f.st.x, h.y - f.st.y)));
       const f = [...this.fires].sort((a, b) => near(a) - near(b))[0];
@@ -920,51 +926,26 @@ const LOAD = { logs: 0, sticks: 0, bundles: 1, bags: 1, meat: 0, stiff: false, r
 const DIES = { flames: 1.5, smoke: 6 };
 /** What's left where you put one out: the scorched ground with its ash, laid over how that lies (`on`), the black ends of its wood and the stones of its ring, all kicked about. */
 function scattered(b: Build, M: CampMats, seed: number, on: (x: number, z: number) => number) {
-  const r = rand(seed * 17 + 3), R = 1.3, g = new THREE.RingGeometry(0.001, R, 30, 9).rotateX(-Math.PI / 2), p = g.attributes.position, col = new Float32Array(p.count * 3), G = M.gear;
+  const r = rand(seed * 17 + 3), R = 1.3, g = new THREE.RingGeometry(0.001, R, 30, 9).rotateX(-Math.PI / 2), p = g.attributes.position, col = new Float32Array(p.count * 3), ends: [V, V][] = [];
   for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), d = Math.hypot(x, z) || 1; p.setY(i, on(x, z) + 0.018); col.set([Math.min(1, d / R), 0.5 + x / d / 2, 0.5 + z / d / 2], i * 3); }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); b.add(M.scorch, g);
   // The ends that hadn't burned: near the middle for the most part, one or two sent further.
   for (let i = 0; i < 6; i++) {
     const a = i * 2.4 + r(), d = 0.12 + 0.62 * r() ** 1.4 + (i === 4 ? 0.3 : 0), t = r() * 6.283, l = 0.09 + r() * 0.12, x = Math.cos(a) * d, z = Math.sin(a) * d, end = (s: number): V => [x + Math.cos(t) * l * s, on(x + Math.cos(t) * l * s, z + Math.sin(t) * l * s) + 0.035, z + Math.sin(t) * l * s];
-    if (G) b.add(G.cold, gear('brand'), new THREE.Color(0.4, 0.8, 1), between(new THREE.Vector3(...end(-1)), new THREE.Vector3(...end(1)), 0.235, 0.75 + r() * 0.3)); else b.log(M.wood, end(-1), end(1), 0.04, '#241e1a', 0.028, 7);
+    if (M.fire) ends.push([end(-1), end(1)]); else b.log(M.wood, end(-1), end(1), 0.04, '#241e1a', 0.028, 7);
   }
-  if (G) { b.add(G.cold, strewn(gear('ring'), r, on)); return; }
+  if (M.fire) { strewn(b, M.fire, r, on, ends); return; }
   for (let i = 0; i < 9; i++) {
     const a = (i + 0.7 * (r() - 0.5)) / 9 * 6.283, d = 0.56 + 0.42 * r() ** 1.6, x = Math.cos(a) * d, z = Math.sin(a) * d;
     stone(b, M.rock, i * 3 + 1, [x, on(x, z) + 0.035, z], [0.23 + 0.09 * r(), 0.15 + 0.05 * r(), 0.2 + 0.05 * r()], ['#3d3a37', '#565149', '#2f2c2a'][i % 3], [0.5 * (r() - 0.5), r() * 6, 0.5 * (r() - 0.5)]);
   }
 }
-/** Where one stone of the ring built in Blender ends and the next begins, in degrees round it. */
-const STONES = [16, 36, 66, 76, 106, 136, 156, 187, 211, 246, 281, 297, 311, 346];
-/** Those stones knocked out of their ring, most of them hardly shifted and one or two sent a foot away, and none of the ash that lay between them. */
-function strewn(ring: THREE.BufferGeometry, r: () => number, on: (x: number, z: number) => number) {
-  const p = ring.attributes.position, uv = ring.attributes.uv, n = ring.attributes.normal, ix = ring.index!.array, P: number[] = [], N: number[] = [], T: number[] = [], v = new THREE.Vector3();
-  const to = STONES.map((from, i) => {
-    const a = (from + (STONES[(i + 1) % STONES.length] - from + 360) % 360 / 2) * Math.PI / 180, out = 0.02 + 0.27 * r() ** 3, round = (r() - 0.5) * 0.12, x = Math.cos(a) * 0.57, z = Math.sin(a) * 0.57, X = Math.cos(a + round) * (0.57 + out), Z = Math.sin(a + round) * (0.57 + out);
-    return { mid: new THREE.Vector3(x, 0.05, z), at: new THREE.Vector3(X, 0.045 + on(X, Z), Z), turn: new THREE.Quaternion().setFromEuler(new THREE.Euler((r() - 0.5) * (0.2 + out), (r() - 0.5) * (0.3 + 3 * out), (r() - 0.5) * (0.2 + out))) };
-  });
-  for (let i = 0; i < ix.length; i += 3) {
-    const x = (p.getX(ix[i]) + p.getX(ix[i + 1]) + p.getX(ix[i + 2])) / 3, z = (p.getZ(ix[i]) + p.getZ(ix[i + 1]) + p.getZ(ix[i + 2])) / 3; if (Math.hypot(x, z) < 0.42) continue;
-    const a = (Math.atan2(z, x) * 180 / Math.PI + 360) % 360; let k = STONES.length - 1; for (let q = 0; q < STONES.length; q++) if (a >= STONES[q]) k = q;
-    const { mid, at, turn } = to[k]; for (let q = 0; q < 3; q++) { const o = ix[i + q]; v.fromBufferAttribute(p as THREE.BufferAttribute, o).sub(mid).applyQuaternion(turn).add(at); P.push(v.x, v.y, v.z); v.fromBufferAttribute(n as THREE.BufferAttribute, o).applyQuaternion(turn); N.push(v.x, v.y, v.z); T.push(uv.getX(o), uv.getY(o)); }
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex([...Array(P.length / 3).keys()]); return g;
-}
 /** `indoors`: no snow falls there, so its logs can have real bark on. */
-export function campfire(b: Build, M: CampMats, st: Structure, indoors = false) {
+export function campfire(b: Build, M: CampMats, st: Structure, indoors = false, on: Foot = () => 0, turn = st.id * 1.7) {
   if (!st.built) { for (let i = 0; i < 4; i++) b.log(M.bark, [-0.3 + i * 0.18, 0.04, -0.3], [-0.25 + i * 0.18, 0.06, 0.32], 0.03, WOOD); return; }
-  const burning = st.fuel > 0, coals = coalStep(st.coals), n = burning ? 3 + fireTier(st.fuel) : coals ? 2 : 1, G = M.gear, green = greenLogsOf(st, n);
-  for (let i = 0; i < green.spruce + green.birch; i++) freshLog(b, indoors ? M.bark : M.cut, M.cut, n - 1 - i, i < green.birch, 0.056, G ? 0.03 : 0); // the last put on, uppermost
-  if (G) {
-    const big = burning ? 1 : 0.5 + coals * 0.14;
-    b.add(burning ? G.ring : G.cold, gear('ring'), 0xffffff, trs([0, -0.005, 0], [0, st.id * 1.7, 0]));
-    if (burning || coals) b.add(G.hot, gear('coals'), 0xffffff, trs([0, 0.025, 0], [0, st.id, 0], [big, 0.6 + 0.4 * big, big]));
-    for (let i = 0; i < n; i++) {
-      const [p, q] = lie(i); p[1] += 0.03; q[1] += 0.03;
-      b.add(burning || coals ? G.hot : G.cool, gear('brand'), burning || coals ? 0xffffff : new THREE.Color(0.4, 0.8, 1), between(new THREE.Vector3(...p), new THREE.Vector3(...q), 0.235, 1 - i * 0.05));
-    }
-    return;
-  }
+  const burning = st.fuel > 0, coals = coalStep(st.coals), n = burning ? 3 + fireTier(st.fuel) : coals ? 2 : 1, green = greenLogsOf(st, n);
+  for (let i = 0; i < green.spruce + green.birch; i++) freshLog(b, indoors ? M.bark : M.cut, M.cut, n - 1 - i, i < green.birch, 0.056, M.fire ? 0.03 : 0); // the last put on, uppermost
+  if (M.fire) { firebed(b, M.fire, { hot: burning ? 1 : coals ? 0.3 + coals * 0.14 : 0, burning, n, on, indoors, turn }); return; }
   for (let i = 0; i < 11; i++) { const a = i / 11 * 6.283; stone(b, M.rock, i * 3 + 1, [Math.cos(a) * (0.52 + 0.03 * Math.sin(i * 5)), 0.055, Math.sin(a) * (0.52 + 0.03 * Math.sin(i * 5))], [0.29 + 0.05 * Math.sin(i * 7), 0.2 + 0.04 * Math.cos(i * 3), 0.23], ['#5f5b56', '#76716a', '#4c4945'][i % 3], [0, i * 2.4, 0]); }
   // Ash, pale in the middle and black toward the stones.
   const ash = new THREE.CircleGeometry(0.5, 18, 0, 6.2832), ring = ash.attributes.position, col = new Float32Array(ring.count * 3);
@@ -1521,8 +1502,8 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     return;
   }
   if (type === 'quinzhee') {
-    if (done && M.gear) {
-      const heap = sagIn(M.laid ? laid('snowheap') : gear('quinzhee'), zm, sag), c = heap.attributes.color, snow = new THREE.Color(SNOW); for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * snow.r, c.getY(i) * snow.g, c.getZ(i) * snow.b);
+    if (done && M.laid) {
+      const heap = sagIn(laid('snowheap'), zm, sag), c = heap.attributes.color, snow = new THREE.Color(SNOW); for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * snow.r, c.getY(i) * snow.g, c.getZ(i) * snow.b);
       const hp = heap.attributes.position; for (let i = 0; i < hp.count; i++) hp.setY(i, settled(hp.getY(i), ground(hp.getX(i), hp.getZ(i)))); // its foot goes down with the ground
       b.add(M.heap, heap); b.add(M.void, new THREE.CircleGeometry(0.5, 20, 0, Math.PI).scale(1, 1.2, 1), lit ? '#5a2c10' : '#0a1018', trs([0, -0.05, z0 - (lit ? 0.9 : 0.6)]));
       // Sticks pushed in from outside, all to one length: hollowing it out, you stop where you meet their ends. Nobody pulls them out again.
