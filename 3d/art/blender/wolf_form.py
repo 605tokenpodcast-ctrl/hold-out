@@ -112,7 +112,10 @@ def col_wolf(p, n):
     for a_, b_ in ((-0.165, 0.008), (-0.178, 0.0135), (-0.15, 0.0145), (-0.163, 0.02)): c = lay(c, '#6a5d52', hd * bump(np.hypot(oz - a_, low - b_), 0, 0.0022) * step(0.015, 0.025, qx) * 0.45)       # where the whiskers grow
     c = lay(c, '#171210', step(1.12, 0.98, np.sqrt((ox_ / 0.0225) ** 2 + ((oy - W_NOSE[1]) / 0.0165) ** 2 + ((oz - W_NOSE[2]) / 0.0165) ** 2)) * 0.94)
     grey = (c * [0.3, 0.55, 0.15]).sum(1)[:, None]; c = grey + (c - grey) * (0.66 + 0.2 * hd + 0.14 * leg)[:, None]         # a grey wolf: nearer to grey than buff
-    c = c * (1 - 0.15 * step(0.42, 0.72, (c * [0.3, 0.55, 0.15]).sum(1)))[:, None]                            # cream, not white: paler than this, the legs and the belly burn out in autumn's low sun
+    # Measured on a photograph of one in the sun: its flank is a third as light as its belly and legs, grizzled, and those are no lighter than gravel.
+    side = body * step(0.5, 0.64, y + 0.03 * w) * step(-0.18, -0.05, z + 0.3 * (y - 0.75) + 0.03 * s1); c = c * (1 - side * np.clip(0.24 + 0.08 * s2 + 0.05 * s1, 0.05, 0.45))[:, None]
+    white = step(-0.3, -0.44, z + 0.03 * w) * step(0.1, -0.3, ny + 0.2 * w2)                                      # but its throat and cheeks stay whiter than the rest
+    c = c * ((0.9 + 0.1 * white) * (1 - 0.27 * (1 - 0.8 * white) * step(0.36, 0.7, (c * [0.3, 0.55, 0.15]).sum(1))))[:, None]      # cream, not white: paler than this, the legs and the belly burn out in autumn's low sun
     return patchy(p, c, 13, 0.08)
 def col_wolf_ear(p, n):
     """Tan behind and dark along the edge, full of pale hair inside with the skin showing dark deep down."""
