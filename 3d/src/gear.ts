@@ -1,15 +1,14 @@
 /**
- * What lies about a camp or is set in the ice, built in Blender (../art/blender/camp_forms.py, ice/): the fire's ring and coals, bedding, food hung up, a hide,
+ * What lies about a camp or is set in the ice, built in Blender (../art/blender/camp_forms.py, ice/): bedding, food hung up, a hide,
  * laid stone and the snow shelter. All but the snow share one picture. They come once a run is under way; until then, or if they
  * can't, callers draw their own.
  */
 import * as THREE from 'three';
-import { FIRE_COLD } from './firemarks';
 import { Build, STEEL, patch } from './kit';
 import { loadModel, model, picture, relief } from './models';
 import { RIMED } from './rime';
 
-export type Gear = 'ring' | 'coals' | 'brand' | 'bag' | 'blanket' | 'pad' | 'sack' | 'snowshoe' | 'fishdry' | 'strip' | 'strip2' | 'fishraw' | 'joint' | 'hide' | 'hearth' | 'chimney' | 'quinzhee';
+export type Gear = 'bag' | 'blanket' | 'pad' | 'sack' | 'snowshoe' | 'fishdry' | 'strip' | 'strip2' | 'fishraw' | 'joint' | 'hide' | 'hearth' | 'chimney';
 export const loadGear = () => loadModel('camp');
 export const gearReady = () => !!model('camp');
 
@@ -58,7 +57,7 @@ export const raised = (name: Raised) => copy('stores', name);
  * off once it's worn) and a cabin's, and the poles that hold the A-frame's down; a debris hut's heap of leaves and earth with its way in, and the boughs, sticks and dead
  * bracken over it; a bed of boughs, 1.5 m by 1.9; and a snow shelter's heap. The boughs are on the trees' picture and the bracken on the plants', so they're there only with those.
  */
-export type Laid = 'aframe' | 'aframemore' | 'aframepoles' | 'debris' | 'debrisboughs' | 'debrissticks' | 'debrisleaves' | 'debrispokes' | 'debrisbrush' | 'debrisproud' | 'bed' | 'snowheap';
+export type Laid = 'aframe' | 'aframemore' | 'aframepoles' | 'debris' | 'debrisboughs' | 'debrissticks' | 'debrisleaves' | 'debrispokes' | 'debrisbrush' | 'debrisproud' | 'bed' | 'snowheap' | 'coals' | 'brand1' | 'brand2' | 'ashbed';
 export const laidReady = () => !!model('roofs') && !!model('spruce') && !!model('flora');
 export const laid = (name: Laid) => copy('roofs', name);
 /** Firewood (../art/blender/wood), on the camp's own timber: round, split once and split twice, each running along z about its own middle; the block it's split on, the chips round that, and a heap of dead sticks, all standing on the ground. How it's laid: firewood.ts. */
@@ -118,7 +117,7 @@ const TAR = `
       #if NUM_POINT_LIGHTS > 0
         if (vColor.r < 0.085) { vec3 to = normalize(vViewPosition), way = pointLights[0].position + vViewPosition; float far = length(way), wink = max(0.0, dot(normal, normalize(way / far + to))); wink *= wink; wink *= wink; wink *= wink; outgoingLight += min(pointLights[0].color.r / (1.0 + far * far), 5.0) * vec3(1.0, 0.56, 0.27) * (0.012 * wink + 0.1 * wink * wink * wink * wink) * smoothstep(0.085, 0.05, vColor.r); }
       #endif`;
-/** `cool`: everything as it is; `stone`: the same, with a rock's own pits and specks close to, from its photo; `ring`: that by a burning fire; `hot`: charcoal, alight wherever its cracks are painted orange. */
+/** `cool`: everything as it is; `stone`: the same, with a rock's own pits and specks close to, from its photo. (A fire's own ring, ash and coals: firebed.ts.) */
 export function gearMats(rock: THREE.Texture) {
   const mat = () => new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('camp'), ...relief('camp_n') });
   const pits = { uniforms: { uStone: { value: rock } }, pars: 'uniform sampler2D uStone;', color: `{
@@ -132,10 +131,5 @@ export function gearMats(rock: THREE.Texture) {
     food: patch(mat(), { key: 'gear-food', snow: true, lie: [0.5, 0.95], hold: 0.85, cut: true, shine: { wet: 0.7 }, ...RIMED }),
     // Only the cabin's: no snow stays where the smoke comes out and has blackened it.
     stone: patch(mat(), { key: 'gear-stone', snow: true, lie: [0.5, 0.95], hold: '0.85 * smoothstep(0.3, 0.85, vColor.r)', cut: true, shine: { wet: 0.8, grain: 0.007 }, ...pits, glow: TAR }),
-    /** The ring of a fire that's out, and its ash. */
-    cold: patch(mat(), { key: 'gear-cold', cut: true, shine: { wet: 0.8, grain: 0.007 }, uniforms: { ...pits.uniforms, ...FIRE_COLD.uniforms }, pars: pits.pars + FIRE_COLD.pars, color: pits.color + FIRE_COLD.color }),
-    /** Stones round a fire that's burning: the lit ground throws some of its light back at their dark sides. No snow lies on them. */
-    ring: patch(mat(), { key: 'gear-ring', cut: true, shine: { wet: 0.8, grain: 0.007 }, ...pits, glow: 'outgoingLight += diffuseColor.rgb * vec3(0.3, 0.12, 0.035);' }),
-    hot: patch(mat(), { key: 'gear-hot', cut: true, color: 'float ember = smoothstep(0.03, 0.16, diffuseColor.r - diffuseColor.b * 1.6); diffuseColor.rgb *= 0.3;', glow: '{ float f = 0.35 + 0.65 * vnoise(vWP.xz * 13.0 + vec2(uTime * 0.5, vWP.y * 11.0 - uTime * 0.3)); outgoingLight += vec3(3.0, 0.62, 0.07) * ember * f; }' }),
   };
 }
