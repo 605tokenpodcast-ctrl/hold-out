@@ -78,7 +78,7 @@ export function stirred(near: Lain[], x: number, z: number, way: number[]): numb
 }
 
 /** Tiles to a side of the pieces they're laid together in. */
-const PIECE = 8;
+const PIECE = 5;
 interface Piece { list: Lain[]; mesh: THREE.Mesh | null; x: number; z: number; far: number }
 export class Stones {
   readonly group = new THREE.Group();
@@ -95,7 +95,7 @@ export class Stones {
     const g = heap(lay, p.list.map((s) => (s.wide < 0.22 ? 1 : s.wide < 0.3 ? 0.5 : 0))), at = g.attributes.position, over = new Float32Array(at.count); // how far each corner stands over the water, which wets it
     for (let c = 0; c < at.count; c++) over[c] = at.getY(c) - this.level((at.getX(c) + p.x) / S, (at.getZ(c) + p.z) / S); g.setAttribute('aOver', new THREE.BufferAttribute(over, 1)); g.computeBoundingSphere();
     p.mesh = new THREE.Mesh(g, this.mat); p.mesh.position.set(p.x, 0, p.z); p.mesh.castShadow = p.mesh.receiveShadow = true;
-    this.group.add(ranged(p.mesh, () => Math.max(DETAIL.least, p.far > 42 ? 2 : p.far > 20 ? 1 : 0), 2));
+    this.group.add(ranged(p.mesh, () => Math.max(DETAIL.least, p.far > 22 ? 2 : p.far > 8 ? 1 : 0), 2));
   }
   private lift(p: Piece) { p.mesh?.geometry.dispose(); p.mesh?.removeFromParent(); p.mesh = null; }
   /** Each frame: how finely each piece is drawn goes by how far it is from the eye. They're laid as you come near, one at a time, and taken up well behind you. */
@@ -104,7 +104,7 @@ export class Stones {
     if (!this.made && scanned()) { this.made = true; for (const p of this.parts) this.lift(p); } // laid again once the scanned shapes have come
     let next: Piece | null = null; const to = Math.min(far, [90, 70, 32][DETAIL.least]);
     for (const p of this.parts) {
-      p.far = Math.max(0, Math.hypot(p.x - eye.x, p.z - eye.z) - PIECE * S * 0.6);
+      p.far = Math.hypot(Math.max(0, Math.abs(p.x - eye.x) - PIECE * S / 2), Math.max(0, Math.abs(p.z - eye.z) - PIECE * S / 2));
       if (p.mesh) { p.mesh.visible = p.far < to; p.mesh.castShadow = p.far < 20 && DETAIL.least < 2; if (p.far > 130) this.lift(p); } else if (p.far < to) { if (p.far < 24) this.lay(p); else if (!next || p.far < next.far) next = p; }
     }
     if (next) this.lay(next);

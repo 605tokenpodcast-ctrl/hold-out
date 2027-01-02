@@ -12,6 +12,7 @@ import { mossClump, mossShowing } from '../../src/game/art/moss';
 import { groundLookFor } from '../../src/game/art/ground';
 import { Build, S, U, clamp, dispose, ease, mix, patch, rand, shadeOf, trs, type Patch } from './kit';
 import type { Land } from './land';
+import { Mounds, moundsOn, type Mound } from './mounds';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
@@ -95,9 +96,9 @@ const FOOTING: Record<string, [number, number, number]> = { spruce: [0.95, 0.95,
 
 /** Boulders as they lie: a big one, one or two leaning on it, and bits that broke off (metres). You're kept 0.62 m from their middle, so the big ones stay about that wide. */
 export const BOULDERS: Lay[][] = [
-  [['big1', [0, 0, 0], 0.86, 0.4, '#827e77'], ['mid2', [-0.86, 0, 0.46], 0.78, 1.2, '#8a857c'], ['mid3', [0.78, -0.06, 0.62], 0.52, 3.9, '#7a756d'], ['small1', [0.42, 0, 0.98], 0.62, 2, '#77736c'], ['small2', [-0.52, 0, -0.88], 0.62, 0.3, '#8a857d'], ['small3', [0.98, 0, -0.34], 0.46, 4, '#7d7973'], ['small1', [-1.12, 0, -0.18], 0.36, 5.2, '#86817a']],
-  [['big2', [0, 0, 0], 0.98, 0, '#858079'], ['mid1', [0.78, -0.02, 0.44], 0.80, 2.2, '#7b7771'], ['mid3', [-0.74, 0, -0.50], 0.72, 0.7, '#8a867e'], ['small3', [-0.66, 0, 0.66], 0.72, 3, '#76726b'], ['small1', [0.56, 0, -0.90], 0.60, 5, '#8c877f'], ['small2', [1.18, 0, -0.16], 0.40, 1.1, '#807b74'], ['small3', [0.06, 0, 1.10], 0.34, 0.4, '#85807a']],
-  [['big3', [0, 0, 0], 0.90, 0.9, '#807c75'], ['mid3', [0.76, 0, -0.54], 0.84, 2.4, '#868179'], ['mid2', [-0.78, -0.03, -0.36], 0.66, 4.2, '#7a766f'], ['small2', [0.34, 0, 0.90], 0.72, 1, '#8a857d'], ['small1', [-0.80, 0, 0.56], 0.66, 2.6, '#7d7972'], ['small3', [0.96, 0, 0.42], 0.42, 5.5, '#77726b'], ['small2', [-0.20, 0, -1.06], 0.38, 3.3, '#88837b']],
+  [['big1', [0, -0.17, 0], 0.92, [0.15, 0.4, 0.12], '#827e77'], ['mid2', [-0.86, 0, 0.46], 0.78, 1.2, '#8a857c'], ['mid3', [0.78, -0.06, 0.62], 0.52, 3.9, '#7a756d'], ['small1', [0.42, 0, 0.98], 0.62, 2, '#77736c'], ['small2', [-0.52, 0, -0.88], 0.62, 0.3, '#8a857d'], ['small3', [0.98, 0, -0.34], 0.46, 4, '#7d7973'], ['small1', [-1.12, 0, -0.18], 0.36, 5.2, '#86817a']],
+  [['big2', [0, 0, 0], 0.98, 0, '#858079'], ['mid1', [0.78, -0.02, 0.44], 0.80, 2.2, '#7b7771'], ['mid3', [-0.74, -0.13, -0.50], 0.72, [0.2, 0.7, -0.5], '#8a867e'], ['small3', [-0.66, 0, 0.66], 0.72, 3, '#76726b'], ['small1', [0.56, 0, -0.90], 0.60, 5, '#8c877f'], ['small2', [1.18, 0, -0.16], 0.40, 1.1, '#807b74'], ['small3', [0.06, 0, 1.10], 0.34, 0.4, '#85807a']],
+  [['big2', [0, -0.1, 0], 1.04, [0.12, 3.0, 0.06], '#807c75'], ['mid3', [0.76, -0.15, -0.54], 0.84, [0.2, 2.4, -0.5], '#868179'], ['mid2', [-0.78, -0.03, -0.36], 0.66, 4.2, '#7a766f'], ['small2', [0.34, -0.043, 0.90], 0.72, [-0.5, 1, 0.5], '#8a857d'], ['small1', [-0.80, 0, 0.56], 0.66, 2.6, '#7d7972'], ['small3', [0.96, 0, 0.42], 0.42, 5.5, '#77726b'], ['small2', [-0.20, 0, -1.06], 0.38, 3.3, '#88837b']],
 ];
 /** Loose stones a stride across: broken ones on bare rock, and ones the water has rounded along the shore. */
 export const SHARDS: Lay[] = [['small1', [0, 0, 0], 0.62, 0.4, '#c9c4bb'], ['small3', [0.40, 0, 0.22], 0.42, 2, '#b5b0a7'], ['small2', [-0.34, 0, 0.30], 0.38, 4, '#bdb7ac'], ['small3', [0.10, 0, -0.44], 0.26, 1, '#a7a299'], ['small1', [-0.42, 0, -0.26], 0.22, 5, '#c4bcb0']];
@@ -314,9 +315,8 @@ export class Plants {
   private drifts: THREE.InstancedMesh[] = []; private fields = new Map<number, Float32Array[]>(); private fieldKey = '';
   /** Whether one of the small kinds is low brush. */
   private brush(kind: number) { return this.more > 0 && kind >= this.more + 6 && kind <= this.more + 8; }
-  /** Snow lying over what's buried in the woods, drawn as the ground itself is, so it runs into it without an edge: the last of the small kinds. */
-  private mound = -1;
-  private addMounds() { this.mound = this.small.length; this.small.push(this.inst(snowMound(), this.land.ground, 420, false, 5)); this.smallLow.push(null); }
+  /** Snow lying over what's buried in the woods, drawn as the ground itself is, so it runs into it without an edge. */
+  private mounds!: Mounds; private heaps = new Map<number, Float32Array>();
   /** The same for a slow connection as `lateSpruce`: they take over once they're in. */
   private lateFlora() {
     if (this.mats.spray || !floraReady()) return;
@@ -325,8 +325,7 @@ export class Plants {
     for (const k of was.values()) for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
     this.makeFlora();
     for (const [n, k] of was) if (k.far) { const f = this.kinds.get(n)!.far!; f.mesh.geometry.dispose(); (f.mesh.material as THREE.Material).dispose(); f.mesh.dispose(); f.mesh.removeFromParent(); f.rt.dispose(); this.kinds.get(n)!.far = k.far; }
-    for (const m of this.small.splice(this.mound, 1)) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); } this.smallLow.splice(this.mound, 1);
-    this.floraSmall(); this.addMounds(); this.blocks.clear();
+    this.floraSmall(); this.blocks.clear();
     this.baked = this.key = this.smallKey = this.blazeKey = '';
   }
 
@@ -381,7 +380,7 @@ export class Plants {
       this.smallLow.push(this.inst(litter(true), M.bits, 260, false, 1), this.inst(old(true), M.bits, 40, false, 1));
     }
     if (M.spray) this.floraSmall();
-    this.addMounds();
+    this.mounds = new Mounds(this.land.ground); this.group.add(this.mounds.mesh);
   }
 
   /** The first five of the small kinds as made in code: grass, moss, dead ferns, young spruce and loose stones, for a run that starts before the ones built in Blender are in. */
@@ -778,15 +777,16 @@ export class Plants {
     const R = 15, out = this.small, low = this.smallLow, leaves = this.more > 0 && DETAIL.least > 1 ? this.more + 4 : -1; // slow devices leave out the fallen leaves too far off to tell one from the next
     for (const m of [...out, ...low]) if (m) m.count = 0;
     // Nearest first: where there's more than can be drawn, it's the far edge that goes without. (In wide meadows it was the ground at your feet.)
-    const blocks: [number, Float32Array[]][] = [];
+    const blocks: [number, Float32Array[], Float32Array?][] = [];
     for (let by = Math.floor((py - R) / 4); by <= (py + R) / 4; by++) for (let bx = Math.floor((px - R) / 4); bx <= (px + R) / 4; bx++) {
       const d = Math.hypot(bx * 4 + 2 - px, by * 4 + 2 - py);
       if (bx < 0 || by < 0 || bx * 4 >= g.world.w || by * 4 >= g.world.h || d > R + 2.5 || !this.seen(bx * 4 + 2, by * 4 + 2, 3)) continue;
       const k = by * 1000 + bx; let b = this.blocks.get(k);
       if (!b) this.blocks.set(k, b = this.block(bx * 4, by * 4));
-      blocks.push([d, b]);
+      blocks.push([d, b, this.heaps.get(k)]);
     }
-    for (const [d, b] of blocks.sort((p, q) => p[0] - q[0])) b.forEach((a, i) => {
+    blocks.sort((p, q) => p[0] - q[0]); this.mounds.clear(); for (const [d, , heap] of blocks) if (heap) this.mounds.add(heap, d < 6 && !DETAIL.least); this.mounds.send();
+    for (const [d, b] of blocks) b.forEach((a, i) => {
       const m = d > this.fine && low[i] || out[i], n = Math.min(a.length / 19, m.instanceMatrix.count - m.count);
       if (n <= 0 || (i === leaves && m !== out[i])) return;
       const e = m.instanceMatrix.array as Float32Array, c = m.instanceColor!.array as Float32Array, all = a.length / 19;
@@ -835,17 +835,17 @@ export class Plants {
   /** What stands in one block of 4 x 4 tiles: for each kind, its matrices, then its colours. */
   private block(x0: number, y0: number): Float32Array[] {
     const slow = this.more > 0 && DETAIL.least > 1; // plants are most of what the woods cost to draw, so slow devices get fewer
-    const g = this.g, w = g.world, snow = U.snow.value, mats: number[][] = this.small.map(() => []), cols: number[][] = this.small.map(() => []);
+    const g = this.g, w = g.world, snow = U.snow.value, mats: number[][] = this.small.map(() => []), cols: number[][] = this.small.map(() => []), heaps: Mound[] = [];
     const near = this.clear.filter((c) => Math.abs(c.x / S - x0 - 2) < 4 && Math.abs(c.z / S - y0 - 2) < 4);
     const tall = clamp(1 - snow * 0.75), straw = clamp((g.season - 1) / 12), mossK = mossShowing(groundLookFor(g.season).snow), at = (a: number, b: number) => g.tileAt(a, b);
     let shore = false;
     const add = (kind: number, x: number, y: number, turn: number, sx: number, sy: number, sink: number, r: number, gr: number, b: number, sz = sx) => {
-      if (shore && kind !== 4 && kind !== 5 && kind !== this.mound && !(this.more && (kind === this.more + 4 || kind === this.more + 5)) && this.land.relief.beach(x, y) > 0.45) return; // little grows on shingle
+      if (shore && kind !== 4 && kind !== 5 && !(this.more && (kind === this.more + 4 || kind === this.more + 5)) && this.land.relief.beach(x, y) > 0.45) return; // little grows on shingle
       if (this.land.relief.inBrook(x, y) > 0.27) return; // nor in a creek, whose stones are its own (stones.ts)
       if (near.length && kind !== 4 && near.some((c) => !c.low && Math.hypot(c.x - x * S, c.z - y * S) < c.r + (this.mats.bits && kind === 5 || this.brush(kind) ? 0.8 : 0))) return; // (a dead branch is as long as that, and a low bush as wide)
-      if (near.length && kind !== 4 && kind !== 5 && kind !== this.mound && !(this.more && (kind === this.more + 4 || kind === this.more + 5)) && near.some((c) => (c.low === 'all' || c.low && (kind === 3 || this.brush(kind))) && Math.hypot(c.x - x * S, c.z - y * S) < c.r)) { sx *= 0.8; sz *= 0.8; sy *= 0.42; } // grazed down
+      if (near.length && kind !== 4 && kind !== 5 && !(this.more && (kind === this.more + 4 || kind === this.more + 5)) && near.some((c) => (c.low === 'all' || c.low && (kind === 3 || this.brush(kind))) && Math.hypot(c.x - x * S, c.z - y * S) < c.r)) { sx *= 0.8; sz *= 0.8; sy *= 0.42; } // grazed down
       this.q.setFromAxisAngle(this.up, turn);
-      if (kind === this.mound || kind === 4 || this.more && kind >= this.more + 4 && kind <= this.more + 8) { const R = this.land.relief, e = 0.25; this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set(R.at(x - e, y) - R.at(x + e, y), 4 * e * S / 2, R.at(x, y - e) - R.at(x, y + e)).normalize())); }
+      if (kind === 4 || this.more && kind >= this.more + 4 && kind <= this.more + 8) { const R = this.land.relief, e = 0.25; this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set(R.at(x - e, y) - R.at(x + e, y), 4 * e * S / 2, R.at(x, y - e) - R.at(x, y + e)).normalize())); }
       this.m.compose(this.p.set(x * S, this.land.relief.at(x, y) - sink, y * S), this.q, this.sc.set(sx, sy, sz));
       mats[kind].push(...this.m.elements); cols[kind].push(r, gr, b);
     };
@@ -897,10 +897,13 @@ export class Plants {
       if (snow > 0.5 && (t === Tile.Forest || t === Tile.Bog)) for (let i = 0; i < 2; i++) {
         const h = hashXY(x, y, 1030 + i), long = (h & 15) < 4;
         if ((h >>> 4 & 255) / 255 > (0.16 + 0.42 * shade) * (DETAIL.least > 1 ? 0.55 : 1) * (1 - this.worn(g.idx(x, y)) * 3)) continue;
-        const k = 0.45 + ((h >>> 12) & 31) / 31 * 0.6; add(this.mound, x + ((h >>> 17) & 31) / 31, y + ((h >>> 22) & 31) / 31, (h >>> 27) / 5, k * (long ? 1.9 : 1), (0.09 + ((h >>> 7) & 31) / 31 * 0.17) * clamp((snow - 0.5) / 0.4), 0.012, 1, 1, 1, k * (long ? 0.55 : 0.85));
+        const k = 0.45 + ((h >>> 12) & 31) / 31 * 0.6, mx = x + ((h >>> 17) & 31) / 31, my = y + ((h >>> 22) & 31) / 31;
+        if (this.land.relief.inBrook(mx, my) > 0.27 || near.some((c) => !c.low && Math.hypot(c.x - mx * S, c.z - my * S) < c.r)) continue;
+        heaps.push({ x: mx, y: my, turn: (h >>> 27) / 5, long: k * (long ? 1.9 : 1), wide: k * (long ? 0.55 : 0.85), high: (0.09 + ((h >>> 7) & 31) / 31 * 0.17) * clamp((snow - 0.5) / 0.4) });
       }
       if (this.more) this.undergrowth(x, y, t, lush, snow, add);
     }
+    const k = y0 / 4 * 1000 + x0 / 4; if (heaps.length) this.heaps.set(k, moundsOn(this.land.relief, heaps)); else this.heaps.delete(k);
     return mats.map((m, i) => Float32Array.from([...m, ...cols[i]]));
   }
 
@@ -979,7 +982,7 @@ export class Plants {
     for (const { f } of this.falling) f.dispose(); this.falling = [];
     for (const k of this.kinds.values()) { for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); } if (k.far) { k.far.mesh.geometry.dispose(); (k.far.mesh.material as THREE.Material).dispose(); k.far.mesh.dispose(); k.far.rt.dispose(); } }
     for (const m of [...this.small, ...this.smallLow]) if (m) { m.geometry.dispose(); m.dispose(); }
-    this.heaped.mesh.geometry.dispose(); onGround();
+    this.mounds.dispose(); this.heaped.mesh.geometry.dispose(); onGround();
     for (const m of this.beyond) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); }
     for (const m of Object.values(this.mats)) m.dispose();
   }
@@ -1162,20 +1165,6 @@ const BOUGH_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
 function crownShade(g: THREE.BufferGeometry) {
   const p = g.attributes.position, c = g.attributes.color, H = g.boundingBox!.max.y;
   for (let i = 0; i < p.count; i++) { const f = clamp(p.getY(i) / H), k = 0.42 + 0.85 * clamp(Math.hypot(p.getX(i), p.getZ(i)) / (1.75 * Math.pow(1 - f, 0.8) + 0.3)); c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k); }
-}
-/** A mound of snow a metre from its middle to its edge and as high, a little uneven, that levels out where it meets the ground. `cover` is what the ground under it wears (./land.ts): litter. */
-function snowMound(): THREE.BufferGeometry {
-  const n = 11, rows = [0.28, 0.58, 0.84, 1], pos: number[] = [0, 1, 0], index: number[] = [];
-  rows.forEach((q, j) => { for (let i = 0; i < n; i++) { const a = i / n * 6.2832, w = q * (1 + 0.13 * Math.sin(a * 2 + 1) + 0.08 * Math.sin(a * 3)); pos.push(Math.sin(a) * w, Math.pow(Math.cos(q * Math.PI / 2), 2) * (1 + 0.12 * Math.sin(a * 2 + q * 5)) - (j === rows.length - 1 ? 0.06 : 0), Math.cos(a) * w); } });
-  for (let i = 0; i < n; i++) { const b = (i + 1) % n; index.push(0, 1 + i, 1 + b); for (let j = 1; j < rows.length; j++) { const p = 1 + (j - 1) * n, q = p + n; index.push(p + i, q + i, q + b, p + i, q + b, p + b); } }
-  const g = new THREE.BufferGeometry(), m = pos.length / 3;
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(index); g.computeVertexNormals();
-  // Lit like the ground from well inside its edge, or the edge draws a line on the snow.
-  const N = g.attributes.normal, v = new THREE.Vector3();
-  for (let i = 1; i < m; i++) { const k = [0.15, 0.55, 1, 1][Math.floor((i - 1) / n)]; v.set(N.getX(i) * (1 - k), N.getY(i) + k, N.getZ(i) * (1 - k)).normalize(); N.setXYZ(i, v.x, v.y, v.z); }
-  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(m * 3).fill(0.12), 3));
-  g.setAttribute('cover', new THREE.BufferAttribute(Float32Array.from({ length: m * 4 }, (_, i) => i % 4 ? 0 : 1), 4));
-  return g;
 }
 /** Foliage lit as one soft crown: normals point out from the trunk and up, whatever way each card faces. */
 function domeNormals(g: THREE.BufferGeometry): THREE.BufferGeometry {
