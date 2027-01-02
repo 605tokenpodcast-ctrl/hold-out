@@ -12,7 +12,7 @@ python moose1.py; python moose2.py
 python groom.py moose
 for a in bear deer wolf fox hare otter; do python beast1.py $a; python beast2.py $a; python groom.py $a; done
 python lay.py; for a in moosecut moosebare deercut deerbare; do python beast1.py $a; python beast2.py $a; done
-python feather.py; for a in owl grouse jay loon raven; do python beast1.py $a; python bird2.py $a; [ $a = loon ] || python plume.py $a; done
+python feather.py; for a in owl grouse jay loon raven; do python beast1.py $a; python bird2.py $a; [ $a = loon ] || [ $a = raven ] || python plume.py $a; done
 python thatch.py; python camp1.py; python camp2.py
 python cloth.py coat & python cloth.py trousers & wait
 for i in 0 1 2; do python man1.py $i & done; wait

@@ -24,7 +24,7 @@ game's own files; run it from anywhere.
 | `feather.py` | draws eight kinds of feather, for the birds' cards |
 | `bird_forms.py`, `bird2.py` | the owl, the grouse, the jay, the loon and the raven (as it flies, with no folded wings): `beast1.py` sculpts them, then `bird2.py` lays them with feathers one by one, bakes those into the skin's picture too (so it looks feathered from any distance), and makes a folded wing, an open wing and a tail |
 | `groom_forms.py`, `groom.py`, `groom_bake.py` | combs a real coat over the light animal, hair by hair (some 400,000, gathered in locks), and bakes it into its pictures, with a third one of how high the coat stands at each place (`<name>_h.webp`), which `../../src/fur.ts` cuts its layers of fur out with. Run it after `beast2.py` or `moose2.py`, one animal at a time (it takes 6 GB and a minute or two). `python groom_bake.py <name>` does only its last step again, for what's lighter or darker |
-| `plume_forms.py`, `plume.py` | the same for the birds, barb by barb, after `bird2.py`. Not the loon: the clean checks on its back are better as they were |
+| `plume_forms.py`, `plume.py` | the same for the birds, barb by barb, after `bird2.py`. Not the loon, whose clean checks are better as they were, nor the raven, which came out grey and smooth |
 | `groom_read.py` | reads a packed model back, to see whether its shape is still the same |
 | `cloth.py` | hangs the coat and the trousers on the body as real cloth, for the folds |
 | `man_form.py`, `man1.py` | everything else the survivor wears, and the face, as dense sculpts, painted |
