@@ -118,6 +118,7 @@ import { Shore } from './shore';
 import { Frame, type Air } from './frame';
 import { SUN, SunShade } from './sunshade';
 import { pace, STRONG, timeFrames } from './pace';
+import { PARTS, WaitBar } from './waitbar';
 
 type Goal = { kind: TapKind | 'spot'; id: number; path: Pt[]; at: Pt; last: Pt; still: number; near: number; slow: number; then?: (how: WalkEnd) => void };
 type Hit = { kind: 'me' | TapKind | 'spot'; id: number; at: Pt };
@@ -377,7 +378,8 @@ export default class World3D implements World {
   /** Called before each picture: whether to let it go by, as its shaders aren't ready. */
   waits(): boolean {
     const r = this.renderer; if (this.note && this.frames - this.came > 1) this.waiting(1); // (only now that it's been drawn twice: till then there's nothing behind it)
-    if (this.ready || !r.extensions.has(OWN_TIME)) return false;
+    if (this.ready) return false;
+    if (!r.extensions.has(OWN_TIME)) { if (this.early || this.told > 1) return false; if (!this.told++) { this.waiting(0); this.note?.creep(); } this.came = this.frames; return true; } // (here they're all made at the first picture, and the page stands still for it: so that's said first, and given the time to be seen)
     if (!this.asked && !this.note && !this.early) { this.waiting(0); return true; } // (said before anything's asked for: the page may have no time for it then)
     if (!this.asked) { playedIn(r, false); this.asked = true; this.rest = null; this.rehearse(); return true; }
     const all = r.info.programs as unknown as Program[], done = all.reduce((n, p) => n + +p.isReady(), 0), on = done < all.length || this.pictures === null || this.pictures.length > 0 || this.readUp(all, this.early ? 8 : 40); // (read only once they're all there: asked anything while it's still making some, Windows answered after eleven seconds)
@@ -403,12 +405,12 @@ export default class World3D implements World {
     }
     while (this.pictures.length && performance.now() - t < ms) this.renderer.initTexture(this.pictures.shift()!);
   }
-  private note: HTMLElement | null = null;
+  private note: WaitBar | null = null; private told = 0;
   /** Says over the picture that isn't there yet how far its shaders are (0..1): under the page that tells how it starts, for whoever's done with that sooner. */
   private waiting(k: number) {
-    if (k >= 1 || this.early) { this.note?.remove(); this.note = null; return; }
-    if (!this.note) { const n = this.note = document.createElement('div'); n.className = 'fetching under'; n.setAttribute('role', 'status'); n.innerHTML = '<div>Getting the forest ready…<i><b></b></i></div>'; this.renderer.domElement.after(n); }
-    this.note.querySelector('b')!.style.width = `${Math.round(k * 100)}%`;
+    if (k >= 1 || this.early) { this.note?.end(true); this.note = null; return; }
+    if (!this.note) this.renderer.domElement.after((this.note = new WaitBar(true)).el);
+    this.note.move(k, PARTS.shaders);
   }
   /** Asks for the shaders of whatever `each` goes through, as part of `scene`. What has no shape yet is left out: three.js would take it for a thing without normals, and then draw all else of that stuff (the whole ground) so too. */
   private ask(each: (f: (o: THREE.Object3D) => void) => void, scene: THREE.Object3D = this.scene, eye: THREE.Camera = this.camera) { this.renderer.compile({ traverse: (f: (o: THREE.Object3D) => void) => { each((o) => { if ((o as THREE.Mesh).geometry?.attributes.position) f(o); }); }, traverseVisible() { /* its lights are the scene's own */ } } as unknown as THREE.Object3D, eye, scene as THREE.Scene); }
@@ -479,7 +481,7 @@ export default class World3D implements World {
     return own;
   }
   /** The graphics were lost and are back: the far trees' pictures are taken again, and the shaders made as at the start of a run. */
-  restored() { this.ready = this.asked = false; this.pictures = null; this.met = new WeakSet(); this.rest = null; this.soon.again(); this.redraw(); }
+  restored() { this.ready = this.asked = false; this.told = 0; this.pictures = null; this.met = new WeakSet(); this.rest = null; this.soon.again(); this.redraw(); }
   /** Has what's drawn once and kept drawn anew. */
   private redraw() { this.pressed.again(); this.plants['baked'] = ''; this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); this.kept.again(); this.rays?.again(); this.sky.clouds.again(); this.land.sea.again(); }
   /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
@@ -1683,7 +1685,7 @@ export default class World3D implements World {
     const half = Math.atan(Math.tan(C.fov * Math.PI / 360) * C.aspect) + TURN + 0.05, wide = !!this.pick || this.cam.ride > 0.01 || half > 1.45, tan = wide ? 99 : Math.tan(half);
     const up = Math.max(0, C.position.y - this.me.y) / S, q = pace.step;
     this.plants.update(this.me.x / S, this.me.z / S, yaw, dt, { x: C.position.x / S, y: C.position.z / S, tan, pad: wide ? 99 : 1 + up * Math.min(tan, 2.5), shade: this.lit ? (q.shadows === 2 ? 15 : 11) : 0 });
-    this.land.detail(C.position.x, C.position.z, Math.min(this.sky.fog.far, this.fineTo)); this.land.stones?.update(C.position, this.sky.fog.far); this.land.shore?.update(C.position, this.sky.fog.far);
+    this.land.detail(C.position.x, C.position.y, C.position.z, Math.min(this.sky.fog.far, this.fineTo)); this.land.stones?.update(C.position, this.sky.fog.far); this.land.shore?.update(C.position, this.sky.fog.far);
     this.camp.animate(dt, dark, this.puffs, this.sparks);
     this.animals.update(dt, dark, this.busy);
     this.hunt.update(dt, dark, this.now, U.snow.value, `${g.day}|${this.drifts.rev}|${g.lakeFrozen()}`, this.puffs, this.stalk || this.ui.paused() ? null : this.task?.id ?? null, { col: steamTone(dark, U.snow.value * 0.4), thin: steamThin(pace.level, this.fast()) });

@@ -64,9 +64,11 @@ export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N
   color.needsUpdate = cover.needsUpdate = true;
 }
 
-/** The water over them: its height, and at each corner how deep it is, which way it runs and how fast (`aRun`), and how much the stones in it stir it (`aStir`). */
+/** How many tiles to a side of the pieces the water is drawn in. */
+const PIECE = 8;
+/** The water over them, in pieces (`userData.parts`) that share one lot of corners: its height, and at each corner how deep it is, which way it runs and how fast (`aRun`), and how much the stones in it stir it (`aStir`). */
 export function stream(R: Relief, stones: Lain[]): THREE.BufferGeometry | null {
-  const C = R.cuts, N = CUTS, W = R.w * 2, H = R.h * 2, pos: number[] = [], run: number[] = [], all: number[][] = STEPS.map(() => []), wide = W * N + 1, made = new Int32Array(wide * (N + 1)).fill(-1), way = [0, 0, 0], stir: number[] = [], by = new Map<number, Lain[]>();
+  const parts = new Map<number, number[][]>(), across = Math.ceil(R.w / PIECE), C = R.cuts, N = CUTS, W = R.w * 2, H = R.h * 2, pos: number[] = [], run: number[] = [], all: number[][] = STEPS.map(() => []), wide = W * N + 1, made = new Int32Array(wide * (N + 1)).fill(-1), way = [0, 0, 0], stir: number[] = [], by = new Map<number, Lain[]>();
   for (const s of stones) if (s.top > -0.05) for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const k = (Math.floor(s.y) + b) * R.w + Math.floor(s.x) + a, l = by.get(k); if (l) l.push(s); else by.set(k, [s]); }
   const runs = new Map<number, number[]>(), flow = (i: number, j: number) => { let v = runs.get(j * R.n + i); if (!v) { v = [0, 0, 0]; R.flowAt(i / 2, j / 2, v); runs.set(j * R.n + i, v); } return v; };
   for (let j = 0; j < H; j++) { made.copyWithin(0, wide * N); made.fill(-1, wide); for (let i = 0; i < W; i++) { // (the row of points it shares with the squares before is kept)
@@ -80,12 +82,18 @@ export function stream(R: Relief, stones: Lain[]): THREE.BufferGeometry | null {
       for (let m = 0; m < 3; m++) way[m] = of(F[0][m], F[1][m], F[2][m], F[3][m]);
       made[k] = pos.length / 3; pos.push(x * S, top, y * S); run.push(clamp(top - of(L[0], L[1], L[2], L[3]) - C.point(i, j, p, q), -1, 2), way[0], way[1], way[2]); stir.push(here.length ? stirred(here, x * S, y * S, way) : 0); return pos.length / 3 - 1;
     };
+    const key = Math.floor(j / 2 / PIECE) * across + Math.floor(i / 2 / PIECE), part = parts.get(key) ?? parts.set(key, STEPS.map(() => [])).get(key)!;
     STEPS.forEach((e, n) => { for (let q = 0; q < N; q += e) for (let p = 0; p < N; p += e) {
       const a = point(p, q), b = point(p + e, q), c = point(p, q + e), d = point(p + e, q + e), deep = Math.max(run[a * 4], run[b * 4], run[c * 4], run[d * 4]), high = Math.max(pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1], pos[d * 3 + 1]);
-      if (deep > -0.03 && high > -0.05) all[n].push(a, c, b, b, c, d);
+      if (deep > -0.03 && high > -0.05) { all[n].push(a, c, b, b, c, d); part[n].push(a, c, b, b, c, d); }
     } });
   } }
   if (!all[0].length) return null;
   const g = new THREE.BufferGeometry(), up = new Float32Array(pos.length); for (let k = 1; k < up.length; k += 3) up[k] = 1;
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(up, 3)); g.setAttribute('aRun', new THREE.Float32BufferAttribute(run, 4)); g.setAttribute('aStir', new THREE.Float32BufferAttribute(stir, 1)); return tiers(g, all);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(up, 3)); g.setAttribute('aRun', new THREE.Float32BufferAttribute(run, 4)); g.setAttribute('aStir', new THREE.Float32BufferAttribute(stir, 1));
+  g.userData.parts = [...parts.values()].filter((l) => l[0].length).map((l) => {
+    const one = new THREE.BufferGeometry(), box = one.boundingBox = new THREE.Box3(), v = new THREE.Vector3(); for (const [k, a] of Object.entries(g.attributes)) one.setAttribute(k, a);
+    for (const list of l) for (const k of list) box.expandByPoint(v.fromArray(pos, k * 3)); one.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); return tiers(one, l);
+  });
+  return tiers(g, all);
 }

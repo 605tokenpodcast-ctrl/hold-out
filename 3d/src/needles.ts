@@ -53,7 +53,7 @@ export function needleMat(p: Patch, bumps = true, sheltered = false, tree = fals
     ...p, ...more, soft: true, uniforms: { uLoad: { value: picture(tree ? 'spruces_s' : 'needles_s') }, ...p.uniforms }, pars: `uniform sampler2D uLoad;${more.pars ?? ''}`,
     // Needles shade each other: what lies deep in a bough gets little of the sun, and next to none comes through.
     through: 0.2, light: 'max(ndl, 0.0) * clamp(0.25 + 5.0 * dot(material.diffuseColor, vec3(0.333)), 0.25, 1.0)',
-    // The dark grey green of spruces in Alaska; cut boughs laid about a camp are a little fresher.
-    color: `diffuseColor.rgb *= ${sheltered ? 'vec3(1.80, 1.62, 1.42)' : 'vec3(1.87, 1.44, 1.38)'};\n${NEAR}\n${sheltered ? `if (vDry < 0.5) { ${snow} }` : snow}`,
+    // The dark grey green of spruces in Alaska; cut boughs laid about a camp are a little fresher. The beard lichen on the bare twigs is a yellower green, or in the shade it takes the sky's blue whole.
+    color: `diffuseColor.rgb *= ${sheltered ? 'vec3(1.80, 1.62, 1.42)' : 'vec3(1.87, 1.44, 1.38)'};${tree ? ' if (vMapUv.y > 0.822 && vMapUv.x < 0.49) diffuseColor.rgb *= vec3(1.42, 1.28, 0.66);' : ''}\n${NEAR}\n${sheltered ? `if (vDry < 0.5) { ${snow} }` : snow}`,
   });
 }

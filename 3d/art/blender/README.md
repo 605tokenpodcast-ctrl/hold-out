@@ -23,6 +23,9 @@ game's own files; run it from anywhere.
 | `forms.py` | finds an animal's form by its name, for `beast1.py` and `beast2.py` |
 | `feather.py` | draws eight kinds of feather, for the birds' cards |
 | `bird_forms.py`, `bird2.py` | the owl, the grouse, the jay, the loon and the raven (as it flies, with no folded wings): `beast1.py` sculpts them, then `bird2.py` lays them with feathers one by one, bakes those into the skin's picture too (so it looks feathered from any distance), and makes a folded wing, an open wing and a tail |
+| `groom_forms.py`, `groom.py`, `groom_bake.py` | combs a real coat over the light animal, hair by hair (some 400,000, gathered in locks), and bakes it into its pictures, with a third one of how high the coat stands at each place (`<name>_h.webp`), which `../../src/fur.ts` cuts its layers of fur out with. Run it after `beast2.py` or `moose2.py`, one animal at a time (it takes 6 GB and a minute or two). `python groom_bake.py <name>` does only its last step again, for what's lighter or darker |
+| `plume_forms.py`, `plume.py` | the same for the birds, barb by barb, after `bird2.py`. Not the loon, whose clean checks are better as they were, nor the raven, which came out grey and smooth |
+| `groom_read.py` | reads a packed model back, to see whether its shape is still the same |
 | `cloth.py` | hangs the coat and the trousers on the body as real cloth, for the folds |
 | `man_form.py`, `man1.py` | everything else the survivor wears, and the face, as dense sculpts, painted |
 | `man2.py` | the light survivor, baked and hung on the joints, with beard, hair and fur in locks |
@@ -40,6 +43,7 @@ Then put `face.webp` and `face_n.webp` back as `../face.py` made them and run `p
 Last, `python ../fitted.py`: it pulls the hat down over the tops of the ears and lays the buckles on their straps (marked too).
 After that, `gloves.py` (run where node finds `meshoptimizer`; needs Blender): gloves sculpted with the fingers spread, in the old ones' place, and the sleeves drawn in under their cuffs (marked `gloved`). The game bends the fingers (`src/fingers.ts`, same joints in both).
 Last of all, `python ../settled.py`: by measuring, the hat's brim clear of the forehead, the belt and webbing on the coat, the pack against the back, the laces on the boots, the teeth behind the lips, and shoulders that bend without a ball (marked `settled`).
+Whatever was changed in `survivor.bin`, `python ../beard.py`: last: it grows the beard, the moustache and the hair lock by lock on the face as it is then, in all its expressions, and draws `beard.webp`. It may be run as often as you like.
 If the clothes' picture changes, measure again how light each part is on it (`own` in `MADE`, `../../src/figure.ts`).
 
 The bow, the slingshot, the arrow and your gloves (`bow.bin`, `bow.webp`, `bow_n.webp`, drawn by `../../src/bow.ts`) were made the same way on the desktop PC; `bow-hands.blend` and
