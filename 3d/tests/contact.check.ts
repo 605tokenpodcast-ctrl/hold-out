@@ -35,7 +35,7 @@ describe('shade where things meet the ground (#168)', () => {
     for (let k = 0; k < 40; k++) {
       c.move([one({ x: 60 + k * 3.7, z: 90 + k * 2.3, long: 1.6, wide: 1.4, turn: k })]);
       const p = laid(c, 1);
-      for (let i = 0; i < p.length; i += 3) { const m = (f: 'x' | 'y' | 'z') => p[i][f] * 0.5 + p[i + 1][f] * 0.3 + p[i + 2][f] * 0.2; expect(Math.abs(m('y') - R.at(m('x') / 2, m('z') / 2) - OVER)).toBeLessThan(0.001); }
+      for (let i = 0; i < p.length; i += 3) { const m = (f: 'x' | 'y' | 'z') => p[i][f] * 0.5 + p[i + 1][f] * 0.3 + p[i + 2][f] * 0.2; expect(Math.abs(m('y') - R.at(m('x') / 2, m('z') / 2) - OVER)).toBeLessThan(0.0021); } // (a finely cut square may end up to 2 mm off the plain one next to it, with a hem between: half of OVER)
     }
     c.dispose();
   });

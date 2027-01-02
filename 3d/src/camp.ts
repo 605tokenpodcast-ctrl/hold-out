@@ -500,6 +500,7 @@ export class Camp {
   }
 
   private build() {
+    this.land.level?.(this.g.s.structures); // (the flat land of a test has none)
     const g = this.g, s = g.s, cover = snowCover(g.season), M = this.mats, lamp = this.lampIn();
     const lit = this.fires; this.fires = []; this.pot = null; this.potBy = -1; this.targets = []; this.solids = []; this.hulls = []; this.vents = []; this.chimneys = []; this.lips = [];
     const hidden = new Set<number>(), clear: Solid[] = [], gone = new Set(this.parts.keys()), come = `${M.fire ? 'F' : ''}${M.gear ? 'm' : ''}${M.tool ? 't' : ''}`, set = M.ice ? 'i' : '', up = M.raised ? 'r' : '', over = `${M.laid ? 'l' : ''}${frontReady() ? 'f' : ''}`; // the models from Blender change most things as they come

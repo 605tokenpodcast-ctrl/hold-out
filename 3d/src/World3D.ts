@@ -242,7 +242,7 @@ export default class World3D implements World {
     this.drips = new Drips((x, z) => this.floor(x / S, z / S), (x, y, z) => this.dripped(x, y, z));
     this.shafts = new Shafts(() => this.crowns(), (x, z) => this.floor(x / S, z / S));
     this.animals = new Animals(g, {
-      floor: (x, y) => this.floor(x, y), tree: (x, y) => this.treeOn(x, y), raw: this.camp.mats.raw,
+      floor: (x, y) => this.floor(x, y), eased: (x, y) => this.land.eased(x, y), tree: (x, y) => this.treeOn(x, y), raw: this.camp.mats.raw,
       heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
     });
     this.grooves = new Grooves((x, y) => this.floor(x, y)); this.marks.group.add(this.grooves.mesh);
@@ -538,9 +538,9 @@ export default class World3D implements World {
     return null;
   }
   private place() {
-    const s = this.stalk?.place ?? this.g.s, G = this.gave, far = Math.hypot(s.x * S - this.me.x, s.y * S - this.me.z) > 3; this.me.set(s.x * S, this.floor(s.x, s.y), s.y * S);
+    const s = this.stalk?.place ?? this.g.s, G = this.gave, far = Math.hypot(s.x * S - this.me.x, s.y * S - this.me.z) > 3; this.me.set(s.x * S, this.floor(s.x, s.y) + this.land.eased(s.x, s.y), s.y * S);
     if (far || this.stalk || this.room || this.g.s.exit) { G.x = G.z = 0; this.coast.still(); } // (somewhere else all at once: the step you took for a job stays behind)
-    this.own.copy(this.me); if (G.x || G.z) { this.own.x += G.x; this.own.z += G.z; this.own.y = this.floor(this.own.x / S, this.own.z / S); }
+    this.own.copy(this.me); if (G.x || G.z) { this.own.x += G.x; this.own.z += G.z; this.own.y = this.floor(this.own.x / S, this.own.z / S) + this.land.eased(this.own.x / S, this.own.z / S); }
   }
 
   /** Paths you've packed, slush under the snow, and ground worn bare round your camp. */

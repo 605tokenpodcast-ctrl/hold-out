@@ -41,7 +41,9 @@ describe('where it may be pushed down', () => {
     const g = meadow(45, (q) => { for (let y = 30; y < 50; y++) for (let x = 50; x < 60; x++) q.world.tiles[y * q.world.w + x] = Tile.Water; });
     const { land, P3 } = on(g, (x) => x < 20), R = land.relief;
     expect(P3.room(110, 80)).toBe(0); expect(P3.room(0, 80)).toBe(0); expect(P3.room(30, 80)).toBe(0); expect(P3.room(70, 80)).toBe(9);
-    let near = 0; for (let j = 64; j < 96; j++) for (const i of [98, 99, 120, 121]) { const v = P3.room(i, j); expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThan(9); if (v) { near++; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) expect(R.grid[(j + b) * R.n + i + a] - v, 'over the water still').toBeGreaterThan(0.05); } }
+    for (let j = 64; j < 96; j++) for (const i of [98, 99, 120, 121]) { const v = P3.room(i, j); expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThan(9); }
+    // (Most of a shore is shaped finer than its squares, and nothing is pressed there: so all the map's are looked through.)
+    let near = 0; for (let j = 0; j < g.world.h * 2; j++) for (let i = 0; i < g.world.w * 2; i++) { const v = P3.room(i, j); expect(v).toBeGreaterThanOrEqual(0); if (v && v < 9) { near++; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) expect(R.grid[(j + b) * R.n + i + a] - v, 'over the water still').toBeGreaterThan(0.05); } }
     expect(near).toBeGreaterThan(0);
   });
   it('a mark goes as deep as the shallowest square it touches, and lies flat if that is none', () => {
