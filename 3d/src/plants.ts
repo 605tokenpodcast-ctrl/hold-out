@@ -19,7 +19,7 @@ import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
 import { AFTER, GRASS, HERBS, REACH, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, redBerries, bitten, LAY, LOW, cushion, drift, sward, fallenLeaves, ferns, fireweed, floraMats, floraReady, posed, grassSinks, leaved, skirted, level, lingonberry, mushrooms, plant, wild } from './flora';
 import { DETAIL, model, modelReady, ranged, tiered, type Model } from './models';
-import { needleMat } from './needles';
+import { CLOSE, needleMat, twigged } from './needles';
 import { Felled, wayDown, type Fell, type Tree } from './felled';
 import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
 import { Roots, SINKS } from './roots';
@@ -84,6 +84,14 @@ const distant = (key: 'far' | 'beyond', kind: string): Patch => {
 const STEP = 1.6;
 export const TURN = 0.25;
 
+/** A spruce's low boughs as single shoots, made once for each of its shapes, and when each of its cards gives way to them. */
+const SHOOTS: { of: unknown; geo: THREE.BufferGeometry; when: THREE.BufferAttribute }[] = [];
+const shoots = (v: number, cards: THREE.BufferGeometry) => {
+  const of = model(SPRUCE_MODELS[v]) ?? model('spruce'), kept = SHOOTS[v]; if (kept?.of === of && kept.when.count === cards.attributes.position.count) { cards.setAttribute('aBough', kept.when); return kept.geo; }
+  const geo = twigged(cards, 4.3, 60 + v); SHOOTS[v] = { of, geo, when: cards.attributes.aBough as THREE.BufferAttribute }; return geo;
+};
+/** How many spruces at most are drawn twig by twig, and between which distances from your eye (m) their low boughs turn into cards (`twigged`). */
+const CLOSEST = 7, CHANGE = [5.5, 8.5];
 /** Seconds a felled tree lies there. */
 const LIES = 40;
 /** What the grass dies to, clump by clump: straw, and then paler, redder, browner, and still green at heart. */
@@ -284,9 +292,28 @@ export class Plants {
       if (had && now[v] === this.grown[v]) continue;
       const name = `spruce${v}`, old = this.kinds.get(name)!;
       for (const m of old.meshes) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
-      this.built(name, 420, spruceShapes(v)); this.kinds.get(name)!.far = old.far;
+      this.built(name, 420, this.leafy(v)); this.kinds.get(name)!.far = old.far;
     }
     this.grown = now; this.baked = this.key = this.blazeKey = ''; // the Blender trunk is a little stouter, so blazes are cut again too
+  }
+
+  /** The low boughs of the spruces you stand among, twig by twig (`twigged`): one shape for each of the four, drawn for the `CLOSEST` of them nearest your eye. */
+  private twigs: (THREE.InstancedMesh | undefined)[] = [];
+  private twigKey = '';
+  private leafy(v: number) { const old = this.twigs[v]; if (old) { old.geometry.dispose(); old.dispose(); old.removeFromParent(); this.twigs[v] = undefined; } this.twigKey = ''; return spruceShapes(v); }
+  /** Which trees those are: asked each frame, as you can look about without taking a step. Where there are more of them than there's room for, they change over nearer to you. */
+  private nearBoughs(eye: Eye, px: number, py: number, yaw: number) {
+    if (!this.mats.needles) return;
+    // They're made where they're drawn at all, a shape a picture, and kept from run to run.
+    const none = DETAIL.least ? -1 : SPRUCE_MODELS.findIndex((_, v) => !this.twigs[v]); if (none >= 0) { const cards = this.kinds.get(`spruce${none}`)?.meshes[1].geometry; if (cards) { this.twigs[none] = this.inst(shoots(none, cards), this.mats.needles, CLOSEST, false); this.twigKey = ''; } }
+    const fx = Math.sin(yaw), fy = -Math.cos(yaw), near: [number, Spot][] = [], [full, gone] = CHANGE;
+    if (!DETAIL.least) for (let cy = Math.max(0, Math.floor((eye.y - 5) / 8)); cy <= (eye.y + 5) / 8; cy++) for (let cx = Math.max(0, Math.floor((eye.x - 5) / 8)); cx <= (eye.x + 5) / 8; cx++) for (const sp of this.cells.get(cy * 64 + cx) ?? []) {
+      if (sp.o.type !== 'spruce' || this.hidden.has(sp.o.id) || this.g.amountOf(sp.o) <= 0) continue; const x = sp.x / S - eye.x, y = sp.z / S - eye.y, d = Math.hypot(x, y) * S;
+      if (d < gone && x * fx + y * fy > -1.4 && Math.hypot(sp.x / S - px, sp.z / S - py) < this.fine) near.push([d, sp]);
+    }
+    near.sort((a, b) => a[0] - b[0]); const to = Math.min(gone, near[CLOSEST]?.[0] ?? gone); CLOSE.value.set(...(DETAIL.least ? [-2, -1] : [to * full / gone, to]) as [number, number]); near.length = Math.min(near.length, CLOSEST);
+    const key = `${U.snow.value < 0.25}${near.map(([, sp]) => sp.o.id)}`; if (key === this.twigKey) return; this.twigKey = key;
+    for (const m of this.twigs) if (m) { m.count = 0; m.geometry.userData.runs[0][1] = U.snow.value < 0.25 ? m.geometry.userData.bare : m.geometry.index!.count; } for (const [, sp] of near) { const m = this.twigs[sp.shape]; if (m) put(m, sp); } for (const m of this.twigs) if (m) send(m);
   }
 
   /** The kinds of thing built in Blender beside the spruce, by the name `modelOf` gives them. */
@@ -477,7 +504,7 @@ export class Plants {
   private make() {
     const M = this.mats, r = rand(41); this.grown = SPRUCE_MODELS.map((n) => !!M.needles && !!model(n));
     for (let v = 0; v < SPRUCE_MODELS.length; v++) {
-      if (M.needles) { this.built(`spruce${v}`, 420, spruceShapes(v), SPRUCE); continue; }
+      if (M.needles) { this.built(`spruce${v}`, 420, this.leafy(v), SPRUCE); continue; }
       const wood = new Build(), leaf = new Build(), H = 9;
       wood.log(M.bark, [0, 0.5, 0], [0, H * 0.93, 0], 0.141, '#8a8076', 0.006, 8).add(M.bark, roots(0.141, 0.85, 5, 0.62, v + 1), '#8a8076');
       const tiers = v % 2 ? 15 : 17;
@@ -735,7 +762,7 @@ export class Plants {
 
   /** Picks what to draw round the player (tiles), of what the camera can see. */
   update(px: number, py: number, yaw: number, dt: number, eye: Eye) {
-    this.fallStep(dt); this.rooted.update(px, py, U.snow.value, this.clear.map((c) => ({ x: c.x / S, y: c.z / S, r: c.r / S })));
+    this.nearBoughs(eye, px, py, yaw); this.fallStep(dt); this.rooted.update(px, py, U.snow.value, this.clear.map((c) => ({ x: c.x / S, y: c.z / S, r: c.r / S })));
     const g = this.g, look = `${g.season}|${Math.round(U.snow.value * 20)}|${heaped(U.snow.value) > 0 && modelReady('logsnow')}`, at = this.at;
     // On a clear day every tree there is, however far off; in haze those it doesn't hide (it goes by depth, so it hides less at the sides).
     const R = this.lost > 55 ? 999 : Math.ceil(Math.max(this.lost * Math.hypot(1, eye.tan) + Math.hypot(px - eye.x, py - eye.y), eye.shade) / 3) * 3;
@@ -1076,7 +1103,7 @@ export class Plants {
   dispose() {
     for (const { f } of this.falling) f.dispose(); this.falling = [];
     for (const k of this.kinds.values()) { for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); } k.pose?.dispose(); if (k.far) { k.far.mesh.geometry.dispose(); (k.far.mesh.material as THREE.Material).dispose(); k.far.mesh.dispose(); k.far.rt.dispose(); } }
-    for (const m of [...this.small, ...this.smallLow, ...this.smallNear]) if (m) { m.geometry.dispose(); m.dispose(); }
+    for (const m of [...this.small, ...this.smallLow, ...this.smallNear]) if (m) { m.geometry.dispose(); m.dispose(); } for (const m of this.twigs) if (m) { m.geometry.dispose(); m.dispose(); }
     this.mounds.dispose(); this.heaped.mesh.geometry.dispose(); this.rooted.geo.dispose(); onGround();
     for (const m of this.beyond) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); } for (const g of this.brushes) g.dispose();
     for (const m of Object.values(this.mats)) m.dispose();
@@ -1088,7 +1115,7 @@ const SPRUCE_MODELS: Model[] = ['spruce', 'spruce2', 'spruce3', 'spruce4'];
 /** Which of them one is, by how crowded it stands (`near`: trees within two tiles): in the open their skirts reach the ground, in a thicket the low boughs die in the shade. `q` 0..1 to pick by. */
 export const spruceShape = (near: number, q: number) => { const k = clamp((near - 1) / 6), full = mix(0.5, 0.06, k), spire = mix(0.28, 0.38, k), old = mix(0.14, 0.28, k); return q < spire ? 0 : q < spire + full ? 1 : q < spire + full + old ? 2 : 3; };
 /** The boughs and trunk of one; till it has come, the first, turned, stands in for it. Each whole, simpler for further off, and simplest for its shadow. */
-function spruceShapes(v: number): [THREE.BufferGeometry, string][] {
+export function spruceShapes(v: number): [THREE.BufferGeometry, string][] {
   const own = model(SPRUCE_MODELS[v]), s = own ?? model('spruce')!, bark = new THREE.Color('#d2d2c6');
   return [['trunk', 'bark'], ['boughs', 'needles']].map(([name, mat]) => {
     const g = s.groups.get(name)!, of = (end: string) => g.parts.filter((p) => p.name.endsWith(end)), shade = of('_shade'), low = of('_low'), whole = g.parts.filter((p) => !p.name.includes('_')), geo = new THREE.BufferGeometry(), n = (l: typeof whole) => l.reduce((a, p) => a + p.index[0].length, 0);

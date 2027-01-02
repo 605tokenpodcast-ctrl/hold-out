@@ -1,0 +1,25 @@
+/** The low boughs of a spruce you stand beside, made of single shoots: each takes the place of one card, and only of that one. */
+import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../src/models', async (real) => {
+  const m = await real<typeof import('../src/models')>(), kept: Record<string, ReturnType<typeof m.unpackModel>> = {};
+  return { ...m, model: (n: string) => (kept[n] ??= m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url))))) };
+});
+const { spruceShapes } = await import('../src/plants'), { twigged } = await import('../src/needles');
+const marks = (g: THREE.BufferGeometry) => new Set(Array.from(g.attributes.aBough.array as Float32Array, (v) => +Math.abs(v).toFixed(5)).filter((v) => v));
+const bounds = (g: THREE.BufferGeometry, ours: (i: number) => boolean) => { const b = new THREE.Box3(), p = new THREE.Vector3(); for (let i = 0; i < g.attributes.position.count; i++) if (ours(i)) b.expandByPoint(p.fromBufferAttribute(g.attributes.position as THREE.BufferAttribute, i)); return b; };
+
+describe('a spruce\'s low boughs from close to', () => {
+  for (let v = 0; v < 4; v++) it(`shape ${v}: every low bough has one of each, as wide and as high`, () => {
+    const cards = spruceShapes(v)[1][0], near = twigged(cards, 4.3, 60 + v), a = cards.attributes.aBough, b = near.attributes.aBough, from = marks(cards), to = marks(near);
+    expect(to.size).toBeGreaterThan(30); for (const m of to) { expect(from.has(m)).toBe(true); expect(m).toBeGreaterThan(0.03); expect(m).toBeLessThan(0.97); }
+    // The cards go as the shoots come: one sign each. What's higher up always stays.
+    for (let i = 0; i < a.count; i++) { expect(a.getX(i)).toBeGreaterThanOrEqual(0); if (cards.attributes.position.getY(i) > 5) expect(a.getX(i)).toBe(0); } for (let i = 0; i < b.count; i++) expect(b.getX(i)).toBeLessThan(0);
+    const was = bounds(cards, (i) => to.has(+a.getX(i).toFixed(5))).getSize(new THREE.Vector3()), now = bounds(near, () => true).getSize(new THREE.Vector3()); for (const k of ['x', 'y', 'z'] as const) { expect(now[k] / was[k]).toBeGreaterThan(0.8); expect(now[k] / was[k]).toBeLessThan(1.15); }
+    // The snow on them comes last, so that it can be left out, and is known by its colour.
+    const ix = near.index!, bare = near.userData.bare as number, c = near.attributes.color; for (let i = 0; i < ix.count; i++) expect(c.getZ(ix.getX(i)) < 0).toBe(i >= bare);
+    expect(bare / 3).toBeLessThan(54e3); expect(ix.count / 3).toBeLessThan(80e3);
+  });
+});
