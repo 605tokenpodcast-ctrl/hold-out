@@ -891,9 +891,9 @@ export class Camp {
     const g = this.g, out: Glow[] = [];
     for (const f of this.fires) {
       const L = fireLook(f.st.fuel, f.st.coals);
-      const B = burnOf(f.st); if (L.r > 0) out.push({ x: f.at.x, y: f.at.y + (f.st.fuel > 0 ? 0.62 : 0.25), z: f.at.z, color: f.st.fuel > 0 ? 0xffa25a : 0xff5a24, power: L.a * (f.st.fuel > 0 ? 38 * B.bright * (1 - 0.35 * B.dull * (1 - gutter(1, f.st.id, performance.now() / 1000))) : 7) * (L.r / 90), reach: 8 + L.r / 6, flicker: L.flicker + 0.3 * B.dull });
+      const B = burnOf(f.st); if (L.r > 0) out.push({ x: f.at.x, y: f.at.y + (f.st.fuel > 0 ? 0.62 : 0.25), z: f.at.z, color: f.st.fuel > 0 ? 0xffa25a : 0xff7a3a, power: L.a * (f.st.fuel > 0 ? 38 * B.bright * (1 - 0.35 * B.dull * (1 - gutter(1, f.st.id, performance.now() / 1000))) : 14) * (L.r / 90), reach: 8 + L.r / 6, flicker: L.flicker + 0.3 * B.dull });
     }
-    for (const { f, t } of this.dying) if (t < DIES.flames) { const k = (1 - t / DIES.flames) ** 1.5, hot = f.st.fuel > 0, L = fireLook(f.st.fuel, f.st.coals); out.push({ x: f.at.x, y: f.at.y + (hot ? 0.25 + 0.37 * k : 0.25), z: f.at.z, color: hot ? 0xffa25a : 0xff5a24, power: L.a * (hot ? 38 : 7) * (L.r / 90) * k, reach: 8 + L.r / 6, flicker: L.flicker }); }
+    for (const { f, t } of this.dying) if (t < DIES.flames) { const k = (1 - t / DIES.flames) ** 1.5, hot = f.st.fuel > 0, L = fireLook(f.st.fuel, f.st.coals); out.push({ x: f.at.x, y: f.at.y + (hot ? 0.25 + 0.37 * k : 0.25), z: f.at.z, color: hot ? 0xffa25a : 0xff7a3a, power: L.a * (hot ? 38 : 14) * (L.r / 90) * k, reach: 8 + L.r / 6, flicker: L.flicker }); }
     // A burning chimney lights the snow all round, and drowns what comes from the doorway under it.
     for (const { at, st } of this.vents) { const f = this.flues.get(st.id); if (f) out.push(f.glow(at)); }
     for (const st of g.s.structures) {

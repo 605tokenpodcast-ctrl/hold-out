@@ -12,7 +12,7 @@ required. Taken December 2026 at 1k size (the grass, ferns, moss, boot prints an
 | `gravel.webp` shore | [ganges_river_pebbles](https://polyhaven.com/a/ganges_river_pebbles), and [low_tide_rocks](https://polyhaven.com/a/low_tide_rocks) for the finer gravel between | `bake.py`; its height, in `lumps.webp`: `shore.py` |
 | `bark.webp` spruce trunks | [pine_bark](https://polyhaven.com/a/pine_bark), with lichen of our own | `bake.py` |
 | `timber.webp` everything built of wood: bark, peeled wood, sawn ends | [pine_bark](https://polyhaven.com/a/pine_bark), [rough_wood](https://polyhaven.com/a/rough_wood) (the rings are its grain, bent round) | `bake.py` |
-| `birch.webp` birch bark, its marks laid out in code | [japanese_sycamore](https://polyhaven.com/a/japanese_sycamore) for the pale skin, [pine_bark](https://polyhaven.com/a/pine_bark) for the scars | `bake.py` |
+| `birch.webp` birch bark, its marks laid out in code | [sakura_bark](https://polyhaven.com/a/sakura_bark) for the grain across it, [japanese_sycamore](https://polyhaven.com/a/japanese_sycamore) for its clouds, [pine_bark](https://polyhaven.com/a/pine_bark) for the black eyes | `birch.py` |
 | `needles.webp`, `needles_n.webp` spruce boughs, and `needles_s.webp` the snow on them | twigs of [fir_tree_01](https://polyhaven.com/a/fir_tree_01), laid along branches of our own | `boughs.py` |
 | `spruces.webp`, `spruces_n.webp` the grown spruces' boughs from above and from the side, and `spruces_s.webp` the snow on them | the same twigs, laid along other branches of our own | `spruces.py` |
 | `bough.webp` the same for a run that starts before those are in | [fir_sapling_medium](https://polyhaven.com/a/fir_sapling_medium) | `sprays.js`, then `bake.py` |

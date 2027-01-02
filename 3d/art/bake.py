@@ -283,49 +283,6 @@ def smooth_noise(w, h, cx, cy, rng):
     return np.clip(big[y0:y0 + h, x0:x0 + w] * 2 - 1, -1, 1).astype(np.float32)
 
 
-def birch():
-    """White birch bark. Poly Haven has no birch, so its marks are laid out here and filled from other bark: the pale
-    skin is a sycamore's, drawn out sideways and bleached, and the black scars are a pine's. Tiles both ways."""
-    W, H, rng = 512, 1024, np.random.default_rng(21)
-    skin = arr(Image.open(f'{SRC}/t/japanese_sycamore/Diffuse.jpg').convert('RGB').resize((W, H * 3), Image.LANCZOS)).reshape(H, 3, W, 3).mean(1)
-    skin = match(skin, (210, 204, 194), keep=0.3, sat=0.3, contrast=0.42)
-    pine = match(arr(Image.open(f'{SRC}/t/pine_bark/Diffuse.jpg').convert('RGB').resize((W, H), Image.LANCZOS)), (52, 46, 42), sat=0.35, contrast=1.5)
-    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    fine, mid = smooth_noise(W, H, 64, 256, rng), smooth_noise(W, H, 14, 80, rng)
-    # Thin layers curling back sideways: faint bands, paler above and tan where the skin has lifted.
-    band = smooth_noise(W, H, 5, 120, rng)
-    skin *= (1 + 0.07 * band + 0.035 * fine)[..., None]
-    lift = np.clip((smooth_noise(W, H, 4, 60, rng) + 0.5 * mid - 0.55) * 3, 0, 1)[..., None]
-    skin = skin * (1 - lift * 0.32) + np.array((196, 158, 122), np.float32) * lift * 0.32
-    skin *= 1 - 0.35 * np.clip(np.roll(lift, 2, 0) - lift, 0, 1)
-    def near(x, y): return (xx - x + W / 2) % W - W / 2, (yy - y + H / 2) % H - H / 2
-    dark = np.zeros((H, W), np.float32)
-    # Lenticels: short dark dashes across the trunk, in loose rows.
-    for _ in range(620):
-        x, y, l, t = rng.random() * W, rng.random() * H, 3 + rng.random() ** 2 * 30, 0.6 + rng.random() * 1.1
-        dx, dy = near(x, y); k = np.clip(1 - (dx / l) ** 2, 0, 1)
-        dark = np.maximum(dark, np.clip((k * t - np.abs(dy + 0.05 * dx * (rng.random() - 0.5))) * 1.2, 0, 1) * (0.3 + 0.5 * rng.random()))
-    # Scars where limbs were: ragged black lenses with drooping corners.
-    for i in range(17):
-        x, y, a, b = rng.random() * W, (i + rng.random() * 0.7) / 17 * H, 18 + rng.random() * 62, 2.5 + rng.random() ** 1.7 * 11
-        dx, dy = near(x, y); dy = dy - 0.006 * dx * dx * (b / 12)
-        e = 1 - np.abs(dx / a) ** 1.5 - (np.abs(dy) / b) ** 1.3 + 0.55 * mid + 0.5 * fine
-        dark = np.maximum(dark, np.clip(e * 2.6, 0, 1))
-    out = skin * (1 - dark[..., None]) + pine * dark[..., None]
-    # A grey-tan bruise round each scar.
-    halo = np.clip(blur_wrap(np.dstack([dark * 255] * 3), 5) / 255 - dark[..., None], 0, 1)
-    out *= 1 - halo * np.array((0.42, 0.5, 0.58), np.float32)
-    # The skin comes away in papery strips round the trunk: pink-tan where one has gone, a bright curled lip above and its shadow under it.
-    f = smooth_noise(W, H, 3, 20, rng) + 0.35 * smooth_noise(W, H, 9, 46, rng) + 0.10 * fine
-    gone = np.clip((f - 0.80) * 26, 0, 1); lip = np.clip(ndimage.gaussian_filter(gone, 2.0, mode='wrap') * 2, 0, 1) * (1 - gone); drop = gone * (1 - np.roll(gone, 5, 0))
-    streak = 1 + 0.06 * ndimage.gaussian_filter(rng.normal(size=(H, W)), (0.6, 7), mode='wrap') * 4
-    out = out * (1 - gone[..., None]) + (np.array((200, 172, 148), np.float32) * streak[..., None] * (0.72 + 0.28 * skin.mean(2, keepdims=True) / 204) * (1 - dark[..., None]) + pine * dark[..., None]) * gone[..., None]
-    out *= (1 + 0.10 * lip - 0.42 * drop)[..., None]
-    high = np.clip(0.62 + 0.05 * mid + 0.05 * fine + 0.16 * lip - 0.22 * gone - 0.34 * dark, 0.1, 1) * 255
-    small = lambda a: Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).resize((384, 768), Image.LANCZOS)
-    save('birch', np.dstack([arr(small(out)), arr(small(high))]), 74, alpha_quality=40)
-
-
 def timber():
     """Everything cut and carried, in one picture so a whole camp draws at once: bark, peeled wood, and sawn ends.
     The first two run up the picture and tile that way (TIMBER in ../src/kit.ts says where each is)."""
@@ -359,7 +316,7 @@ def timber():
 JOBS = {
     'stone': granite, 'bedrock': bedrock, 'gravel': shingle,
     'bark': spruce_bark,
-    'bough': bough, 'leaves': leaves, 'fern': fern, 'grass': grass, 'fabric': fabric, 'scans': scans, 'birch': birch, 'timber': timber,
+    'bough': bough, 'leaves': leaves, 'fern': fern, 'grass': grass, 'fabric': fabric, 'scans': scans, 'timber': timber,
 }
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)

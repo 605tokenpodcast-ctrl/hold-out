@@ -16,6 +16,7 @@ import { Stones, creekStones, shoreStones } from './stones';
 import { troddenShape, type Trodden } from './yard3d';
 import { FIRES, FIRE_GROUND } from './firemarks';
 import { FLECKS, FLECK_GROUND } from './flecks';
+import { HEATH_GROUND, Heath, heathed } from './heath';
 import { SEA, SEA_U, SEA_V, Sea, reach } from './sea';
 
 const CHUNK = 16;
@@ -320,6 +321,8 @@ export class Land {
   private coarse: THREE.BufferGeometry[] = []; private fine: THREE.BufferGeometry[] = [];
   private marks: THREE.DataTexture;
   private seasonNow = -1;
+  /** What grows where, out to the far hills. */
+  readonly heath: Heath; private lean: THREE.Texture; private late = { value: 0 };
   private patches: Noise;
   readonly water: THREE.Mesh;
   creeks: THREE.Mesh | null = null;
@@ -373,13 +376,14 @@ export class Land {
     this.marks = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h);
     this.marks.magFilter = this.marks.minFilter = THREE.LinearFilter;
     this.marks.needsUpdate = true;
+    this.heath = new Heath(w, h, (x, y) => x >= 0 && y >= 0 && x <= w && y <= h ? R.at(x, y) : this.beyond(x, y), world.seed); this.lean = heathed(tex.lean, this.heath);
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), this.spec = {
       key: 'ground',
-      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: tex.lean }, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uRing: this.wu.uRing, uMelt: FIRES.melt, uAsh: FIRES.ash, uFireNight: FIRES.night, uFleck: FLECKS, uSize: { value: new THREE.Vector2(w * S, h * S) } },
+      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: this.lean }, uHeath: { value: new THREE.Vector4(this.heath.x0 * S, this.heath.x0 * S, this.heath.wide * S, this.heath.high * S) }, uLate: this.late, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uRing: this.wu.uRing, uMelt: FIRES.melt, uAsh: FIRES.ash, uFireNight: FIRES.night, uFleck: FLECKS, uSize: { value: new THREE.Vector2(w * S, h * S) } },
       vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
           // Snow heaped on a boulder (rocks.ts) sinks away where the camera looks through that.
           if (uCut > 0.5 && abs(dot(cover, vec4(1.0)) - 2.5) < 1.0) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); wpp.y -= 2.0 * max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); transformed = wpp.xyz; }`,
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; float gIced = 0.0; float gMelt = 0.0; float gBare = 1.0; float gCalm = 1.0; float gOpen = 1.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND} ${FLECK_GROUND}
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing, uHeath; uniform float uLate; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; float gIced = 0.0; float gMelt = 0.0; float gBare = 1.0; float gCalm = 1.0; float gOpen = 1.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND} ${FLECK_GROUND} ${HEATH_GROUND}
         vec2 gDx, gDy; float gBluff = 0.0; // (where which side it's painted from changes, how fast the picture goes by can't be told from the dot next to it)
         vec4 cov(sampler2D t, vec2 p, float w, float size) { return w > 0.01 ? gBluff > 0.0 ? textureGrad(t, p, gDx * size, gDy * size) : texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
@@ -403,14 +407,20 @@ export class Land {
         // The highest waves of the year leave a line of needles and twigs along the shore.
         if (uSheen > 0.5 && w.w > 0.2) { float line = vWP.y - 0.36 - (g2 - 0.5) * 0.35, left = smoothstep(0.085, 0.02, abs(line)) * smoothstep(0.40, 0.55, g1 + (g2 - 0.5) * 0.4) * 0.62 * w.w; w.x += left; w.w -= left; }
         // The woods wear needles and litter, thickest under the trees, and between them a carpet of moss.
-        vec4 mk = texture2D(uMarks, vWP.xz / uSize);
+        vec4 mk = texture2D(uMarks, vWP.xz / uSize); { vec2 past = abs(vWP.xz / uSize - 0.5); if (max(past.x, past.y) > 0.5) mk = vec4(0.0, 0.0, 0.0, 0.3); }
         // Round your shelter, as far out as its cover reaches, you've trodden a ring: worn like the camp's own ground, and packed like a path once snow lies.
         vec2 rag = vec2((g2 - 0.5) * 0.3, (g1 - 0.5) * 0.34); float ring = uRing.w > 0.0 ? ringAt(vWP.xz, rag) * (1.0 - heap) : 0.0; mk.rgb *= 1.0 - heap;
         mk.b = max(mk.b, ring * 0.85);
+        // Grass grows in tufts: between them are last year's leaves, needles and moss, in their shade.
+        if (w.y > 0.05 && uSnow < 0.9 && dist < 45.0) {
+          float gap = smoothstep(0.0, 0.07, (0.5 - g1) * 1.1 + (0.5 - texture2D(uGrain, vWP.xz * 0.43 + 0.6).r) * 0.65 + (g2 - 0.5) * 0.35) * (1.0 - smoothstep(20.0, 45.0, dist)) * (1.0 - steep) * w.y;
+          w.x += gap * 0.9; w.y -= gap * 0.9; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.070, 0.052, 0.026), gap * 0.9);
+        }
         float mossy = w.x > 0.01 ? smoothstep(0.44, 0.60, g2 * 0.8 + (0.5 - abs(mk.a - 0.45)) * 0.34 + (g1 - 0.5) * 0.25 - mk.b * 0.5 - 0.045) * (1.0 - steep) : 0.0, thick = mossy;
-        vec2 onMoss = turned * 1.45, onTurf = turned * 1.55; vec4 a = mossy > 0.99 ? vec4(0.0) : cov(uLitter, p, w.x, 0.52);
+        bool plain = dist > (uSheen > 0.5 ? 70.0 : 22.0) && gBluff < 0.5; // from there on a picture is all one colour, and the growth on it (heath.ts) is what you see
+        vec2 onMoss = turned * 1.45, onTurf = turned * 1.55; vec4 a = mossy > 0.99 ? vec4(0.0) : plain ? vec4(0.419, 0.405, 0.376, 0.339) : cov(uLitter, p, w.x, 0.52);
         if (mossy > 0.01) { // it stands a few centimetres up from the litter, which lies in its shade along the edge
-          vec4 mo = texture2D(uMoss, onMoss); float over = clamp((mossy * 2.0 - 1.0 + (mo.a - a.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0); a.rgb *= 1.0 - 0.22 * mossy;
+          vec4 mo = plain ? vec4(0.439, 0.448, 0.345, 0.433) : texture2D(uMoss, onMoss); float over = clamp((mossy * 2.0 - 1.0 + (mo.a - a.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0); a.rgb *= 1.0 - 0.22 * mossy;
           a = mossy > 0.99 ? mo : mix(a, mo, over); mossy *= over; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.112, 0.102, 0.036), mossy * w.x);
         }
         // Reindeer lichen, pale as old bone, and mats of bearberry gone scarlet lie among the moss wherever the trees let light in.
@@ -420,7 +430,7 @@ export class Land {
           bone = here * min(1.0, mossy * 1.3) * smoothstep(0.60, 0.78, vnoise(vWP.xz * 2.3 + 5.0) * 0.75 + vnoise(vWP.xz * 7.1) * 0.25 + (g1 - 0.5) * 0.5);
           diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.20, 0.185, 0.095), 0.7 * bone), vec3(0.17, 0.052, 0.026), 0.6 * red);
         }
-        vec4 b = cov(uTurf, onTurf, w.y, 0.806), c = vec4(0.4, 0.4, 0.4, 0.0), d = cov(uGravel, p * 1.5, w.w, 0.78);
+        vec4 b = plain && w.y > 0.01 ? vec4(0.470, 0.460, 0.369, 0.395) : cov(uTurf, onTurf, w.y, 0.806), c = vec4(0.4, 0.4, 0.4, 0.0), d = cov(uGravel, p * 1.5, w.w, 0.78);
         // Open rock. Its slabs, joints and ledges, and the growth between them, are from an air photo of glacier-worn granite (what's in it: art/bake.py), its crust of lichen from close to.
         if (w.z > 0.01) {
           // Ground too steep to hold its soil is the same rock, with the same slabs and joints: left one flat grey, it lay over a hilltop as a smooth pale band.
@@ -461,9 +471,25 @@ export class Land {
           gLie = lie * (1.2 - 0.35 * w.y) * (1.0 - smoothstep(14.0, 40.0, dist)); t *= mix(vec3(1.0), wide, 0.35);
         }
         if (uSheen > 0.5 && dist < 40.0 && w.w > 0.01) gLie += way * ((gBluff > 0.0 ? textureGrad(uLean, vec3(p * 0.9, 3.0), gDx * 0.468, gDy * 0.468).rg : texture(uLean, vec3(p * 0.9, 3.0)).rg) - 0.502) * w.w * 1.7 * (1.0 - smoothstep(14.0, 40.0, dist)), lumps -= d.a * w.w * (1.0 - smoothstep(14.0, 40.0, dist)); // and by each stone of the shore
+        // What the open land is covered with (heath.ts): under your feet it only tints the ground's own pictures, and from a few strides off it's what you see.
+        float open = (w.y + w.x * smoothstep(0.85, 0.5, mk.a)) * (1.0 - mk.b); vec2 tuft = vec2(0.5, 0.0); float off = smoothstep(7.0, 20.0, dist) * open;
+        if (open > 0.02 && uSnow < 0.75) {
+          vec2 q = (vWP.xz - uHeath.xy) / uHeath.zw; vec4 he = vec4(texture(uLean, vec3(q, 4.0)).rg, texture(uLean, vec3(q, 5.0)).rg);
+          float g3 = plain && uSheen < 0.5 ? 0.0 : texture2D(uGrain, vWP.zx * 0.67 + 0.1).r - 0.5, a1 = g1 - 0.5, a2 = g2 - 0.5;
+          he = smoothstep(0.40, 0.60, he + vec4(a1 * 1.9 + g3 * 1.2, g3 * 1.2 - a1 * 1.6 + a2 * 1.2, a2 * 1.6 + a1 * 1.2 + g3 * 1.6, a1 * 0.9 - a2 * 1.2));
+          if (off > 0.01) tuft = mix(tuft, tuftsAt(dist), off);
+          float leaf = tuft.g, k = mix(0.22, 0.93, smoothstep(5.0, 18.0, dist)) * open; vec3 hue = diffuseColor.rgb;
+          hue = mix(hue, mix(vec3(0.20, 0.175, 0.045), vec3(0.19, 0.125, 0.045), uLate), he.w * k);
+          hue = mix(hue, mix(vec3(0.060, 0.072, 0.026), vec3(0.085, 0.062, 0.030), smoothstep(0.1, -0.2, g3)), he.x * k);
+          hue = mix(hue, vec3(0.28, 0.265, 0.185), he.z * k * 0.7);
+          hue = mix(hue, mix(vec3(0.16, 0.055, 0.025), vec3(0.07, 0.075, 0.03), step(0.0, g3)), he.z * k * off * leaf * 0.75);
+          hue = mix(hue, mix(mix(vec3(0.21, 0.050, 0.020), vec3(0.23, 0.115, 0.030), smoothstep(-0.05, 0.2, g3 + a1)), vec3(0.115, 0.070, 0.045), uLate), he.y * k * mix(0.55, 1.0, leaf));
+          float much = max(max(he.x, he.y), max(he.z, he.w)) * k; t = mix(t, vec3(dot(t, vec3(0.3, 0.59, 0.11))), 0.75 * much); diffuseColor.rgb = hue;
+        }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.16, 0.145), steep * 0.8);
         // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
         diffuseColor.rgb *= mix(vec3(dot(t, vec3(0.33))), t, 0.85) * t * 5.2 * (0.55 + g2 * 0.95);
+        diffuseColor.rgb *= max(0.12, 1.0 + 2.6 * (tuft.r - 0.5) * off); if (off > 0.01) gLie += (texture(uLean, vec3(vWP.xz * 0.13, 1.0)).rg - 0.502) * off * 1.2;
         // Wet at the water's edge, and dark under it.
         float wet = max(1.0 - smoothstep(0.0, 0.3, vWP.y), brook); // (brook: in and along a creek's water, banks.ts)
         diffuseColor.rgb *= 1.0 - 0.56 * wet;
@@ -914,32 +940,43 @@ export class Land {
   }
   private dress(g: THREE.BufferGeometry) { dressBanks(g, this.relief, (i, j, out, o) => this.corner(i, j, out, o), this.patches); }
 
-  /** Land past the edge of the map, so the world doesn't stop at a cliff: the rim carried outward and up. */
+  /**
+   * Land past the edge of the map, so the world doesn't stop at a cliff: the rim carried outward and up into hills, with crags along their tops. A piece a side, so what's behind you
+   * isn't drawn. Its first row is the map's own last one, corner for corner, and the first few go over from what that wears to what the hills do (hem).
+   */
   private buildSkirt() {
-    const { w, h } = this.world, R = this.relief, pos: number[] = [], col: number[] = [], idx: number[] = [];
-    const rim: [number, number][] = [];
-    for (let x = 0; x < w; x += 2) rim.push([x, 0]);
-    for (let y = 0; y < h; y += 2) rim.push([w, y]);
-    for (let x = w; x > 0; x -= 2) rim.push([x, h]);
-    for (let y = h; y > 0; y -= 2) rim.push([0, y]);
-    const c = new THREE.Color(COL.forest), rings = [0, 8, 24, 60];
-    rim.forEach(([x, y]) => {
-      const dx = x - w / 2, dy = y - h / 2, l = Math.max(Math.abs(dx), Math.abs(dy));
-      rings.forEach((d) => {
-        const k = 1 + d / l;
-        pos.push((w / 2 + dx * k) * S, Math.max(0.6, R.at(x, y)) + d * 0.16 * (1.2 + Math.sin(x * 0.13 + y * 0.17)), (h / 2 + dy * k) * S);
-        col.push(c.r, c.g, c.b);
+    const { w, h } = this.world, lie = new Noise(this.world.seed ^ 0x51), c = new THREE.Color(COL.forest), m = new THREE.Color(COL.meadow[1]), rings = [2, 5, 9, 14, 19, 25, 31, 37, 43, 49, 55, 61], q = rings.length;
+    for (const [ax, ay, bx, by] of [[0, 0, w, 0], [w, 0, w, h], [w, h, 0, h], [0, h, 0, 0]]) {
+      const n = Math.abs(bx - ax + by - ay) / 2, pos: number[] = [], idx: number[] = [], col: number[] = [], cover: number[] = [], own: number[] = [], rim = (n + 1) * q;
+      for (let i = 0; i <= n; i++) rings.forEach((d, j) => {
+        const ex = ax + (bx - ax) * i / n, ey = ay + (by - ay) * i / n, dx = ex - w / 2, dy = ey - h / 2, k = 1 + d / Math.max(Math.abs(dx), Math.abs(dy)), x = w / 2 + dx * k, y = h / 2 + dy * k;
+        pos.push(x * S, this.beyond(x, y), y * S); const trees = ease(0.3, 0.55, lie.at(x * 0.11 + 40, y * 0.11)) * ease(61, 40, d); // (where plants.ts stands its trees)
+        cover.push(trees, 1 - trees, 0, 0); col.push(mix(m.r, c.r, trees), mix(m.g, c.g, trees), mix(m.b, c.b, trees)); own.push(ex * 2, ey * 2, ease(14, 0, d));
+        if (i < n && j < q - 1) { const a = i * q + j; idx.push(a, a + q, a + 1, a + q, a + q + 1, a + 1); }
       });
-    });
-    const q = rings.length, n = rim.length;
-    for (let i = 0; i < n; i++) for (let j = 0; j < q - 1; j++) { const a = i * q + j, b = ((i + 1) % n) * q + j; idx.push(a, b, a + 1, b, b + 1, a + 1); }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.setAttribute('cover', new THREE.Float32BufferAttribute(col.flatMap((_, i) => (i % 3 ? [] : [1, 0, 0, 0])), 4));
-    g.setIndex(idx); g.computeVertexNormals();
-    const skirt = new THREE.Mesh(g, this.ground); skirt.renderOrder = GROUND;
-    this.group.add(skirt);
+      for (let i = 0; i <= n * 4; i++) { // the map's own corners, four to each square of this
+        const x = ax + (bx - ax) * i / n / 4, y = ay + (by - ay) * i / n / 4, a = Math.min(n, Math.floor((i + 2) / 4)) * q, r = rim + i; pos.push(x * S, this.relief.grid[y * 2 * this.relief.n + x * 2], y * S); cover.push(0, 1, 0, 0); col.push(m.r, m.g, m.b); own.push(x * 2, y * 2, 1);
+        if (i < n * 4) { idx.push(r, r + 1, a); if (i % 4 === 1) idx.push(r + 1, a + q, a); }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('cover', new THREE.Float32BufferAttribute(cover, 4));
+      g.setIndex(idx); g.computeVertexNormals();
+      const skirt = new THREE.Mesh(g, this.ground); skirt.renderOrder = GROUND; this.group.add(skirt); this.skirts.push({ g, own, col, cover, rim });
+    }
+  }
+  private skirts: { g: THREE.BufferGeometry; own: number[]; col: number[]; cover: number[]; rim: number }[] = [];
+  /** What the map's last row wears this season, carried over its edge. */
+  private hem() {
+    const v = new Float32Array(12);
+    for (const { g, own, col, cover, rim } of this.skirts) {
+      const { color: a, cover: b, normal: n } = g.attributes;
+      for (let i = 0; i < a.count; i++) {
+        const t = own[i * 3 + 2]; if (!t) continue; this.corner(own[i * 3], own[i * 3 + 1], v, 0); const sum = v[4] + v[5] + v[6] + v[7];
+        for (let k = 0; k < 3; k++) a.array[i * 3 + k] = mix(col[i * 3 + k], v[8 + k], t); for (let k = 0; k < 4; k++) b.array[i * 4 + k] = mix(cover[i * 4 + k], v[4 + k] / sum, t);
+        if (i >= rim) n.setXYZ(i, v[1], v[2], v[3]);
+      }
+      a.needsUpdate = b.needsUpdate = n.needsUpdate = true;
+    }
   }
 
   /** Ground whose every point lies further than `far` metres from here is drawn coarsely: it's all but one colour there. */
@@ -955,7 +992,8 @@ export class Land {
   beyond(x: number, y: number): number {
     const { w, h } = this.world, dx = x - w / 2, dy = y - h / 2, k = Math.max(1, Math.abs(dx) / (w / 2), Math.abs(dy) / (h / 2));
     const ex = w / 2 + dx / k, ey = h / 2 + dy / k, l = Math.max(Math.abs(ex - w / 2), Math.abs(ey - h / 2));
-    return Math.max(0.6, this.relief.at(ex, ey)) + (k - 1) * l * 0.16 * (1.2 + Math.sin(ex * 0.13 + ey * 0.17));
+    const d = (k - 1) * l, n = this.patches, ridge = 1 - Math.abs(2 * n.at(x * 0.043 + 71, y * 0.043) - 1), knob = n.at(x * 0.12 + 17, y * 0.12 + 5) - 0.5;
+    return Math.max(0.6, this.relief.at(ex, ey)) + d * 0.16 * (0.25 + 1.9 * ease(0.25, 0.8, n.at(x * 0.021 + 3, y * 0.021 + 9))) + ease(4, 34, d) * (7 * (ridge - 0.5) + 5 * knob) + ease(2, 14, d) * 1.5 * (n.at(x * 0.31, y * 0.31 + 40) - 0.5);
   }
 
   /** What the ground wears at its corner nearest a point in tiles: its four covers, then its colour. For what's drawn as the ground is, but lies on it. */
@@ -991,7 +1029,7 @@ export class Land {
   setSeason(day: number) {
     const s = day < 4 ? 0 : day < 12 ? 1 : 2;
     if (s === this.seasonNow) return;
-    this.seasonNow = s; this.wornRev++;
+    this.seasonNow = s; this.wornRev++; this.late.value = s / 2;
     const { w, h, tiles } = this.world, R = this.relief;
     const c = (v: string) => new THREE.Color(v);
     const by: Record<number, THREE.Color> = {
@@ -1028,6 +1066,7 @@ export class Land {
       a.needsUpdate = true; cv.needsUpdate = true;
     }
     for (const m of this.cut) if (m) this.dress(m.geometry);
+    this.hem();
   }
 
   /** Paths you've packed (r), slush under the snow (g) and trodden camp ground (b), 0..1 per tile. */
@@ -1069,7 +1108,7 @@ export class Land {
   }
 
   dispose() {
-    this.stones?.dispose(); this.shore?.dispose();
+    this.lean.dispose(); this.stones?.dispose(); this.shore?.dispose();
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
     for (const g of [...this.fine, ...this.coarse]) g.dispose();
     this.slabs[0]?.material.dispose(); for (const m of this.slabs) m.dispose();
