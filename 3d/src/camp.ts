@@ -1347,6 +1347,38 @@ export function boughWall(b: Build, M: CampMats, foot: [V, V], top: [V, V], out:
     b.add(M.laid!.boughs, g);
   }
 }
+/** How many corners each bough on the roofs has: they come one after another, each on its own. */
+const SPRIG = 12;
+/** Those of an A-frame's boughs that are on by the time it's covered this high (metres): laid from the ground up, each whole, so that where they end they end in boughs, not in a line. */
+export function boughsTo(name: 'aframe' | 'aframemore', high: number): THREE.BufferGeometry {
+  const g = laid(name), p = g.attributes.position, ix = g.index!, keep: number[] = [], on: boolean[] = [];
+  for (let k = 0; k * SPRIG < p.count; k++) { let top = -9; for (let i = 0; i < SPRIG; i++) top = Math.max(top, p.getY(k * SPRIG + i)); on.push(top < high); }
+  for (let i = 0; i < ix.count; i += 3) if (on[Math.floor(ix.getX(i) / SPRIG)]) keep.push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2));
+  g.setIndex(keep); const n = g.toNonIndexed(); g.dispose(); return n;
+}
+/**
+ * Boughs laid up one side (`s`) of a debris hut's ribs, tips down, from the ground to `f` of the way up: an A-frame's own, one by one, each turned to the slope it's on and smaller where that's short.
+ * `rib`: the top and the foot of the slope, this far back (0 to 1).
+ */
+function boughsUp(b: Build, M: CampMats, rib: (t: number) => [V, V], s: number, f: number, len: number, seed: number) {
+  const g = laid('aframe'), p = g.attributes.position, N = g.attributes.normal, c = g.attributes.color, uv = g.attributes.uv, tri = g.index!, r = rand(seed * 13 + 7 * s), A = BODY.aframe, sl = Math.hypot(A.half, 2.35);
+  const from = { down: v3([s * A.half / sl, -2.35 / sl, 0]), out: v3([s * 2.35 / sl, A.half / sl, 0]) }, mine: number[] = [], P: number[] = [], Q: number[] = [], U: number[] = [], C: number[] = [], X: number[] = [], mid = new THREE.Vector3(), q = new THREE.Vector3();
+  for (let k = 0; k * SPRIG < p.count; k++) if (p.getX(k * SPRIG) * s > 0.3) mine.push(k);
+  for (let t = 0.03; t < 0.97; t += 0.15 / len) {
+    const [top, foot] = rib(t).map(v3), long = top.distanceTo(foot), down = foot.clone().sub(top).divideScalar(long), out = v3([s * -down.y, s * down.x, 0]), size = clamp(long / 1.5, 0.45, 0.8);
+    for (let up = (0.3 + 0.2 * r()) * size, row = 0; !row || up < f * long - 0.12 * size; up += 0.34 * size, row++) {
+      const k = mine[Math.floor(r() * mine.length)], z = top.z + (r() - 0.5) * 0.2, tone = 0.85 + 0.3 * r(); mid.set(0, 0, 0); for (let i = 0; i < SPRIG; i++) mid.add(q.fromBufferAttribute(p, k * SPRIG + i)); mid.divideScalar(SPRIG);
+      const turn = (v: THREE.Vector3, k: number) => { const d = v.dot(from.down) * k, o = v.dot(from.out) * k, a = v.z * k; return v.copy(down).multiplyScalar(d).addScaledVector(out, o).setZ(a); }, base = P.length / 3;
+      for (let i = 0; i < SPRIG; i++) {
+        const j = k * SPRIG + i; turn(q.fromBufferAttribute(p, j).sub(mid), size).addScaledVector(foot, 1).addScaledVector(down, -up).addScaledVector(out, 0.05 + 0.012 * row); P.push(q.x, Math.max(0.01, q.y), q.z + z - foot.z);
+        turn(q.fromBufferAttribute(N, j), 1).normalize(); Q.push(q.x, q.y, q.z); U.push(uv.getX(j), uv.getY(j)); C.push(Math.min(1, c.getX(j) * tone), Math.min(1, c.getY(j) * tone), Math.min(1, c.getZ(j) * tone));
+      }
+      for (let i = 0; i < tri.count; i++) if (Math.floor(tri.getX(i) / SPRIG) === k) X.push(tri.getX(i) - k * SPRIG + base);
+    }
+  }
+  const o = new THREE.BufferGeometry(); for (const [name, a, n] of [['position', P, 3], ['normal', Q, 3], ['uv', U, 2], ['color', C, 3]] as const) o.setAttribute(name, new THREE.Float32BufferAttribute(a, n));
+  o.setIndex(X); g.dispose(); b.add(M.laid!.boughs, o);
+}
 /** How wide and long the bed built in Blender is, and how high the pad under it. */
 const BED = [1.5, 1.9, 0.16] as const;
 /** Spruce boughs laid for a bed, `w` by `l`, humped in the middle, `high` at the most; `lie` is how high the ground is there. With something lying flat on them they're pressed down to less than `under`; and nothing of it comes above `lid` (a roof that slopes down over it). */
@@ -1535,6 +1567,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
       // Boughs laid over in patches, sticks and slabs of bark on top to hold it all down.
       if (R) { /* they came with the heap */ }
       else if (done && M.thatch.map) for (const s of [-1, 1]) laidOver(b, M, (u, t) => heap(0.5 + s * u / 2, t), [0, 0.2, 0], s, len, seed + s);
+      else if (!done && M.laid) for (const s of [-1, 1]) boughsUp(b, M, (t) => { const y = top - t * (top - 0.2), z = z0 - t * len * 0.96; return [[0, y, z], [s * w * (1 - t * 0.45), -0.05, z]]; }, s, f, len, seed);
       else for (let i = 0; i < 46 * f; i++) { const t = r() * f * 0.94, a = 0.06 + r() * 0.88, p = heap(a, t), s = a < 0.5 ? -1 : 1, u = Math.abs(a - 0.5) * 2; thatch([p[0], p[1] + 0.05, p[2]], 0.5 + r() * 0.3, [1.75 + u * 1.2, s * 1.57 + (r() - 0.5) * 1.1, 0], 0.95); }
       if (done && !R) for (let i = 0; i < 15; i++) { const t = 0.05 + r() * 0.8, s = i % 2 ? 1 : -1, p = heap(0.5 + s * 0.03, t), q = heap(0.5 + s * (0.3 + r() * 0.17), Math.min(0.95, t + (r() - 0.5) * 0.25)); b.log(M.bark, [p[0], p[1] + 0.07, p[2]], [q[0] * 1.06, q[1] + 0.05, q[2]], 0.022 + r() * 0.018, i % 3 ? WOOD : '#a3927c', 0.014, 5); }
       if (done && !R && M.scan) for (let i = 0; i < 5; i++) { const s = i % 2 ? 1 : -1, p = heap(0.5 + s * (0.18 + r() * 0.2), 0.15 + i * 0.15); b.add(M.scan, scan(i % 2 ? 'bark2' : 'bark1'), '#ffffff', trs([p[0], p[1] + 0.03, p[2]], [0, r() * 6, -s * 0.85], [0.8, 0.8, 0.8])); }
@@ -1577,6 +1610,9 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
       }
       for (const s of [-1, 1]) {
         const h = 0.1, q = 1 - f, at = (t: number, z: number): V => [s * (w * t + nx * h), top * (1 - t) + ny * h + 0.03, z], out: V = [s * nx, ny, 0]; // laid from the ground up
+        if (!done && M.laid) { // going up: whole boughs as far as it has got, and the same from inside
+          boughWall(b, M, [[s * w, 0, z0 - 0.06], [s * w, 0, z1 + 0.06]], [[s * w * q, top * f, z0 - 0.06], [s * w * q, top * f, z1 + 0.06]], [-s * nx, -ny, 0], seed + s, 3, 2.4); continue;
+        }
         boughs(b, M, at(q, zm), [0, 0, -len - 0.24], [s * w * (f + 0.03), -top * (f + 0.03), 0], out, seed + s, false, 1, done && L.gaps);
         if (!R) fringe(b, M, at(1, z0 + 0.1), at(1, z1 - 0.12), [s * 0.16, -0.24, 0], out, seed + s);
         if (!done) continue;
@@ -1587,6 +1623,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
         fringe(b, M, [-s * 0.05, top + 0.17, z0 + 0.16], [-s * 0.05, top + 0.17, z1 - 0.16], [s * 0.32, -0.36, 0], out, seed + s * 3); // over the ridge, from either side
       }
       // Loose boughs over all that, and poles leant on over them, so the wind can't lift them.
+      if (!done && M.laid) for (const name of ['aframe', 'aframemore'] as const) b.add(M.laid.boughs, boughsTo(name, top * f + 0.2));
       if (R) { b.add(R.boughs, laid('aframe')).add(M.bark.mat, laid('aframepoles')); if (!L.gaps) b.add(R.boughs, laid('aframemore')); }
       else if (done) for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const z = z0 - 0.35 - i * (len - 0.6) / 3 + (r() - 0.5) * 0.2; b.log(M.bark, [-s * 0.12, top + 0.34, z], [s * (w + 0.2), -0.08, z + (r() - 0.5) * 0.4], 0.032, WOOD, 0.022, 6); }
     }
