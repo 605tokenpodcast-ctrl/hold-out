@@ -16,7 +16,7 @@ import { Mounds, moundsOn, type Mound } from './mounds';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
-import { GRASS, HERBS, REACH, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, bitten, drift, fallenLeaves, fireweed, floraMats, floraReady, grassSinks, level, lingonberry, mushrooms, plant, wild } from './flora';
+import { GRASS, HERBS, REACH, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, redBerries, bitten, LOW, cushion, drift, fallenLeaves, ferns, fireweed, floraMats, floraReady, grassSinks, level, lingonberry, mushrooms, plant, wild } from './flora';
 import { DETAIL, model, modelReady, ranged, tiered, type Model } from './models';
 import { needleMat } from './needles';
 import { Felled, wayDown, type Fell, type Tree } from './felled';
@@ -52,8 +52,9 @@ const SPRUCE: Shot = { w: 3.6, h: 9.9, foot: 1.1, top: 0.22, cut: 0.11, max: 340
 /** The card for such a picture, cut to the tree's own outline, so little of it is empty. BOARD turns it to face you and lights it as if it were round: `normal` is how much it looks to its right, up, and at you. */
 function board({ w, h, foot, top, cut }: Shot): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry(), pos: number[] = [], nor: number[] = [], uv: number[] = [];
-  for (const [y, k] of [[0, foot], [1, top]]) for (const u of [-1, 0, 1]) { const up = 0.32 + 0.3 * y, l = Math.hypot(1, up), v = y || Math.abs(u) * cut; pos.push(u * k * w / 2, v * h, 0); uv.push(0.5 + u * k / 2, v); nor.push(u / l, up / l, (1 - Math.abs(u)) / l); }
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex([0, 1, 3, 1, 4, 3, 1, 2, 4, 2, 5, 4]);
+  // (Its foot is round, as the skirt of a tree is from a little above: two straight edges made a spike of it.)
+  for (const [y, k] of [[0, foot], [1, top]]) for (const u of [-1, -0.6, 0, 0.6, 1]) { const up = 0.32 + 0.3 * y, l = Math.hypot(1, up), v = y || cut * u * u; pos.push(u * k * w / 2, v * h, 0); uv.push(0.5 + u * k / 2, v); nor.push(u / l, up / l, (1 - Math.abs(u)) / l); }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex([0, 1, 2, 3].flatMap((i) => [i, i + 1, i + 5, i + 1, i + 6, i + 5]));
   return g;
 }
 /** Half of them are turned round, so two side by side aren't the same tree. */
@@ -192,10 +193,7 @@ export class Plants {
       }` }),
       plain: lam({}, { key: 'plain', snow: true, cut: true, sway: BIRCHES }), // berries move with the bush they hang on; mushrooms are too low to (`blown`)
       blaze: lam({}, { key: 'blaze', cut: true }),
-      rock: rockMat(tex, 'rock', true), cushion: lam({}, { key: 'cushion', snow: true, fade: [20, 29], uniforms: { uMoss: { value: tex.moss } }, pars: 'uniform sampler2D uMoss;', color: `{
-        vec3 an = abs(normalize(vWN)); vec4 t = texture2D(uMoss, (an.y > 0.55 ? vWP.xz : an.x > an.z ? vWP.zy : vWP.xy) * 1.1);
-        diffuseColor.rgb *= t.rgb * t.rgb * (0.55 + 0.9 * t.a) * vec3(0.62, 0.60, 0.29) * (0.7 + 0.5 * vnoise(vWP.xz * 5.0));
-      }` }), shard: rockMat(tex, 'shard', true, [18, 28]), cobble: rockMat(tex, 'cobble', false, [18, 28]),
+      rock: rockMat(tex, 'rock', true), shard: rockMat(tex, 'shard', true, [18, 28]), cobble: rockMat(tex, 'cobble', false, [18, 28]),
     };
     if (model('spruce')) this.addNeedles();
     if (floraReady()) Object.assign(this.mats, floraMats());
@@ -272,7 +270,7 @@ export class Plants {
 
   /** The kinds of thing built in Blender beside the spruce, by the name `modelOf` gives them. */
   private makeFlora() {
-    const Q = SQUARE, birch = BIRCH, bush = (name: string, square: number, berries: boolean) => this.built(name, 260, [[plant('bush', [square]), 'spray'], ...(berries ? [[plant('berries'), 'plain']] as [THREE.BufferGeometry, string][] : [])], BUSH);
+    const Q = SQUARE, birch = BIRCH, bush = (name: string, square: number, berries: boolean) => this.built(name, 260, [[plant('bush', [square]), 'spray'], ...(berries ? [[redBerries(), 'spray', false]] as [THREE.BufferGeometry, string, boolean][] : [])], BUSH);
     for (const [n, k] of [['birch', ''], ['birch2', '2']]) {
       const as = (name: string, squares: number[], share?: number) => this.built(`${n}_${name}`, 200, [[plant(`birchwood${k}`), 'birch'], [birchCrown(`birchcrown${k}`, squares, share), 'spray']], birch);
       as('full', [Q.leafy, Q.leafy2]); as('thin', [Q.thin, Q.leafy2], 0.85); as('bare', [Q.bare]);
@@ -295,16 +293,17 @@ export class Plants {
   private floraSmall() {
     const M = this.mats, small = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => this.inst(geo, mat, n, false, 1), far = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => ranged(small(geo, mat, n), () => 1);
     for (const m of [...this.small.splice(0, this.plain), ...this.smallLow.splice(0, this.plain)]) if (m) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
-    const young = M.young ?? M.sapling, sapling = M.young ? plant('sapling') : null, grass = level(plant('grass')), moss = wild('moss'), fern = plant('fern'), stones = heap(COBBLES, SMALLER(COBBLES)), shards = heap(SHARDS, SMALLER(SHARDS));
-    this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.cushion, 300), small(fern, M.under, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.cobble, 700));
-    this.smallLow.unshift(far(grass, M.turf, 2600), far(moss, M.cushion, 300), far(fern, M.under, 700), sapling && far(sapling, young, 420), far(stones, M.cobble, 700));
+    const young = M.young ?? M.sapling, sapling = M.young ? plant('sapling') : null, grass = level(plant('grass')), moss = cushion(LOW.moss, [LOW.moss, 1], 0.12, 9, 0), fern = ferns(), stones = heap(COBBLES, SMALLER(COBBLES)), shards = heap(SHARDS, SMALLER(SHARDS));
+    this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.low, 600), small(fern, M.frond, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.cobble, 700));
+    this.smallLow.unshift(far(grass, M.turf, 2600), far(moss, M.low, 600), far(fern, M.frond, 700), sapling && far(sapling, young, 420), far(stones, M.cobble, 700));
     this.more = this.small.length;
-    const lingon = lingonberry(), weed = fireweed(), leaves = fallenLeaves();
-    for (const [geo, mat, n] of [[upNormals(level(plant('sedge'))), M.turf, 1600], [upNormals(plant('fringe')), M.under, 300], [lingon, M.lingon, 700], [weed, M.fireweed, 260]] as const) { this.small.push(small(geo, mat, n)); this.smallLow.push(geo === lingon || geo === weed ? far(geo, mat, n) : null); }
+    const lichen = cushion(LOW.lichen, [LOW.lichenSide, 0.52], 0.15, 17, 22, 0.75), lingon = lingonberry(), weed = fireweed(), leaves = fallenLeaves();
+    for (const [geo, mat, n] of [[upNormals(level(plant('sedge'))), M.turf, 1600], [lichen, M.low, 700], [lingon, M.lingon, 700], [weed, M.fireweed, 260]] as const) { this.small.push(small(geo, mat, n)); this.smallLow.push(geo === lichen || geo === lingon || geo === weed ? far(geo, mat, n) : null); }
     this.small.push(small(leaves, M.lying, LEAF_LOTS)); this.smallLow.push(far(leaves, M.lying, LEAF_LOTS));
     this.small.push(small(shards, M.shard, 500)); this.smallLow.push(far(shards, M.shard, 500));
     for (const [name, square] of [['heath', SQUARE.bushRed], ['heath', SQUARE.bushBare], ['heath2', SQUARE.bushRed]] as const) { const low = plant(name, [square]); this.small.push(small(low, M.under, 1100)); this.smallLow.push(far(low, M.under, 1100)); }
     for (const [name, n] of [['plumes', 900], ['fescue', 2400]] as const) { const geo = upNormals(level(plant(name))); this.small.push(small(geo, M.turf, n)); this.smallLow.push(far(geo, M.turf, n)); }
+    for (const geo of [cushion(LOW.red, [LOW.redSide, 0.66], 0.055, 4, 46, 2.7), cushion(LOW.crow, [LOW.crowSide, 0.62], 0.05, 5, 46, 2.3)]) { this.small.push(small(geo, M.low, 1300)); this.smallLow.push(far(geo, M.low, 1300)); }
     // And what goes on where those leave off: grass, tall grass, brush in leaf, brush bare.
     for (const m of this.drifts) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
     this.drifts = ([[drift([SQUARE.fescue, SQUARE.sedge, SQUARE.grass], 7, 2.3, 0.72), 2200], [drift([SQUARE.plumes, SQUARE.grass, SQUARE.plumes, SQUARE.sedge], 6, 2.1, 0.94), 1400], [drift([SQUARE.bushFar], 5, 1.7, 0.60, 0.72), 1400], [drift([SQUARE.bushBare], 11, 1.7, 0.42), 1400]] as const).map(([geo, n]) => small(geo, M.drift, n));
@@ -337,7 +336,7 @@ export class Plants {
   private makeBeyond() {
     const { w, h, tiles, seed } = this.g.world, R = this.land.relief, r = rand(77), lie = new Noise(seed ^ 0x51), far = (k: string) => this.kinds.get(k)!.far!.mesh, pic = (k: string) => (far(k).material as THREE.MeshLambertMaterial).map;
     // A broken top: the picture cut off aslant.
-    const broken = far('spruce1').geometry.clone(), uv = broken.attributes.uv, at = broken.attributes.position; for (let i = 3; i < 6; i++) { const k = 0.62 + 0.04 * i, x = (1.1 - 0.88 * k) / 0.22; uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * x, k); at.setXY(i, at.getX(i) * x, at.getY(i) * k); }
+    const broken = far('spruce1').geometry.clone(), uv = broken.attributes.uv, at = broken.attributes.position; for (let n = at.count / 2, i = n; i < 2 * n; i++) { const k = 0.74 + 0.08 * (i - n) / (n - 1), x = (1.1 - 0.88 * k) / 0.22; uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * x, k); at.setXY(i, at.getX(i) * x, at.getY(i) * k); }
     const o = { alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }, wood = (k: string) => patch(new THREE.MeshLambertMaterial({ map: pic(k), ...o, alphaTest: k.startsWith('spruce') ? 0.32 : 0.2 }), distant('beyond', k));
     const low = patch(new THREE.MeshLambertMaterial({ map: pic('bush_autumn'), ...o }), distant('thicket', 'bush', { vmain: BOARD + ' transformed *= smoothstep(44.0, 66.0, distance(spot, uEye.xz));' }));
     this.beyond = ([[far('spruce0').geometry, wood('spruce0'), 1500], [far('spruce1').geometry, wood('spruce1'), 1300], [broken, wood('spruce1'), 150], [far('birch_full').geometry, wood('birch_full'), 620], [far('snag').geometry, wood('snag'), 130], [far('bush_autumn').geometry, low, 1900], [far('spruce2').geometry, wood('spruce2'), 900], [far('spruce3').geometry, wood('spruce3'), 900]] as [THREE.BufferGeometry, THREE.Material, number][]).map(([g, m, n]) => this.inst(g, m, n, false, 6));
@@ -421,9 +420,9 @@ export class Plants {
   }
 
   /** A kind of tree from shapes made ready: near ones whole, further ones (and all shadows) from its simpler run of triangles. */
-  private built(name: string, max: number, parts: [THREE.BufferGeometry, string][], far?: Shot) {
-    this.kind(name, max, parts.map(([g, m]) => [{ geo: () => g } as unknown as Build, m, m !== 'plain']), far);
-    this.kinds.get(name)!.low = parts.map(([g, m]) => ranged(this.inst(g, this.mats[m === 'needles' ? 'sprigs' : m], max, m !== 'plain'), () => 1));
+  private built(name: string, max: number, parts: [THREE.BufferGeometry, string, boolean?][], far?: Shot) {
+    this.kind(name, max, parts.map(([g, m, shadow = m !== 'plain']) => [{ geo: () => g } as unknown as Build, m, shadow]), far);
+    this.kinds.get(name)!.low = parts.map(([g, m, shadow = m !== 'plain']) => ranged(this.inst(g, this.mats[m === 'needles' ? 'sprigs' : m], max, shadow), () => 1));
   }
 
   private kind(name: string, max: number, parts: [Build, string, boolean?][], far?: Shot, low?: [Build, string, boolean?][]) {
@@ -845,7 +844,7 @@ export class Plants {
       if (near.length && kind !== 4 && near.some((c) => !c.low && Math.hypot(c.x - x * S, c.z - y * S) < c.r + (this.mats.bits && kind === 5 || this.brush(kind) ? 0.8 : 0))) return; // (a dead branch is as long as that, and a low bush as wide)
       if (near.length && kind !== 4 && kind !== 5 && !(this.more && (kind === this.more + 4 || kind === this.more + 5)) && near.some((c) => (c.low === 'all' || c.low && (kind === 3 || this.brush(kind))) && Math.hypot(c.x - x * S, c.z - y * S) < c.r)) { sx *= 0.8; sz *= 0.8; sy *= 0.42; } // grazed down
       this.q.setFromAxisAngle(this.up, turn);
-      if (kind === 4 || this.more && kind >= this.more + 4 && kind <= this.more + 8) { const R = this.land.relief, e = 0.25; this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set(R.at(x - e, y) - R.at(x + e, y), 4 * e * S / 2, R.at(x, y - e) - R.at(x, y + e)).normalize())); }
+      if (kind === 4 || this.more && (kind === 1 || kind === this.more + 1 || kind > this.more + 10 || kind >= this.more + 4 && kind <= this.more + 8)) { const R = this.land.relief, e = 0.25; this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set(R.at(x - e, y) - R.at(x + e, y), 4 * e * S / 2, R.at(x, y - e) - R.at(x, y + e)).normalize())); }
       this.m.compose(this.p.set(x * S, this.land.relief.at(x, y) - sink, y * S), this.q, this.sc.set(sx, sy, sz));
       mats[kind].push(...this.m.elements); cols[kind].push(r, gr, b);
     };
@@ -870,7 +869,7 @@ export class Plants {
       if (t === Tile.Forest || t === Tile.Bog) for (let i = 0; i < 3; i++) {
         const h = hashXY(x, y, 940 + i), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, k = 0.7 + (h >>> 24) / 255 * 0.7;
         // Ferns in drifts, gone under once the snow is deep; young spruce where there's light.
-        if (a < (slow ? 0.10 : 0.14) * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40; add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - snow * 0.6), 0.02, v * 0.55, v * (0.405 - 0.03 * straw), v * 0.24); }
+        if (a < (slow ? 0.10 : 0.14) * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40, o = ((h >>> 10) & 31) / 31, gone = clamp(0.25 * o + 0.8 * straw); add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - 0.35 * gone) * (1 - snow * 0.6), 0.02, v * mix(0.82 + 0.25 * o, 0.62, gone), v * mix(0.92, 0.52, gone), v * mix(0.8, 0.6, gone)); }
         else if (a > 0.86 + shade * 0.08 + (slow ? 0.055 : 0)) { const v = 0.8 + ((h >>> 3) & 15) / 30; add(3, gx, gy, h % 63 / 10, k * 0.78, k * (0.8 + ((h >>> 5) & 15) / 15), 0.05, ...(this.more ? [v * 0.66, v * 0.66, v * 0.58] as const : [v, v, v * 0.95] as const)); }
       }
       // Along a creek, sedge and fine grass on the very lip of its banks, lying over toward the water and hanging down over it.
@@ -893,7 +892,9 @@ export class Plants {
       }
       const st = heaped(snow) > 0.6 ? 0 : t === Tile.Sand ? 2 : t === Tile.Rock ? 2 : t === Tile.Water ? 1 : 0, broken = this.more && t === Tile.Rock ? this.more + 5 : 4;
       for (let i = 0; i < st; i++) { const h = hashXY(x, y, 970 + i); if ((h & 7) < 5 && !(st > 1 && g.objIndex.get(g.idx(x, y))?.length)) { const k = (0.6 + ((h >>> 4) & 15) / 11) * (this.more ? 0.62 : 1), v = ((h >>> 12) & 15) / 15; add(broken, x + ((h >>> 8) & 255) / 255, y + ((h >>> 16) & 255) / 255, (h >>> 24) / 40, k, k * (0.75 + ((h >>> 3) & 7) / 14), 0.03 + 0.07 * snow + 0.13 * heaped(snow), ...(this.more ? (broken === 4 ? [0.3 + v * 0.22, 0.29 + v * 0.19, 0.27 + v * 0.14] as const : [0.18 + v * 0.13, 0.175 + v * 0.115, 0.165 + v * 0.085] as const) : [1, 1, 1] as const)); } }
-      if (mossK > 0.15 && snow < 0.35) { const c = mossClump(w.tiles, w.w, w.h, w.seed, x, y, dampOf(at, x, y)); if (c) { add(1, c.x, c.y, c.x * 9, c.r * S * 1.4, mossK, 0.03, 1, 1, 1); if (this.more && snow < 0.6) add(this.more + 1, c.x, c.y, c.x * 9, c.r * S * 1.5, mossK, 0.03, 1, 1, 1); } }
+      if (mossK > 0.15 && snow < 0.35) { const c = mossClump(w.tiles, w.w, w.h, w.seed, x, y, dampOf(at, x, y)); if (c) { if (!this.more) add(1, c.x, c.y, c.x * 9, c.r * S * 1.4, mossK, 0.03, 1, 1, 1);
+        // One cushion grown into the next, the biggest in the middle; some greener, some gone to gold.
+        else for (let i = 0; i < (slow ? 3 : 6); i++) { const h = hashXY(x, y, 1330 + i), a = i * 2.4 + (h & 63) / 60, d = i ? c.r * (0.45 + i * 0.16 + ((h >>> 6) & 15) / 40) : 0, k = c.r * S * (i ? 1.5 - 0.17 * i + ((h >>> 10) & 15) / 20 : 2.0), v = 0.72 + ((h >>> 14) & 15) / 50, o = ((h >>> 18) & 15) / 15; add(1, c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, (h >>> 22) / 163, k, k * mossK * 0.85, 0.02, v * (0.60 + 0.32 * o), v * (0.72 + 0.1 * o), v * 0.75, k * (0.7 + ((h >>> 2) & 15) / 25)); } } }
       if (snow > 0.5 && (t === Tile.Forest || t === Tile.Bog)) for (let i = 0; i < 2; i++) {
         const h = hashXY(x, y, 1030 + i), long = (h & 15) < 4;
         if ((h >>> 4 & 255) / 255 > (0.16 + 0.42 * shade) * (DETAIL.least > 1 ? 0.55 : 1) * (1 - this.worn(g.idx(x, y)) * 3)) continue;
@@ -916,6 +917,22 @@ export class Plants {
   private undergrowth(x: number, y: number, t: Tile, lush: number, snow: number, add: Add) {
     const g = this.g, h = hashXY(x, y, 1010), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, turn = (h >>> 22) / 163, size = 0.75 + ((h >>> 4) & 31) / 50, bare = (1 - this.worn(g.idx(x, y))) * (DETAIL.least > 1 ? 0.6 : 1);
     if (t === Tile.Forest && a < (0.5 - 0.28 * lush) * bare && snow < 0.5) { const v = 0.8 + ((h >>> 12) & 15) / 40; add(this.more + 2, gx, gy, turn, size, size * (1 - snow * 0.5), 0.02, v * 1.6, v * 1.2, v * 1.5); }
+    // The low carpet of dry and open ground: cushions of pale reindeer lichen, bearberry and blueberry turned red, and dark crowberry, each where the ground itself is painted with it (heath.ts), and a few all over.
+    if (snow < 0.7 && t !== Tile.Water && t !== Tile.Deep && t !== Tile.Sand && !this.hides(x, y)) {
+      const grow = this.land.heath.at(x + 0.5, y + 0.5), light = t === Tile.Forest ? 1 - 0.75 * this.land.shade[g.idx(x, y)] / 255 : t === Tile.Bog ? 0.35 : 1, sunk = 1 - 0.9 * ease(0.25, 0.7, snow), deep = 0.01 + 0.14 * snow, late = clamp((g.season - 7) / 8);
+      for (let i = 0; i < (DETAIL.least > 1 ? 3 : 8); i++) {
+        const q = hashXY(x, y, 1350 + i), p = (q & 255) / 255, lx = x + ((q >>> 8) & 255) / 255, ly = y + ((q >>> 16) & 255) / 255, one = (q >>> 24) / 255, v = 0.8 + 0.4 * ((q >>> 11) & 31) / 31, o = ((q >>> 3) & 31) / 31;
+        const here = 0.5 + 0.5 * Math.sin(lx * 2.3 + 1.9 * Math.sin(ly * 1.7)) * Math.cos(ly * 2.1 - 1.4 * Math.sin(lx * 1.3)), much = light * bare * (0.10 + 2.0 * here ** 4) * (1 - 0.75 * ease(0.1, 0.6, snow)), pale = (t === Tile.Rock ? 0.24 : 0.03) + 0.72 * grow.lichen, red = 0.04 + 0.34 * grow.scrub + 0.10 * grow.crow, dark = 0.03 + 0.55 * grow.crow;
+        if (p < pale * much) { const k = 0.28 + 0.55 * one * one; add(this.more + 1, lx, ly, one * 40, k, k * (0.8 + 0.5 * o) * sunk, 0.02, v * 0.84, v * (0.80 - 0.03 * o), v * (0.68 - 0.14 * o), k * (0.7 + 0.5 * o)); }
+        else { // (a mat is two or three patches of it run together; the red ones are wine in one and rust in the next)
+          const wine = p > 1 - red * much; if (!wine && !(p > 0.4 && p < 0.4 + dark * much)) continue;
+          for (let m = 0; m < 3; m++) {
+            const w = hashXY(x * 8 + i, y, 1370 + m), a = (w & 255) / 40.6, d = m ? 0.10 + 0.14 * ((w >>> 8) & 31) / 31 : 0, k = (0.42 + 0.26 * ((w >>> 13) & 31) / 31) * (0.8 + 0.4 * one), c = v * (0.9 + 0.2 * ((w >>> 18) & 15) / 15); if (m === 2 && one < 0.5 || m && DETAIL.least > 1) break;
+            if (wine) add(this.more + 11, lx + Math.cos(a) * d, ly + Math.sin(a) * d, a * 7, k, k * (1 + 0.35 * o) * sunk, deep, c * mix(0.56, 0.78, o) * (1 - 0.35 * late), c * mix(0.80, 1.7, o) * (1 + 0.35 * late), c * mix(0.70, 0.9, o) * (1 + 0.4 * late)); else add(this.more + 12, lx + Math.cos(a) * d, ly + Math.sin(a) * d, a * 7, k, k * (0.9 + 0.35 * o) * sunk, deep, c * 1.15, c, c);
+          }
+        }
+      }
+    }
     // Dwarf birch and blueberry, knee high and red as rust when the frosts come, bare twigs by the time the snow does: over bog and open ground in wide drifts, thinner under the trees.
     const open = BRUSHY(t, this.land.shade[g.idx(x, y)] / 255), thick = brushDrift(x, y);
     // Never where something lies that you might be after: it would hide it.

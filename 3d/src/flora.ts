@@ -83,6 +83,20 @@ export function mushrooms(): THREE.BufferGeometry {
   ix.set(near); ix.set(old.index!.array.subarray(first[1]).map((i) => i + n), near.length); geo.computeBoundingBox();
   return tiered(geo, ix, [[0, near.length], ...rest.map(([at, k]): [number, number] => [at - first[1] + near.length, k])]);
 }
+/** The berries of a bush: round near by; further off the eight-sided ones they were built as. They're drawn as its leaves are, so they come and go with them: each looks at one spot of a berry on the plants' picture. */
+export function redBerries(): THREE.BufferGeometry {
+  const old = plant('berries'), a = old.attributes.position, n = a.count, lots = n / 6, one = new THREE.SphereGeometry(0.0145, 8, 5), m = one.attributes.position.count, geo = new THREE.BufferGeometry();
+  const pos = new Float32Array((n + lots * m) * 3), nor = pos.slice(), col = Float32Array.from(pos, (_, i) => [1.35, 0.5, 1.4][i % 3]), put = (to: Float32Array, i: number, q: { getX(i: number): number; getY(i: number): number; getZ(i: number): number }, k: number, x = 0, y = 0, z = 0) => to.set([q.getX(k) + x, q.getY(k) + y, q.getZ(k) + z], i * 3), ix: number[] = [];
+  for (let i = 0; i < n; i++) { put(pos, i, a, i); put(nor, i, old.attributes.normal, i); }
+  for (let b = 0; b < lots; b++) { // (the first corner of each is its top and the last its foot)
+    const t = b * 6, x = (a.getX(t) + a.getX(t + 5)) / 2, y = (a.getY(t) + a.getY(t + 5)) / 2, z = (a.getZ(t) + a.getZ(t + 5)) / 2, at = n + b * m;
+    for (let i = 0; i < m; i++) { put(pos, at + i, one.attributes.position, i, x, y, z); put(nor, at + i, one.attributes.normal, i); }
+    for (const i of one.index!.array) ix.push(at + i);
+  }
+  const near = ix.length; for (const i of old.index!.array) ix.push(i); one.dispose();
+  for (const [k, v] of [['position', pos], ['normal', nor], ['color', col]] as const) geo.setAttribute(k, new THREE.BufferAttribute(v, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from({ length: pos.length / 3 * 2 }, (_, i) => i % 2 ? 0.6809 : 0.3352), 2)); geo.computeBoundingBox();
+  return tiered(geo, Uint16Array.from(ix), [[0, near], [near, ix.length - near]]);
+}
 /** What's left of a felled birch: white-barked, no thicker than the tree was, and the cut on the sculpted things' picture. The spruce's stump stands in for it if it hasn't come. */
 export const birchStump = (): [THREE.BufferGeometry, string][] => model('birchstump') ? [[plant('birchstump_cut', undefined, 'birchstump'), 'dead'], [plant('birchstump_bark', undefined, 'birchstump'), 'stub']] : [[wild('stump'), 'dead']];
 /** Which of the eight leaves on the `floor` picture (../art/blender/floor/) lie about, by how common they are: most still gold, some brown. */
@@ -134,6 +148,59 @@ export function lingonberry(n = 48): THREE.BufferGeometry {
     if (i % 3 === 0) far.push(at, at + 1, at + 4, at + 1, at + 5, at + 4);
   }
   return twoWays(pos, nor, uv, col, near, far);
+}
+
+/** Squares on the `heath` picture (../art/blender/heath.py), four across and two down: what's low and close, from above and from the side, and a fern's frond. */
+export const LOW = { lichen: 0, lichenSide: 1, red: 2, redSide: 3, moss: 4, crowSide: 5, crow: 6, frond: 7 } as const;
+/**
+ * Something that grows as a low cushion or mat: its picture from above laid over `heads` round heads of it grown together, with dark creases between and an edge that runs out and in; and its picture from the side on `sides` cards round
+ * the rim and through the middle, so it ends in itself and not in a line. A metre across and `high` tall. `side`: which square shows it from the side, and how much of that square's height it fills. Further off, a plain dome and six cards.
+ */
+export function cushion(top: number, side: readonly [number, number], high: number, heads: number, sides = 9, tall = 1.5): THREE.BufferGeometry {
+  const r = rand(61 + top), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], near: number[] = [], far: number[] = [], lump = [r() * 6.28, r() * 6.28, r() * 6.28];
+  const grown = Array.from({ length: heads }, (_, i) => { const a = i * 2.4 + r() * 0.8, d = 0.40 * Math.sqrt((i + 0.2) / heads); return { x: Math.cos(a) * d, z: Math.sin(a) * d, r: (0.62 + 0.3 * r()) / Math.sqrt(heads), h: (1 - 1.1 * d) * (0.75 + 0.35 * r()) }; });
+  const edge = (a: number) => 0.80 + 0.11 * Math.sin(2 * a + lump[0]) + 0.10 * Math.sin(3 * a + lump[1]) + 0.07 * Math.sin(5 * a + lump[2]);
+  const up = (x: number, z: number) => { let h = 0; for (const g of grown) h = Math.max(h, g.h * Math.sqrt(Math.max(0, 1 - ((x - g.x) ** 2 + (z - g.z) ** 2) / (g.r * g.r)))); const d = Math.hypot(x, z) * 2 / edge(Math.atan2(z, x)); return high * (0.68 * h + 0.32) * Math.max(0, 1 - d ** 3); };
+  const dome = (to: number[], rings: readonly number[], n: number, plain: boolean) => {
+    const at = pos.length / 3, put = (a: number, d: number) => {
+      const o = edge(a) * d / 2, x = Math.cos(a) * o, z = Math.sin(a) * o, e = plain ? 0.12 : 0.022, h = up(x, z), nx = (up(x - e, z) - up(x + e, z)) / (2 * e) * 0.8, nz = (up(x, z - e) - up(x, z + e)) / (2 * e) * 0.8, l = Math.hypot(nx, 1, nz), k = plain ? 0.92 - 0.2 * d * d : (heads > 12 ? 0.34 : 0.56) + (heads > 12 ? 0.84 : 0.58) * Math.min(1, h / (high * 0.85));
+      pos.push(x, h - 0.05 * d ** 4, z); nor.push(nx / l, 1 / l, nz / l); uv.push((top % 4 + 0.5 + Math.cos(a) * d * 0.495) / 4, (Math.floor(top / 4) + 0.5 + Math.sin(a) * d * 0.495) / 2); col.push(k, k, k);
+    };
+    put(0, 0); rings.forEach((d, q) => { for (let i = 0; i < n; i++) put((i + (q % 2) / 2) / n * 6.2832, d); });
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; to.push(at, at + 1 + j, at + 1 + i); for (let k = 1; k < rings.length; k++) { const a = at + 1 + (k - 1) * n, b = a + n; if (k % 2) to.push(a + i, a + j, b + i, a + j, b + j, b + i); else to.push(a + i, a + j, b + j, a + i, b + j, b + i); } }
+  };
+  const card = (to: number[], a: number, d: number, turn: number, h: number) => {
+    const at = pos.length / 3, half = h / side[1] * 0.5 * 0.36, mid = (r() - 0.5) * 0.6, lean = 0.35 * d * h, c = 0.8 + 0.3 * r(), foot = Math.max(0, up(Math.cos(a) * d, Math.sin(a) * d) - h * (sides > 30 ? 0.15 : 0.45)) - 0.02, flip = r() < 0.5 ? -1 : 1;
+    for (const v of [0, 1]) for (const q of [-1, 1]) {
+      pos.push(Math.cos(a) * (d + lean * v) + Math.cos(turn) * q * half, foot + h * v, Math.sin(a) * (d + lean * v) + Math.sin(turn) * q * half);
+      const nx = Math.cos(a) * d * 0.8, nz = Math.sin(a) * d * 0.8, l = Math.hypot(nx, 1, nz); nor.push(nx / l, 1 / l, nz / l);
+      uv.push((side[0] % 4 + 0.5 + mid + q * 0.18 * flip) / 4, (Math.floor(side[0] / 4) + 0.985 - v * side[1]) / 2); const k = c * (v ? 1 : 0.62); col.push(k, k, k);
+    }
+    to.push(at, at + 1, at + 2, at + 1, at + 3, at + 2);
+  };
+  dome(near, heads > 6 ? [0.2, 0.38, 0.56, 0.72, 0.87, 1] : [0.35, 0.7, 1], heads > 6 ? 15 : 11, false);
+  for (let i = 0; i < sides; i++) { const a = i * 2.4 + r() * 0.5, d = 0.45 * edge(a) * Math.sqrt((i + 0.6) / sides); card(near, a, d, a + 1.5708 + (r() - 0.5) * 2.6, high * tall * (0.75 + 0.5 * r()) * (1 - 0.35 * d)); }
+  dome(far, [0.6, 1], 7, true); for (let i = 0; i < 6 && sides; i++) card(far, i * 2.4, 0.07 + 0.045 * i, i * 1.05 + 0.3, high * tall);
+  return twoWays(pos, nor, uv, col, near, far);
+}
+/** A fern: fronds in a ring that go up like the sides of a vase and arch over, each folded a little along its rib, the oldest already lying low round it. A metre and a half across; further off, fewer and plainer. */
+export function ferns(n = 13, few = 7): THREE.BufferGeometry {
+  const r = rand(71), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], near: number[] = [], far: number[] = [];
+  const frond = (to: number[], a: number, long: number, up: number, over: number, rows: number, tone: number, old: number) => {
+    const at = pos.length / 3, c = Math.cos(a), s = Math.sin(a), side = (r() - 0.5) * 0.5; let x = 0.03, y = -0.02, tilt = up, lay = 0;
+    for (let j = 0; j <= rows; j++) {
+      const v = j / rows, half = long * 0.235, cx = c * x - s * lay, cz = s * x + c * lay, nx = -Math.sin(tilt) * c, ny = Math.cos(tilt), nz = -Math.sin(tilt) * s;
+      for (const q of [-1, 0, 1]) {
+        const lift = Math.abs(q) * half * 0.22; pos.push(cx - s * q * half * 0.97 + nx * lift, Math.max(0.015 + 0.01 * v, y + ny * lift), cz + c * q * half * 0.97 + nz * lift);
+        const mx = nx * 0.6 + s * q * 0.35, my = Math.abs(ny) * 0.6 + 0.7, mz = nz * 0.6 - c * q * 0.35, l = Math.hypot(mx, my, mz); nor.push(mx / l, my / l, mz / l);
+        uv.push((LOW.frond % 4 + 0.5 + q * 0.235) / 4, (Math.floor(LOW.frond / 4) + 0.99 - v * 0.985) / 2); const k = tone * (0.5 + 0.5 * Math.min(1, v * 2)); col.push(k, k * (1 - 0.2 * old), k * (1 - 0.1 * old));
+      }
+      const step = long / rows; x += Math.cos(tilt) * step; y += Math.sin(tilt) * step; lay += side * step * v; tilt -= over / rows * (0.5 + v);
+    }
+    for (let j = 0; j < rows; j++) for (const q of [0, 1]) { const a0 = at + j * 3 + q; to.push(a0, a0 + 1, a0 + 3, a0 + 1, a0 + 4, a0 + 3); }
+  };
+  const ring = (to: number[], m: number, rows: number) => { for (let i = 0; i < m; i++) { const old = i % 4 === 3, a = i / m * 6.2832 + (r() - 0.5) * 0.45; frond(to, a, (old ? 0.6 : 0.68) + 0.34 * r(), old ? 0.5 : 1.08 + 0.3 * r(), old ? 0.8 : 1.35 + 0.9 * r(), rows, old ? 0.62 : 0.86 + 0.3 * r(), old ? 1 : r() * 0.5); } };
+  ring(near, n, 6); ring(far, few, 3); return twoWays(pos, nor, uv, col, near, far);
 }
 
 /**
@@ -237,17 +304,19 @@ const leaf = (p: { key: string; sway?: Sway; through: number; wide?: boolean; cu
 /** Between which distances (m) the patches on open ground (`drift`) shrink to nothing: by how much the device can do (plants.ts). */
 export const REACH = { value: new THREE.Vector2(46, 60) };
 const UNDER = { key: 'under', sway: HERBS, through: 0.8, fade: [20, 29] as [number, number], near: [1.3, 2.6] as [number, number], snow: 0.4 };
+/** What lies on the ground, or close to it. */
+const LYING = { key: 'lying', through: 0, fade: [20, 29] as [number, number], snow: 1 };
 /** Dead bracken and leaves raked up over a debris hut (./camp.ts): the same picture, lying still. */
 export const rakedMat = () => leaf({ key: 'raked', through: 0.35, cut: true, snow: 0.35 });
-export function floraMats(): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'turf' | 'drift' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
+export function floraMats(): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'frond' | 'low' | 'turf' | 'drift' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
     spray: leaf({ key: 'spray', sway: BIRCH, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { tree: 1.2, full: 0, haze: `step(0.75, ${BARE})`, ...TURNING, ...bitten(0.5), stir: stirred.leaves(0.0023) } }), reed: leaf({ key: 'reed', sway: REEDS, through: 0.6, near: [1.4, 2.8], snow: 0, more: REED_SNOW }),
-    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), fireweed: leaf({ ...UNDER, map: 'fireweed' }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: COLLARED }),
+    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), fireweed: leaf({ ...UNDER, map: 'fireweed' }), frond: leaf({ ...UNDER, map: 'heath' }), low: leaf({ ...UNDER, near: undefined, key: 'low', map: 'heath', snow: 0.75 }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: COLLARED }),
     drift: leaf({ key: 'drift', sway: GRASS, through: 0.9, snow: 0.7, more: { ...COLLARED, uniforms: { uReach: REACH }, vpars: `${COLLARED.vpars} uniform vec2 uReach;`, vmain: `${COLLARED.vmain}
           #ifdef USE_INSTANCING
             { float off = distance(instanceMatrix[3].xz, uMe.xz); transformed *= smoothstep(19.0, 27.0, off) * (1.0 - smoothstep(uReach.x, uReach.y, off)); }
-          #endif` } }), lying: leaf({ key: 'lying', map: 'floor', through: 0, fade: [20, 29], snow: 1 }),
+          #endif` } }), lying: leaf({ ...LYING, map: 'floor' }),
     wild: solid('wild'), dead: solid('dead', undefined, { ...WEATHERED, sway: SNAG, tree: 0.7 }), loose: solid('loose', [18, 28]),
   };
 }
