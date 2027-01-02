@@ -78,10 +78,10 @@ describe('what is still to come', () => {
 describe('how many are made at once', () => {
   /** A graphics card that makes what it's given till it's told that it's done. */
   const maker = (aside = true) => {
-    const sent: number[] = [], done = new Set<number>(), gone: number[] = [], used: number[] = [];
-    const gl = { isContextLost: () => false, getExtension: (n: string) => (aside && n === ASIDE ? {} : null), linkProgram: (p: number) => { sent.push(p); }, deleteProgram: (p: number) => { gone.push(p); }, useProgram: (p: number) => { used.push(p); },
+    const sent: number[] = [], done = new Set<number>(), gone: number[] = [], used: number[] = [], long = new Map<number, number>();
+    const gl = { isContextLost: () => false, getAttachedShaders: (p: number) => [p], getShaderSource: (p: number) => 'x'.repeat(long.get(p) ?? 9), getExtension: (n: string) => (aside && n === ASIDE ? {} : null), linkProgram: (p: number) => { sent.push(p); }, deleteProgram: (p: number) => { gone.push(p); }, useProgram: (p: number) => { used.push(p); },
       getProgramParameter: (p: number, k: number) => (k === 0x91b1 ? done.has(p) : `${p}:${k}`), getProgramInfoLog: (p: number) => `log ${p}`, getUniformLocation: () => 1, getAttribLocation: () => 1, getActiveUniform: () => 1, getActiveAttrib: () => 1, getUniformBlockIndex: () => 1 };
-    return { gl: gl as unknown as WebGL2RenderingContext, sent, done, gone, used };
+    return { gl: gl as unknown as WebGL2RenderingContext, sent, done, gone, used, long };
   };
   const p = (n: number) => n as unknown as WebGLProgram;
   it('leaves a computer some of its cores, and more of them while you play', () => {
@@ -104,7 +104,7 @@ describe('how many are made at once', () => {
     vi.useFakeTimers();
     try {
       const { gl, sent, done } = maker(); inTurn(gl); playedIn({ getContext: () => gl } as unknown as THREE.WebGLRenderer, false); const n = room(false); for (let i = 0; i < 200; i++) gl.linkProgram(p(i));
-      expect(sent).toHaveLength(n); for (let i = 0; i < n; i++) done.add(i); vi.advanceTimersByTime(5); for (let i = 0; i < n * 2; i++) done.add(i); vi.advanceTimersByTime(5); expect(sent.length).toBeGreaterThanOrEqual(n * 7);
+      vi.advanceTimersByTime(0); expect(sent).toHaveLength(n); for (let i = 0; i < n; i++) done.add(i); vi.advanceTimersByTime(5); for (let i = 0; i < n * 2; i++) done.add(i); vi.advanceTimersByTime(5); expect(sent.length).toBeGreaterThanOrEqual(n * 7);
       const was = sent.length; vi.advanceTimersByTime(200); expect(sent).toHaveLength(was); for (const k of sent.slice(0, -n)) done.add(k); vi.advanceTimersByTime(20); expect(sent).toHaveLength(was); // (the last of those take their time)
       done.add(sent.at(-1)!); vi.advanceTimersByTime(20); expect(sent).toHaveLength(was + 1);
     } finally { vi.useRealTimers(); }
@@ -117,6 +117,14 @@ describe('how many are made at once', () => {
       const { gl, sent, done } = maker(); inTurn(gl); playedIn({ getContext: () => gl } as unknown as THREE.WebGLRenderer, false); for (let i = 0; i < 200; i++) gl.linkProgram(p(i));
       for (let t = 0; t < 40; t++) { for (const k of sent) if (k !== 7) done.add(k); vi.advanceTimersByTime(5); } // (number 7 isn't among the kept ones, and takes its time)
       expect(sent).toHaveLength(200);
+    } finally { vi.useRealTimers(); }
+  });
+  it('sends the longest first while a run waits for all of them, as the one sent last is waited for by itself', () => {
+    vi.useFakeTimers();
+    try {
+      const { gl, sent, done, long } = maker(), r = { getContext: () => gl } as unknown as THREE.WebGLRenderer; inTurn(gl); playedIn(r, false); const n = room(false), all = Array.from({ length: n + 6 }, (_, i) => i + 1); for (const k of all) long.set(k, 10 * k);
+      for (const k of all) gl.linkProgram(p(k)); expect(sent).toEqual([]); vi.advanceTimersByTime(0); expect(sent).toEqual(all.slice(-n).reverse()); hurry(r, [p(2)]);
+      done.add(all.at(-1)!); done.add(all.at(-2)!); vi.advanceTimersByTime(300); expect(sent.slice(n)).toEqual([2, all.length - n]); for (const k of all) done.add(k); vi.advanceTimersByTime(50); expect([...sent].sort((a, b) => a - b)).toEqual(all); expect(vi.getTimerCount()).toBe(0);
     } finally { vi.useRealTimers(); }
   });
   it('lets those the picture waits for go before all others, and loses none', () => {

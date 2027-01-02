@@ -6,7 +6,7 @@
  */
 const BEEN = 'holdout3d.been';
 /** How much of the whole is done once the pictures are in, once the world stands, and once every shader is there: what's left then is drawing it for the first time. */
-export const PARTS = { files: 0.4, world: 0.45, shaders: 0.97 };
+export const PARTS = { files: 0.4, world: 0.56, shaders: 0.97 };
 const AHEAD = 0.14;
 /** How far what's done takes the bar, if nothing more comes. */
 export const towards = (done: number) => done + AHEAD * (1 - done);
@@ -25,6 +25,8 @@ export class WaitBar {
   }
   /** `k`: how much of this part is done, 0..1, and `to`: where the whole stands once it is. */
   move(k: number, to: number) { const v = this.from + (to - this.from) * Math.min(1, Math.max(0, k)); if (v > at) { at = v; this.show(); this.go(); } }
+  /** The next part starts from here. */
+  next() { this.from = at; }
   /** For when the page can't tell how far along it is, nor draw anything while it waits: no number, and the browser moves the bar on by itself, ever slower. */
   creep() { this.slow = true; this.says.textContent = ''; this.el.removeAttribute('aria-valuenow'); void this.line.offsetWidth; this.line.style.transition = 'transform 30s cubic-bezier(0.1, 0.5, 0.3, 1)'; this.line.style.transform = 'scaleX(0.96)'; }
   /** How long the bar is just now, as it's seen. */

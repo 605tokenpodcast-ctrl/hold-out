@@ -20,7 +20,7 @@ import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
 import { AFTER, GRASS, HERBS, REACH, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, redBerries, bitten, LAY, LOW, cushion, drift, sward, fallenLeaves, ferns, fireweed, floraMats, floraReady, posed, grassSinks, LAPS, LIT, leaved, skirted, level, lingonberry, mushrooms, plant, wild } from './flora';
 import { DETAIL, model, modelReady, ranged, tiered, type Model } from './models';
-import { CLOSE, needleMat, twigged } from './needles';
+import { CLOSE, needleMat, twigged, ended } from './needles';
 import { Felled, wayDown, type Fell, type Tree } from './felled';
 import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
 import { Roots, SINKS } from './roots';
@@ -86,10 +86,10 @@ const STEP = 1.6;
 export const TURN = 0.25;
 
 /** A spruce's low boughs as single shoots, made once for each of its shapes, and when each of its cards gives way to them. */
-const SHOOTS: { of: unknown; geo: THREE.BufferGeometry; when?: THREE.BufferAttribute }[] = [], YOUNG_ONE = 9;
+const SHOOTS: { of: unknown; geo: THREE.BufferGeometry; when?: THREE.BufferAttribute; ends?: THREE.BufferAttribute }[] = [], YOUNG_ONE = 9;
 const shoots = (v: number, cards: THREE.BufferGeometry) => {
-  const of = model(SPRUCE_MODELS[v]) ?? model('spruce'), kept = SHOOTS[v]; if (kept?.of === of && kept.when?.count === cards.attributes.position.count) { cards.setAttribute('aBough', kept.when); return kept.geo; }
-  const geo = twigged(cards, 4.3, 60 + v); SHOOTS[v] = { of, geo, when: cards.attributes.aBough as THREE.BufferAttribute }; return geo;
+  const of = model(SPRUCE_MODELS[v]) ?? model('spruce'), kept = SHOOTS[v]; if (kept?.of === of && kept.when?.count === cards.attributes.position.count) { cards.setAttribute('aBough', kept.when); if (kept.ends) cards.setAttribute('aEnd', kept.ends); return kept.geo; }
+  const geo = twigged(cards, 4.3, 60 + v); SHOOTS[v] = { of, geo, when: cards.attributes.aBough as THREE.BufferAttribute, ends: cards.attributes.aEnd as THREE.BufferAttribute }; return geo;
 };
 /** How many spruces at most are drawn twig by twig, and between which distances from your eye (m) their low boughs turn into cards (`twigged`). */
 const CLOSEST = 7, CHANGE = [5.5, 8.5];
@@ -106,7 +106,7 @@ const BRUSHY = (t: Tile, shade: number) => (t === Tile.Bog ? 1.5 : t === Tile.Me
 export const brushDrift = (x: number, y: number) => clamp(0.5 + 0.9 * Math.sin(x * 0.37 + 2.1 * Math.sin(y * 0.29 + 1)) * Math.cos(y * 0.41 - 1.3 * Math.sin(x * 0.23)));
 /** What one bush of it has turned, in leaf and bare. */
 const brushTone = (q: number): [[number, number, number], [number, number, number]] => { const v = 0.8 + ((q >>> 6) & 15) / 32, rust = ((q >>> 12) & 15) / 15, [r, g, b] = TURNS[(q >>> 9) % TURNS.length]; return [[v * r * (0.95 + 0.1 * rust), v * g * (0.85 + 0.3 * rust), v * b], [v * 1.03, v * 1.0, v * 0.95]]; };
-const TURNS: readonly (readonly [number, number, number])[] = [[1, 0.95, 1], [1, 0.7, 0.9], [1.05, 1.5, 1.1], [0.95, 2.0, 1.2], [0.72, 0.8, 1], [0.85, 1.8, 1.15]];
+const TURNS: readonly (readonly [number, number, number])[] = [[1, 0.95, 1], [1, 0.7, 0.9], [1.05, 1.5, 1.1], [0.95, 1.6, 1.1], [0.72, 0.8, 1], [0.85, 1.45, 1.05]];
 /** How a birch stands on a day of the season: in leaf, with its last leaves, bare. */
 export const leafOn = (day: number) => (day > 9 ? 'bare' : day > 4 ? 'thin' : 'full');
 export const isTree = (t: string) => t === 'spruce' || t === 'birch' || t === 'snag';
@@ -1126,7 +1126,7 @@ export function spruceShapes(v: number): [THREE.BufferGeometry, string][] {
     if (!own) geo.rotateY(2.1 * v).scale(0.92, 0.97, 0.92);
     const index = Uint16Array.from([...whole, ...shade, ...low].flatMap((p) => [...p.index[0]]));
     geo.computeBoundingBox();
-    return [tiered(geo, index, [[0, n(whole)], [n(whole), n(shade) + n(low)], [n(whole), n(shade)]]), mat];
+    tiered(geo, index, [[0, n(whole)], [n(whole), n(shade) + n(low)], [n(whole), n(shade)]]); return [mat === 'needles' ? ended(geo) : geo, mat];
   });
 }
 
@@ -1171,7 +1171,7 @@ const STOOD = `${CARVED} ${LIT}`;
  * side, for CAPPED), and the bark just under it is in its shade. (Its edge was broken up by fine noise and stood up as one step, which close to the
  * camera came out in blocks.)
  */
-const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
+const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0, juts = 0.5;
   // The ground that came up in its roots (fallen() in logs.ts): the forest's own floor, seen from below: dark, damp and lumpy. Little stays lying on it but along its top.
   // The side it shows the trunk was the floor of the forest, and still is: litter and moss (turf).
   // (Its picture is laid by its own measure, in metres, round the rim and all: laid on by which way it faced, it was smeared down every side.)
@@ -1185,7 +1185,7 @@ const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(h), t.rgb, 0.9) * h * h * vec3(1.55, 1.0, 0.54), c.rgb * c.rgb * vec3(0.36, 0.35, 0.18), grown) * (0.45 + 0.75 * lump) * (0.45 + 0.9 * lit), turf);
     if (stone > 0.0) diffuseColor.rgb = mix(vec3(0.13, 0.085, 0.053), vec3(0.235, 0.21, 0.175), smoothstep(0.25, 0.6, vnoise(e * 14.0) * 0.6 + vnoise(e * 47.0) * 0.4)) * (0.6 + 0.7 * vnoise(e * 90.0)) * lit; // (with the soil still on it)
     vec4 a = vec4(texture2D(uGravel, (e + ex) * 1.1).a, texture2D(uGravel, (e + ey) * 1.1).a, texture2D(uLitter, (e + ex) * 0.8).a, texture2D(uLitter, (e + ey) * 0.8).a); vec2 m2 = vec2(texture2D(uMoss, (e + ex) * 1.3).a, texture2D(uMoss, (e + ey) * 1.3).a) - c.a;
-    gEarth = mix(mix(a.xy - d.a, a.zw - t.a, old), m2, turf * grown) * (1.0 - stone); gHigh = 0.5; gCut = 0.0;
+    gEarth = mix(mix(a.xy - d.a, a.zw - t.a, old), m2, turf * grown) * (1.0 - stone); gHigh = 0.5; gCut = 0.0; juts = mix(mix(d.a, t.a, old), c.a, turf * grown) * 0.6 + lump * 0.4;
   }
   // Where it broke the wood shows, which its colours tell (redder than any bark): pale once and gone grey, with the years' fine lines along it.
   float wood = vColor.b < 0.0 ? 0.0 : smoothstep(1.75, 2.1, vColor.r / max(vColor.b, 0.004));
@@ -1199,7 +1199,12 @@ const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
   float up = vColor.b < 0.0 ? wn.y - 0.42 * smoothstep(0.98, 0.62, wn.y) : wn.y, slow = vnoise(vWP.xz * 3.1), n = slow * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, root = step(7.5, vMapUv.x), m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06 - 0.055 * root + (vColor.b < 0.0 ? 0.34 * turf - 0.10 : 0.0));
   float heart = vColor.b < 0.0 ? 1.0 : smoothstep(0.01, 0.07, vColor.r); // (nothing grows or lies in the hollow heart of a broken trunk, which is black)
   m *= (1.0 - 0.7 * wood) * heart * step(0.0, vColor.b); // (the earth in its roots has its own)
-  if (m > 0.01) { vec4 c = texture2D(uMoss, vWP.xz * 1.2 + vWP.y * 0.5); m *= smoothstep(0.2, 0.5, c.a + m * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26) * (1.0 - 0.4 * root), m); gHigh = mix(gHigh, c.a + 0.4, m); gCut *= 1.0 - m; }
+  // (Its picture lies on the log from above and from the side it turns to, the one standing higher at each spot showing: laid on from above alone it was combed down the sides in straight streaks.)
+  if (m > 0.01) {
+    float side = smoothstep(0.80, 0.45, wn.y); vec2 lie2 = vWP.xz * 1.45; vec4 c = texture2D(uMoss, lie2); if (side > 0.0) { vec4 s = texture2D(uMoss, vec2(dot(vWP.xz, abs(wn.x) > abs(wn.z) ? vec2(0.3, 1.0) : vec2(1.0, 0.3)), vWP.y * 1.1) * 1.45 + 0.37); c = mix(c, s, clamp((side * 2.0 - 1.0 + (s.a - c.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0)); }
+    float edge = m * (1.0 - m) * 4.0; m = smoothstep(0.30, 0.55, m * 0.75 + (c.a - 0.45) * 0.75); diffuseColor.rgb *= 1.0 - 0.35 * edge; /* (bark beside it is in its shade) */
+    diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26) * (0.72 + 0.55 * c.a) * (1.0 - 0.4 * root), m); gHigh = mix(gHigh, c.a * 1.5 + 0.35, m); gCut *= 1.0 - m;
+  }
   if (uSnow > 0.25 || uRime > 0.0) {
     // (Near you its edge comes and goes by a hand's breadth: a dead branch is thinner than the slow swell of it, and had a white top as if ruled.)
     // Its edge is never a harder line than the screen can draw: on one drawn coarsely, as most phones' are, a hard line comes out in steps.
@@ -1208,8 +1213,12 @@ const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
     float set = smoothstep(0.4, 0.62, deep);
     // (frost takes what juts out and faces the sky: laid on evenly it turned every stump into a grey board)
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.05 + 0.4 * smoothstep(0.4, 0.75, vnoise(vec2(vMapUv.x * 37.0, vMapUv.y * 5.0))) * smoothstep(-0.1, 0.7, up)));
-    // Earth that stands up holds no cap: frozen, it's paler than wet earth, and a breath of blown snow lies on what leans back.
-    if (vColor.b < 0.0) diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 + 0.7 * deep), vec3(0.78, 0.83, 0.9), deep * 0.14 * smoothstep(0.4, 0.95, wn.y));
+    // Earth that stands up holds no cap: frozen, it's paler than wet earth and its moss has lost its green. Snow blown at it sticks to what juts out and leans back, in clots, and hoar greys the rest.
+    if (vColor.b < 0.0) {
+      vec3 dry = diffuseColor.rgb; float clot = smoothstep(0.52, 0.64, juts * 0.52 + 0.36 * vnoise(vMapUv * 5.3 + 21.0) + 0.16 * vnoise(vMapUv * 19.0) + 0.34 * (wn.y - 0.15)) * deep;
+      diffuseColor.rgb = mix(mix(dry, vec3(dot(dry, vec3(0.4, 0.45, 0.15))) * vec3(1.12, 1.0, 0.84), 0.55 * deep) * (1.0 + 0.5 * deep), vec3(0.72, 0.77, 0.84), deep * 0.16 * smoothstep(0.35, 0.75, juts));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.86, 0.94), clot); gEarth *= 1.0 - 0.6 * clot;
+    }
     diffuseColor.rgb *= 1.0 - 0.38 * smoothstep(0.04, 0.42, lie) * (1.0 - cap) * set;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96) * (1.0 - vec3(0.42, 0.36, 0.26) * under), max(cap, lie * (1.0 - set) * smoothstep(0.40, 0.60, 0.40 * vnoise(vWP.xz * 3.7) + 0.22 * vnoise(vWP.xz * 19.0) + 0.24 * vnoise(vWP.xz * 67.0 + vWP.y * 50.0) + 0.55 * (lie - 0.27))));
     // Smooth where the bark was rough, but for the soft lumps snow lies in (close by, on devices with time for it).

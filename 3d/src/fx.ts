@@ -414,11 +414,13 @@ export class Marks {
     this.group.add(m);
     this.inks = new THREE.InstancedMesh(geo, intoSnow({ lie: { value: tex.prints.lie } }, PRESS_VERT, PRESS_FRAG), 0); this.inks.instanceMatrix = m.instanceMatrix;
   }
+  /** Where open water stands: nothing leaves a print on that. */
+  afloat: ((x: number, y: number) => boolean) | null = null;
   clear() { this.mesh.count = 0; this.snow?.begin(); }
   /** A print at (x, y) tiles, `ang` the way it points (0 = east, clockwise over the map), `len` metres long, `dark` 0..1 how fresh; `left`: a left foot's. `into`: how deep it goes where snow is pushed down for real (metres), and `old`: how far the weather has softened it, 0..1. */
   add(kind: PrintKind, x: number, y: number, ang: number, len: number, dark: number, snow: boolean, left = false, into = 0, old = 0) {
     const m = this.mesh, i = m.count;
-    if (i >= m.instanceMatrix.count) return;
+    if (i >= m.instanceMatrix.count || this.afloat?.(x, y)) return;
     // No two steps are quite alike: another boot, a little turned, and in deep snow a hole with its walls fallen in.
     let h = this.height(x, y); const e = 0.12, odd = hash2(Math.round(x * 16), Math.round(y * 16)) / 4294967296, deep = snow ? U.snow.value : 0;
     if (kind === 'boot') { ang += left ? -0.1 : 0.1; kind = odd * 1.6 < deep - 0.35 ? 'wade' : odd % 0.02 < 0.01 ? 'boot' : 'boot2'; } // toes out a little

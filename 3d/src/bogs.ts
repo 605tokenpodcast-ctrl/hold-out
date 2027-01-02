@@ -7,7 +7,7 @@ import { clamp, ease, mix } from './kit';
 import type { Noise } from '../../src/game/art/noise';
 import { hash2 } from '../../src/sim/rng';
 
-/** How far apart the cushions stand (tiles), and how high the highest are and how low the wettest hollows (metres). */
+/** How far apart the cushions stand (tiles), and how high the highest are and how low the water lies in the hollows (metres). */
 const APART = 0.74, HIGH = 0.34, LOW = 0.10;
 /** What's at a spot: how high it stands (metres), how much of a cushion it is (0..1), which one's (0..1, for its colour), and how wet. */
 export interface Moss { up: number; on: number; which: number; wet: number }
@@ -32,7 +32,7 @@ export class Cushions {
       const h = A[o + 3] * (1 - d) ** 2 * (1 + 0.9 * d); sum += h * h * h; if (h > best) { best = h; out.which = A[o + 4]; }
     }
     const up = Math.cbrt(sum), sunk = up < 0.05 && flat ? ease(0.54, 0.40, N.at(x * 0.55 + 19, y * 0.55 + 47)) * ease(0.05, 0.0, up) * flat : 0;
-    out.on = ease(0.03, 0.12, up); out.wet = sunk; out.up = up - LOW * sunk + (N.at(x * 2.9 + 3, y * 2.9) - 0.5) * 0.05 * (1 - sunk); return out;
+    out.on = ease(0.03, 0.12, up); out.wet = sunk; out.up = up - LOW * ease(0, 0.62, sunk) + (N.at(x * 2.9 + 3, y * 2.9) - 0.5) * 0.05 * (1 - sunk); return out;
   }
 }
 

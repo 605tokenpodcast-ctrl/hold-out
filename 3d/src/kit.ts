@@ -92,6 +92,8 @@ export const CUT = {
   wide: { path: [1.45, 2.35], eye: [2.0, 2.9] },
   /** Seen from above: how far a tree's trunk is from that line, for all of the tree to go. */
   tree: { path: [1.0, 1.6] },
+  /** How near a bough comes to that line, or to the eye, for all of it to go (`Patch.bough`). */
+  bough: { path: [1.15, 1.75], eye: [1.5, 2.1] },
   /** What stands on posts about camp (#274, `Build.home`): only right at the eye; and what's up on them also where it hides you, a window no wider than you look (`path`: at you, and none at the eye). */
   posts: { path: [0.75, 1.1], eye: [0.45, 0.85] },
 } as const;
@@ -131,14 +133,16 @@ export interface Patch {
   wide?: boolean;
   /** With `wide`: which bits of it go together right at the eye, as code for when (0 to 1, the highest first; a bit has the same all over). Leaf-sized spots unless it says so. */
   bit?: string;
+  /** With `wide` and instances: which bough of it a corner is of, as code for the vertex shader: where the bough ends (x, y, z) and how high it leaves the trunk (w), as they're modelled; all noughts for none. A bough goes whole, and fades evenly: by pieces, scraps of it hung in the air. */
+  bough?: string;
   /** A tree, each one an instance: where its trunk stands between the camera and the player, all of it above so many metres goes (or as much as code for the vertex shader says, 0..1), not just a window in it (`CUT.tree`), or its top would hang in the air and its trunk stand bare. */
   tree?: number | string;
   /** Uses the geometry's own normals on both faces (foliage cards). */
   soft?: boolean;
   /** Extra code after the diffuse colour is known (vWP: world position, vN: world normal). */
   color?: string;
-  /** Light shines through it from behind (leaves, needles, grass), 0..1. */
-  through?: number;
+  /** Light shines through it from behind (leaves, needles, grass), 0..1; or code for how much, where only some of it lets light through. */
+  through?: number | string;
   /** The sky catches its edges, 0..1 (people and animals, so they stand out from the trees). */
   rim?: number;
   /**
@@ -236,7 +240,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
   if (mat.alphaToCoverage) Object.assign(mat, KEPT); // (after `cut`)
   // Materials with one key share one program, so what the code is made with has to be in it: an animal's matte coat came out glossy when another's was there first.
-  mat.customProgramCacheKey = () => p.key + (p.sway ? wayKey(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.full ?? '') + (p.haze ?? '') + (p.tree ?? '') + (p.aloof === undefined ? '' : 'aloof') + (p.rim ?? '') + (p.bit ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
+  mat.customProgramCacheKey = () => p.key + (p.sway ? wayKey(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.full ?? '') + (p.haze ?? '') + (p.tree ?? '') + (p.aloof === undefined ? '' : 'aloof') + (p.rim ?? '') + (p.bit ?? '') + (p.bough ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
   if (p.sway) SHADES.set(mat, { sway: p.sway });
   if (p.plain) {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
@@ -248,7 +252,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     const home = !!p.cut && HOME.has(mat);
     Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uTurn: U.turn, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSkyMid: SUN.mid, uSkyPic: SUN.sky, uSunFar: SUN.far, uSunWay: SUN.way, uCanopy: CANOPY.map, uCanopyK: CANOPY.k }, home ? { uHome: U.home } : null, p.sway ? { ...BLOWS, ...wayOf(p.sway) } : null, p.aloof === undefined ? null : { uAloof: { value: p.aloof } }, low ? asks : null, p.uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; varying float vOverhead; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;\n' + OVERHEAD + '\n' + (p.sway ? BLOWN + (asksWay(p.sway) ? ' uniform vec4 uWay; uniform vec2 uWay2;' : '') : '') + ((p.near ?? p.tree) !== undefined ? ' uniform vec3 uEye;' : '') + (p.tree !== undefined ? ' uniform vec3 uWork; varying float vTree;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (low ? DOWN : '') + (p.vpars ?? ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; varying float vOverhead; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;\n' + OVERHEAD + '\n' + (p.sway ? BLOWN + (asksWay(p.sway) ? ' uniform vec4 uWay; uniform vec2 uWay2;' : '') : '') + ((p.near ?? p.tree ?? p.bough) !== undefined ? ' uniform vec3 uEye;' : '') + (p.bough ? ' uniform float uCut; varying float vBough;' : '') + (p.tree !== undefined ? ' uniform vec3 uWork; varying float vTree;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (low ? DOWN : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${p.fade ? `#ifdef USE_INSTANCING
           transformed *= 1.0 - smoothstep(${p.fade[0].toFixed(1)}, ${p.fade[1].toFixed(1)}, distance(instanceMatrix[3].xz, uMe.xz));
@@ -272,6 +276,12 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
             vec2 stem = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz - uEye.xz, toMe = uMe.xz - uEye.xz; float along = dot(stem, toMe) / max(1e-4, dot(toMe, toMe));
             if (uWork.z < 0.5 || distance(stem + uEye.xz, uWork.xy) > 0.35) vTree = (1.0 - smoothstep(${CUT.tree.path[0].toFixed(2)}, ${CUT.tree.path[1].toFixed(2)}, distance(stem, toMe * clamp(along, 0.0, 1.0)))) * (1.0 - smoothstep(0.92, 1.0, along))${typeof p.tree === 'string' ? ` * ${p.tree}` : p.tree ? ` * smoothstep(${p.tree.toFixed(2)}, ${(p.tree + 0.4).toFixed(2)}, position.y * length(instanceMatrix[1].xyz))` : ''};
           #endif`}
+          ${p.bough ? `vBough = -1.0;
+          #ifdef USE_INSTANCING
+            { vec4 end = ${p.bough}; if (uCut > 0.5 && dot(end.xyz, end.xyz) > 1e-4) { vBough = 0.0; vec3 ab = uMe - uEye; float L2 = max(dot(ab, ab), 1e-4);
+              if (distance(instanceMatrix[3].xz, uEye.xz) < sqrt(L2) + 7.0) for (int i = 1; i < 5; i++) { vec3 q = (instanceMatrix * vec4(mix(vec3(0.0, end.w, 0.0), end.xyz, 0.25 * float(i)), 1.0)).xyz; float t = clamp(dot(q - uEye, ab) / L2, 0.0, 1.0);
+                vBough = max(vBough, max(t < 0.985 ? 1.0 - smoothstep(${CUT.bough.path[0].toFixed(2)}, ${CUT.bough.path[1].toFixed(2)}, distance(q, uEye + ab * t)) : 0.0, 1.0 - smoothstep(${CUT.bough.eye[0].toFixed(2)}, ${CUT.bough.eye[1].toFixed(2)}, distance(q, uEye)))); } } }
+          #endif` : ''}
           vWP = (modelMatrix * wpp).xyz; vWN = normalize(mat3(modelMatrix) * wnn); vOverhead = overhead(vWP);
         }`);
     if (p.after) sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', `${p.before ?? ''}\n#include <skinning_vertex>\n${p.after}`);
@@ -282,7 +292,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
         uniform float uTurn; float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p) + 5.588238 * uTurn, vec2(0.06711056, 0.00583715)))); }
-        ${home ? 'varying float vHome; uniform float uHome;' : ''} ${p.tree === undefined ? '' : 'varying float vTree;'}
+        ${home ? 'varying float vHome; uniform float uHome;' : ''} ${p.tree === undefined ? '' : 'varying float vTree;'} ${p.bough ? 'varying float vBough;' : ''}
         ${p.sway ? 'varying vec2 vRock; uniform vec4 uGale;' : ''} ${p.stir ? 'float gTurn = 0.0;' : ''}
         ${p.pars ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
@@ -297,13 +307,14 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           ${home ? `// Your own shelters stay whole: the eye keeps out of them. A cache or a rack keeps its posts, or what they hold up would hang in the air (#274).
           if (vHome * uHome > 0.9) open = 0.0;
           else if (vHome * uHome > 0.2) open = max(vHome < 0.5 && t < 0.985 ? 1.0 - smoothstep(${CUT.posts.path[0].toFixed(2)} * t, ${CUT.posts.path[1].toFixed(2)} * t + 0.05, d) : 0.0, 1.0 - smoothstep(${CUT.posts.eye[0].toFixed(2)}, ${CUT.posts.eye[1].toFixed(2)}, distance(vWP, uEye)));` : ''}
+          ${p.bough ? 'if (vBough > -0.5) open = vBough;' : ''}
           ${p.tree === undefined ? '' : 'open = max(open, vTree);'}
           keep = 1.0 - open;
           ${p.wide ? `// A card seen nearly edge-on smears into a solid blade: it goes too.
           vec3 across = cross(dFdx(vWP), dFdy(vWP));
           keep *= smoothstep(0.05, 0.25, abs(dot(normalize(across), normalize(uEye - vWP))));
           // And it goes leaf by leaf, those still there as solid as ever: all of them at once, half there, were a dotted ghost of a bush.
-          if (keep < 0.995) { ${p.bit ? `float own = ${p.bit};` : `vec2 leaf = vMapUv * 90.0;
+          ${p.bough ? 'if (vBough > -0.5) keep *= smoothstep(0.15, 0.85, 1.0 - open) / max(1.0 - open, 0.001); else ' : ''}${p.haze ? `if (${p.haze} < 0.5) /* (bare twigs fade evenly, as their limb does: piece by piece they hung about it in scraps) */ ` : ''}if (keep < 0.995) { ${p.bit ? `float own = ${p.bit};` : `vec2 leaf = vMapUv * 90.0;
             #ifdef USE_COLOR
               leaf += vColor.rg * vec2(23.0, 310.0);
             #endif
@@ -371,7 +382,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         #if NUM_DIR_LIGHTS > 0
           reach = mix(0.18, 1.0, clamp(dot(directLight.color, vec3(1.0)) / max(dot(directionalLights[0].color, vec3(1.0)), 1e-4), 0.0, 1.0));
         #endif
-        outgoingLight += diffuseColor.rgb * uSunC * pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 3.0) * ${p.through.toFixed(3)} * reach;
+        outgoingLight += diffuseColor.rgb * uSunC * pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 3.0) * ${typeof p.through === 'string' ? p.through : p.through.toFixed(3)} * reach;
       }` : '',
       p.rim ? `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))); outgoingLight += uBounce * (diffuseColor.rgb * 1.25 + 0.008) + uSkyC * (0.15 + diffuseColor.rgb) * e * e * e * ${(p.rim * 0.45).toFixed(3)}; }` : '',
     ].join('');

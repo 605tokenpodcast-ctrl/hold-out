@@ -12,7 +12,7 @@ import { Tile } from '../../src/sim/world';
 import { FIRES } from './firemarks';
 import { S, clamp, patch, type Patch } from './kit';
 import type { Drifts } from './drifts';
-import { CUTS, isLake, type Land } from './land';
+import { CUTS, SWEEP, isLake, type Land } from './land';
 import { DOWN, EDGE, FAR, NEAR, ORDER, P, asks, rimOff, type Bearing } from './snowmap';
 
 const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
@@ -37,7 +37,7 @@ const PIECE = {
     float a = position.x, b = position.z; vec4 w = a + b <= 1.0 ? vec4(1.0 - a - b, a, b, 0.0) : vec4(0.0, 1.0 - b, 1.0 - a, a + b - 1.0), lie = vec4(0.0), k; vec3 c, tone = vec3(0.0);
     for (int i = 0; i < 4; i++) { k = sqLie[i]; c = floor(vec3(k.w / 65536.0, mod(k.w / 256.0, 256.0), mod(k.w, 256.0))) / 255.0; tone += c * c * w[i]; lie += vec4(k.x, k.y, sqrt(max(0.0, 1.0 - k.y * k.y - k.z * k.z)), k.z) * w[i]; }
     vec2 at = sq.xy + (sq.z > 0.0 ? vec2(a, b) * normal.y * ${CELL.toFixed(1)} : vec2(0.0)); vCover = sqCover * w; vColor = vec4(tone, 1.0);
-    wpp = vec4(at.x, lie.x + (sq.z > 0.0 ? pressed(at, sq.z) : 0.0), at.y, 1.0); wnn = lie.yzw; transformed = wpp.xyz - vec3(0.0, position.y * 0.07, 0.0);
+    wpp = vec4(at.x, lie.x, at.y, 1.0); wnn = lie.yzw; ${SWEEP.main} if (sq.z > 0.0) wpp.y += pressed(at, sq.z); transformed = wpp.xyz - vec3(0.0, position.y * 0.07, 0.0);
     transformedNormal = normalMatrix * wnn; vNormal = normalize(transformedNormal);
   }`,
 };

@@ -251,8 +251,10 @@ export class CloudSky {
   private shadow(r: THREE.WebGLRenderer) { const y = this.live.sun.value.y; this.live.sun.value.y = Math.max(y, 0.1); this.run(r, this.cast, this.shadeRt); this.live.sun.value.y = y; this.shadeAt.copy(this.went); }
   private run(r: THREE.WebGLRenderer, m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget) { const was = r.getRenderTarget(), auto = r.autoClear; r.autoClear = false; this.tri.material = m; r.setRenderTarget(to); r.render(this.scene, this.cam); r.setRenderTarget(was); r.autoClear = auto; }
   /** Fetches the small pictures, without waiting for them unless it must. */
+  /** Set while a picture is only gone through for its shaders: what would be read back isn't there, and the page would wait for the card. */
+  blind = false;
   private read(r: THREE.WebGLRenderer, now = false) {
-    if (this.reading && !now) return; this.run(r, this.look, this.fewRt); const at = this.shadeAt.clone();
+    if (this.reading && !now || this.blind) return; this.run(r, this.look, this.fewRt); const at = this.shadeAt.clone();
     if (now) { r.readRenderTargetPixels(this.fewRt, 0, 0, FEW[0], FEW[1], this.few); r.readRenderTargetPixels(this.shadeRt, 0, 0, SHADES, SHADES, this.shades); this.shadesAt.copy(at); this.count(); return; }
     this.reading = true; const b = new Uint8Array(this.shades.length), f = new Uint8Array(this.few.length);
     void Promise.all([r.readRenderTargetPixelsAsync(this.fewRt, 0, 0, FEW[0], FEW[1], f), r.readRenderTargetPixelsAsync(this.shadeRt, 0, 0, SHADES, SHADES, b)]).then(() => { if (this.dead) return; this.few.set(f); this.shades.set(b); this.shadesAt.copy(at); this.count(); }).catch(() => { /* the graphics were lost: the next will do */ }).finally(() => { this.reading = false; });
