@@ -153,8 +153,8 @@ export function capped(land: Pick<Land, 'relief' | 'wears'>, { geo, m }: Boulder
     const [x, y, z, a, b, c] = [p.getX(i), p.getY(i), p.getZ(i), n.getX(i), n.getY(i), n.getZ(i)], x0 = m[0] * x + m[4] * y + m[8] * z + m[12], y0 = m[1] * x + m[5] * y + m[9] * z + m[13] - SINKS * (1 - deep), z0 = m[2] * x + m[6] * y + m[10] * z + m[14];
     let u = m[0] * a + m[4] * b + m[8] * c, v = m[1] * a + m[5] * b + m[9] * c, w = m[2] * a + m[6] * b + m[10] * c; { const l = Math.hypot(u, v, w) || 1; u /= l; v /= l; w /= l; }
     // It thins in toward the wood, whichever way it faces (let down, its sides hung off the log like a cloth): less near the ground, where it has to meet it.
-    // And not up on the plate of roots, where it lies only in scraps.
-    const h0 = y0 - R.at(x0 / S, z0 / S), up = clamp((h0 - 0.03) / 0.16) * (1 - ease(0.75, 1.1, h0)) * clamp(wide[i] * big * 0.75 / 0.26), low = gone(x0, z0), fx = (gone(x0 + 0.08, z0) - low) / 0.08 * up, fz = (gone(x0, z0 + 0.08) - low) / 0.08 * up, X = x0 - u * low * up, Y = y0 - v * low * up, Z = z0 - w * low * up, on = u * fx + w * fz;
+    // And not up on the plate of roots, where it lies only in scraps; and its underside, in the wood, goes down with the top, or it would come up through that in grey plates.
+    const h0 = y0 - R.at(x0 / S, z0 / S), up = clamp((h0 - 0.03) / 0.16) * (1 - ease(0.75, 1.1, h0)) * clamp(wide[i] * big * 0.75 / 0.26), low = gone(x0, z0), gx = gone(x0 + 0.08, z0) - low, gz = gone(x0, z0 + 0.08) - low, lean = up / Math.max(0.08, Math.hypot(gx, gz) * 1.6), fx = gx * lean, fz = gz * lean, X = x0 - u * low * up, Y = y0 - (v < 0 ? -0.45 * v : v) * low * up, Z = z0 - w * low * up, on = u * fx + w * fz;
     u += fx - u * on; v -= v * on; w += fz - w * on; const l = Math.hypot(u, v, w) || 1;
     const h = Y - R.at(X / S, Z / S), [lx, lz] = R.lean(X / S, Z / S), k = clamp((h - 0.005) / 0.05);
     const q = [mix(-lx, u / l * (1 - LIT), k), mix(1, mix(v / l, 1, LIT), k), mix(-lz, w / l * (1 - LIT), k)], d = Math.hypot(...q) || 1, worn = land.wears(X / S, Z / S), steep = ease(0.88, 0.7, 1 / Math.hypot(lx, 1, lz)) * ease(0.16, 0.01, h);
