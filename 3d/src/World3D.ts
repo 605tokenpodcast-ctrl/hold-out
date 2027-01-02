@@ -489,7 +489,7 @@ export default class World3D implements World {
   private redraw() { this.pressed.again(); this.plants['baked'] = ''; this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); this.kept.again(); this.rays?.again(); this.sky.clouds.again(); this.land.sea.again(); }
   /** What isn't there when a run starts, for `soon`, the likeliest first: a fire, camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
-    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, pack, floor, bough, view, glint, rain, wick, haze, yard], camp = [...Object.values(c.fire ?? {}), ...this.you.stuffs.all, ...Object.values(c.laid ?? {}), ...Object.values(c.gear ?? {}), ...Object.values(c.ice ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
+    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, ...(this.walls.logs ? [this.walls.logs] : []), pack, floor, bough, view, glint, rain, wick, haze, yard], camp = [...Object.values(c.fire ?? {}), ...this.you.stuffs.all, ...Object.values(c.laid ?? {}), ...Object.values(c.gear ?? {}), ...Object.values(c.ice ?? {}), ...(c.tool ? [c.tool] : []), ...(c.logs ? [c.logs] : []), ...c.all];
     return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.hunt.coming(), ...this.far.coming(), ...rideStuffs(), ...(modelReady('medic') ? [medic] : [])];
   }
   private pxH = 900; private pxFov = 56;

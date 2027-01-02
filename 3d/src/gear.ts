@@ -11,10 +11,10 @@ import { RIMED } from './rime';
 export type Gear = 'bag' | 'blanket' | 'pad' | 'snowshoe' | 'fishraw' | 'joint' | 'hide' | 'hearth' | 'chimney' | Larder;
 /**
  * Food put by (../art/blender/larder): bags of cloth tied at the neck, each slumped its own way; a strip of dried meat over a pole, and three of them side by side
- * (`jerky`); a salmon split, scored and hung by its tail. They lie on the camp's picture (most of it on one plain spot, with their colours in their corners), so its stuff draws them. And the boughs stuck in beside a snare (`snarebrush`), on the trees' picture of them.
+ * (`jerky`); a broad slice of fresh meat over a cord; a salmon split, scored and hung by its tail. They lie on the camp's picture (most of it on one plain spot, with their colours in their corners), so its stuff draws them. And the boughs stuck in beside a snare (`snarebrush`), on the trees' picture of them.
  */
-export type Larder = 'sack' | 'sack2' | 'sack3' | 'strip' | `jerky${1 | 2 | 3}` | `split${1 | 2 | 3}` | 'snarebrush';
-const LARDER = /^(sack|strip|jerky|split|snarebrush)/;
+export type Larder = 'sack' | 'sack2' | 'sack3' | 'strip' | `jerky${1 | 2 | 3}` | `split${1 | 2 | 3}` | `slice${1 | 2 | 3}` | 'snarebrush';
+const LARDER = /^(sack|strip|slice|jerky|split|snarebrush)/;
 export const loadGear = () => Promise.all([loadModel('camp'), loadModel('larder')]);
 export const gearReady = () => !!model('camp') && !!model('larder');
 

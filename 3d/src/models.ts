@@ -22,6 +22,8 @@ import heath from './art/heath.webp';
 import floor from './art/floor.webp';
 import flora from './art/flora.webp';
 import floraN from './art/flora_n.webp';
+import hewn from './art/hewn.webp';
+import hewnN from './art/hewn_n.webp';
 import medic from './art/medic.webp';
 import medicN from './art/medic_n.webp';
 import needles from './art/needles.webp';
@@ -81,8 +83,8 @@ const BINS = import.meta.glob<string>('./art/*.bin', { eager: true, query: '?url
 export const groomed = (n: string) => `./art/${n}_h.webp` in SKINS;
 const FEATHERED = new Set<AnimalModel>(['owl', 'grouse', 'jay', 'loon', 'raven', 'eagle']);
 const skins = (n: AnimalModel): Record<string, string> => ({ [n]: SKINS[`./art/${n}.webp`], [`${n}_n`]: SKINS[`./art/${n}_n.webp`], ...(groomed(n) && { [`${n}_h`]: SKINS[`./art/${n}_h.webp`] }), ...(FEATHERED.has(n) ? { feather } : { tuft }) });
-const PICTURES: Record<Model, Record<string, string>> = { survivor: { survivor, survivor_n: survivorN, face, face_n: faceN, needs_a: needsA, needs_b: needsB, beard, tuft }, medic: { medic, medic_n: medicN, face_shaven: faceShaven }, spruce: { needles, needles_n: needlesN, needles_s: needlesS, spruces, spruces_n: sprucesN, spruces_s: sprucesS }, flora: { flora, flora_n: floraN, floor, fireweed, heath }, wild: { wild, wild_n: wildN }, rocks: { rocks }, camp: { camp, camp_n: campN }, bow: { bow, bow_n: bowN }, rides: {}, larder: {}, tools: { tools, tools_n: toolsN }, sled: { sled, sled_n: sledN }, fishing: { fishing, fishing_n: fishingN }, stores: {}, roofs: {}, fallen: {}, wood: {}, handtools: {}, birchstump: {}, cabinfront: {}, iceslabs: {}, lodge: {}, shrooms: {}, logsnow: {}, spruce2: {}, spruce3: {}, spruce4: {}, ...Object.fromEntries(ANIMALS.map((n) => [n, skins(n)])) as Record<AnimalModel, Record<string, string>> };
-export type Picture = 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'face_shaven' | 'needs_a' | 'needs_b' | 'beard' | 'tuft' | 'feather' | 'needles' | 'needles_n' | 'needles_s' | 'spruces' | 'spruces_n' | 'spruces_s' | 'flora' | 'flora_n' | 'floor' | 'fireweed' | 'heath' | 'wild' | 'wild_n' | 'rocks' | 'camp' | 'camp_n' | 'bow' | 'bow_n' | 'medic' | 'medic_n' | 'tools' | 'tools_n' | 'sled' | 'sled_n' | 'fishing' | 'fishing_n' | AnimalModel | `${AnimalModel}_n` | `${AnimalModel}_h`;
+const PICTURES: Record<Model, Record<string, string>> = { survivor: { survivor, survivor_n: survivorN, face, face_n: faceN, needs_a: needsA, needs_b: needsB, beard, tuft }, medic: { medic, medic_n: medicN, face_shaven: faceShaven }, spruce: { needles, needles_n: needlesN, needles_s: needlesS, spruces, spruces_n: sprucesN, spruces_s: sprucesS }, flora: { flora, flora_n: floraN, floor, fireweed, heath }, wild: { wild, wild_n: wildN }, rocks: { rocks }, camp: { camp, camp_n: campN }, bow: { bow, bow_n: bowN }, rides: {}, larder: {}, tools: { tools, tools_n: toolsN }, sled: { sled, sled_n: sledN }, fishing: { fishing, fishing_n: fishingN }, stores: {}, roofs: {}, fallen: {}, wood: {}, handtools: {}, birchstump: {}, cabinfront: { hewn, hewn_n: hewnN }, iceslabs: {}, lodge: {}, shrooms: {}, logsnow: {}, spruce2: {}, spruce3: {}, spruce4: {}, ...Object.fromEntries(ANIMALS.map((n) => [n, skins(n)])) as Record<AnimalModel, Record<string, string>> };
+export type Picture = 'hewn' | 'hewn_n' | 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'face_shaven' | 'needs_a' | 'needs_b' | 'beard' | 'tuft' | 'feather' | 'needles' | 'needles_n' | 'needles_s' | 'spruces' | 'spruces_n' | 'spruces_s' | 'flora' | 'flora_n' | 'floor' | 'fireweed' | 'heath' | 'wild' | 'wild_n' | 'rocks' | 'camp' | 'camp_n' | 'bow' | 'bow_n' | 'medic' | 'medic_n' | 'tools' | 'tools_n' | 'sled' | 'sled_n' | 'fishing' | 'fishing_n' | AnimalModel | `${AnimalModel}_n` | `${AnimalModel}_h`;
 const shapes = new Map<Model, Shape>(), pictures = new Map<Picture, THREE.Texture>(), made = new Set<WeakRef<THREE.BufferGeometry>>(), coming = new Map<Model, Promise<void>>();
 
 /**
@@ -99,6 +101,7 @@ async function look(name: Picture, url: string) {
   if (pictures.has(name)) return;
   const im = new Image(); im.src = url; await im.decode();
   const t = new THREE.Texture(SPARING && im.width >= 1280 ? await halved(im) : im); t.flipY = false; t.anisotropy = name === 'needles_s' || name === 'spruces_s' ? 1 : 4; t.colorSpace = name.endsWith('_n') || name.endsWith('_h') || name === 'needles_s' || name === 'spruces_s' || name === 'rocks' || name.startsWith('needs_') ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.needsUpdate = true;
+  if (name.startsWith('hewn')) t.wrapS = THREE.RepeatWrapping; // (a log runs on past the picture's end)
   pictures.set(name, t);
 }
 /** Fetches a model and its pictures, once; it's there when all of it is. Never rejects: a later call tries again. */

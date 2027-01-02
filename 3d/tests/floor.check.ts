@@ -125,6 +125,6 @@ describe('frost in a cabin (#276)', () => {
   it('is in the walls, the chinking, the roof and the floor by one sum, with no shader of its own', () => {
     const own = new RoomMats({} as Textures), of = (m: THREE.Material) => { const sh = { uniforms: {} as Record<string, unknown>, vertexShader: '', fragmentShader: '#include <common>\n#include <color_fragment>' }; m.onBeforeCompile(sh as never, null as never); return sh; };
     for (const m of [own.wall, own.pack, own.bough, own.floor]) { const sh = of(m); expect(sh.uniforms.uFrost).toBe(own.frost); expect(sh.uniforms.uLie).toBe(own.lie); expect(sh.fragmentShader.match(/hoar\(/g)!.length).toBe(2); }
-    const mats = Object.values(own).filter((m) => (m as THREE.Material).isMaterial); expect(mats.length, 'with the lamp\'s flame (#273), stale air (#268) and the ground round a hut').toBe(10); own.dispose();
+    const mats = Object.values(own).filter((m) => (m as THREE.Material | null)?.isMaterial); expect(mats.length, 'with the lamp\'s flame (#273), stale air (#268) and the ground round a hut').toBe(10); own.dispose();
   });
 });

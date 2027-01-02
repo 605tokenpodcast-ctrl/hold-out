@@ -290,7 +290,8 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           float up = smoothstep(${(p.lie?.[0] ?? 0.15).toFixed(2)}, ${(p.lie?.[1] ?? 0.75).toFixed(2)}, normalize(vWN).y + (vnoise(vWP.xz * 2.3 + vWP.y) - 0.5) * 0.5);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97) * (1.0 - 0.12 * uThaw), up * smoothstep(0.25, 0.75, uSnow) * ${held(0.95)});
           ${p.lie ? `// On what's built it gathers on upper faces and in the grain: laid on evenly it made dark bark as pale as peeled wood, and a cabin stood there white from top to toe.
-          vec2 hq = vWP.xy * mat2(0.8, 0.6, -0.6, 0.8) + vWP.zx * vec2(0.7, 1.3); float hoar = smoothstep(-0.45, 1.1, normalize(vWN).y + 0.9 * (vnoise(vWP.xz * 7.0 + vWP.y * 5.0) - 0.4)) * smoothstep(0.2, 0.9, vnoise(hq * 140.0) * 0.5 + vnoise(hq.yx * 330.0 + 3.0) * 0.5);
+          vec2 hq = vWP.xy * mat2(0.8, 0.6, -0.6, 0.8) + vWP.zx * vec2(0.7, 1.3); float wide = max(length(dFdx(hq)), length(dFdy(hq))); // (grains smaller than a dot on screen even out: left in, they made zigzags over every wall)
+          float hoar = smoothstep(-0.45, 1.1, normalize(vWN).y + 0.9 * (vnoise(vWP.xz * 7.0 + vWP.y * 5.0) - 0.4)) * smoothstep(0.2, 0.9, 0.5 + 0.5 * (vnoise(hq * 140.0) - 0.5) * smoothstep(0.6, 0.25, wide * 140.0) + 0.5 * (vnoise(hq.yx * 330.0 + 3.0) - 0.5) * smoothstep(0.6, 0.25, wide * 330.0));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.035 + 0.5 * hoar) * ${held(1)});` : `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * ${held(0.55)});`}
         }` : ''}
         ${p.color ?? ''}
