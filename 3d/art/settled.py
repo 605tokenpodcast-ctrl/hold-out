@@ -61,6 +61,13 @@ full[s] = own[at_]; arms = [i for i, q in enumerate(names) if q[:-1] in ('upper'
 for i in np.where(q[:, 1] < 1.065)[0]: d = np.linalg.norm(by - q[i], axis=1); w = np.exp(-(d / .03) ** 2) + 1e-9 * (d == d.min()); full[s.start + i] = w @ lent / w.sum()
 go = np.abs(full - first).max(1) > .002; J2 = np.argsort(-full, axis=1)[:, :4]; W2 = np.take_along_axis(full, J2, 1); W2 = np.round(W2 / W2.sum(1)[:, None] * 255).astype(int); W2[:, 0] += 255 - W2.sum(1); J[go] = J2[go]; W = np.round(W * 255).astype(int); W[go] = W2[go]; print('corners that bend otherwise:', go.sum())
 b[aw:aw + c * 4] = J.astype('u1').tobytes(); b[aw + pad(c * 4):aw + pad(c * 4) + c * 4] = W.astype('u1').tobytes()
+# ---- the shoulders: as the arms hang they slope down from the neck (they stood up in two humps, for the coat was made with its arms held out). Shaped as it hangs, and turned back from there
+s, tri = part('cloth', 'coat'); p = P['cloth'][s]; was = p.copy(); M = np.tile(np.eye(3), (len(p), 1, 1)); hung = p.copy()
+for q, sg in (('L', -1), ('R', 1)):
+    w = full[s][:, [names.index(k + q) for k in ('upper', 'fore', 'hand')]].sum(1); a_ = -sg * np.radians(33.); R = np.array([[np.cos(a_), -np.sin(a_), 0], [np.sin(a_), np.cos(a_), 0], [0, 0, 1]]); M += w[:, None, None] * (R - np.eye(3)); hung += w[:, None] * ((p - rig['upper' + q]) @ (R - np.eye(3)).T)
+x_ = np.abs(hung[:, 0]); drop = np.interp(x_, [.095, .12, .145, .17, .20, .225, .25, .27], [0, .006, .0175, .028, .033, .033, .025, .012]) * step(1.30, 1.475, hung[:, 1]); d = np.zeros_like(p); d[:, 1] = -drop; p = p + np.linalg.solve(M, d[..., None])[..., 0]; P['cloth'][s] = p; print('the shoulders come down by, mm at most:', round(drop.max() * 1e3, 1))
+def facing(p): t = at_[tri - s.start]; q = np.zeros((k, 3)); q[at_] = p; f = np.cross(q[t[:, 1]] - q[t[:, 0]], q[t[:, 2]] - q[t[:, 0]]); n_ = np.zeros((k, 3)); [np.add.at(n_, t[:, j], f) for j in range(3)]; return (n_ / np.maximum(np.linalg.norm(n_, axis=1), 1e-12)[:, None])[at_]
+an = a0 + pad(c * 6) + pad(c * 4) + s.start * 3; n_ = np.frombuffer(b, 'i1', len(p) * 3, an).reshape(-1, 3) / 127; n2 = n_ + facing(p) - facing(was); n2 /= np.linalg.norm(n2, axis=1)[:, None]; n2[drop < 1e-5] = n_[drop < 1e-5]; b[an:an + len(p) * 3] = np.round(n2 * 127).astype('i1').tobytes()
 # ---- the laces: one lace, crossing from eyelet to eyelet, not a row of crosses
 s = part('cloth', 'laces')[0]; p = P['cloth'][s]
 for side in (p[:, 0] < 0, p[:, 0] >= 0):
