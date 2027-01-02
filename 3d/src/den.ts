@@ -13,7 +13,7 @@ type V = [number, number, number];
 /** Where the picture of the country is taken from: this far inside the mouth, this high over the floor (metres), and looking this far down (radians). It takes in this much across and up (the tangent of half the angle). */
 export const MOUTH = { in: 0.3, high: 1.0, tilt: 0.27, across: 1.75, up: 1, w: 2048 };
 /** How much higher the ridge of a debris hut is than its foot end: that's this high (metres). */
-export const FOOT = 0.35;
+export const FOOT = 0.58;
 /** How far out before the mouth the floor itself goes, before it's the country's own ground. A debris hut's fire is out there. */
 export const SILL: Record<Kind, number> = { cabin: 0, aframe: 0.3, debris: 1.25 };
 

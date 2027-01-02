@@ -42,7 +42,7 @@ const PLAN = {
   sled: ['sled', 'load'].map((name) => ({ name, weighed: name === 'sled', parts: [name] })),
   fishing: ['rim', 'water', 'skin', 'sticks', 'set', 'up', 'net', 'netice', 'weed1', 'weed2', 'weed3'].map((name) => ({ name, parts: [name] })),
   stores: ['rack', 'rackcord', 'cachelow', 'cachelowcord', 'cachetop', 'cachetopcord', 'snare', 'snarecord', 'snarebough', 'wire', 'wirelost', 'noose', 'nooselost', 'bait', 'cairnsnow1', 'cairnsnow2', 'cairnsnow3'].map((name) => ({ name, parts: [name] })),
-  roofs: ['aframe', 'aframemore', 'aframepoles', 'cabin', 'debris', 'debrisboughs', 'debrissticks', 'debrisleaves', 'bed'].map((name) => ({ name, parts: [name] })),
+  roofs: ['aframe', 'aframemore', 'aframepoles', 'debris', 'debrisboughs', 'debrissticks', 'debrisleaves', 'debrispokes', 'debrisbrush', 'debrisproud', 'bed', 'snowheap'].map((name) => ({ name, parts: [name] })),
   fallen: ['torn', 'snapped', 'sunk', 'standing', 'lichen'].map((name) => ({ name, parts: [name, name + '_low'] })),
   shrooms: [{ name: 'shrooms', parts: ['shrooms'] }],
   logsnow: ['torn', 'snapped', 'sunk'].map((name) => ({ name, bare: true, parts: [name] })),

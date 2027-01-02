@@ -56,9 +56,9 @@ export const raised = (name: Raised) => copy('stores', name);
 /**
  * What's laid on the shelters (../art/blender/boughs), in the space `shelter` builds them in (camp.ts): loose spruce boughs over an A-frame's roof (`aframemore` have slipped
  * off once it's worn) and a cabin's, and the poles that hold the A-frame's down; a debris hut's heap of leaves and earth with its way in, and the boughs, sticks and dead
- * bracken over it; and a bed of boughs, 1.5 m by 1.9. The boughs are on the trees' picture and the bracken on the plants', so they're there only with those.
+ * bracken over it; a bed of boughs, 1.5 m by 1.9; and a snow shelter's heap. The boughs are on the trees' picture and the bracken on the plants', so they're there only with those.
  */
-export type Laid = 'aframe' | 'aframemore' | 'aframepoles' | 'cabin' | 'debris' | 'debrisboughs' | 'debrissticks' | 'debrisleaves' | 'bed';
+export type Laid = 'aframe' | 'aframemore' | 'aframepoles' | 'debris' | 'debrisboughs' | 'debrissticks' | 'debrisleaves' | 'debrispokes' | 'debrisbrush' | 'debrisproud' | 'bed' | 'snowheap';
 export const laidReady = () => !!model('roofs') && !!model('spruce') && !!model('flora');
 export const laid = (name: Laid) => copy('roofs', name);
 /** Firewood (../art/blender/wood), on the camp's own timber: round, split once and split twice, each running along z about its own middle; the block it's split on, the chips round that, and a heap of dead sticks, all standing on the ground. How it's laid: firewood.ts. */
