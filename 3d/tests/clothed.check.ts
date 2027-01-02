@@ -1,12 +1,15 @@
 /** What you wear lies on what's under it as you move: the sleeves against the sides of the coat, not in them, and the pack's webbing on the cloth. */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import { begin } from '../src/acts';
+import { ACTS } from '../src/acts/index';
+import { loadActs } from '../src/acts/late';
 import { BONE } from '../src/figure';
 import { cadence } from '../src/gait';
 import { loadModel, model as built } from '../src/models';
 import { Person, type PersonState } from '../src/people';
 
-beforeAll(async () => { vi.stubGlobal('Image', class { src = ''; decode() { return Promise.resolve(); } }); await loadModel('survivor'); });
+beforeAll(async () => { vi.stubGlobal('Image', class { src = ''; decode() { return Promise.resolve(); } }); await loadActs(); await loadModel('survivor'); });
 const MID = 0.02, ARMS = ['upperL', 'upperR', 'foreL', 'foreR', 'handL', 'handR'];
 
 /** You at a speed, and now and then (ten times) what `see` makes of you. */
@@ -47,4 +50,24 @@ describe('your clothes', () => {
     });
     expect(all).toBeGreaterThan(300); expect(under / all, 'share of it under the cloth').toBeLessThan(0.03);
   });
+  it('are never what your hands work in, whatever the job', () => {
+    const bad: string[] = []; let looks = 0, sunk = 0; const v = new THREE.Vector3(), lo = new THREE.Vector3(), ax = new THREE.Vector3(), o = new THREE.Vector3();
+    for (const [name, act] of Object.entries(ACTS)) {
+      const p = new Person('you'), still = { stride: null, speed: 0 } as PersonState; p.update(1 / 60, 0, still);
+      const mesh = (p as unknown as { body: { mesh: THREE.SkinnedMesh } }).body.mesh, g = mesh.geometry, P = g.attributes.position, c = part('coat'), trunk: number[] = [], doing = begin(name, act, 4000), B = mesh.skeleton.bones, at = (n: string) => new THREE.Vector3().setFromMatrixPosition(B[BONE[n]].matrixWorld); let here = 0;
+      for (let i = c.at; i < c.at + c.corners; i += 8) if (P.getY(i) > 1.02 && P.getY(i) < 1.42 && share(g, i, ARMS) < 0.2) trunk.push(i);
+      for (let n = 1; n < 130; n++) {
+        p.update(1 / 30, 1000 + n * 33, { ...still, act: { doing, ms: n * 33 } }); if (n % 10) continue; p.root.updateMatrixWorld(true); mesh.skeleton.update(); looks++;
+        // How far the middle of each forearm is under the coat's skin there, all measured from the line up through the trunk.
+        const skin = trunk.map((i) => mesh.applyBoneTransform(i, new THREE.Vector3().fromBufferAttribute(P, i)).applyMatrix4(mesh.matrixWorld)); lo.copy(at('pelvis')); ax.copy(at('chest').lerp(at('neck'), 0.6)).sub(lo); const tall = ax.length(); ax.normalize(); let deep = 0;
+        for (const s of ['L', 'R']) for (const t of [0.15, 0.4, 0.7, 1]) {
+          o.copy(at('fore' + s)).lerp(at('hand' + s), t).sub(lo); const h = o.dot(ax); if (h < 0.1 || h > tall) continue; o.addScaledVector(ax, -h); const r = o.length(); o.normalize(); let R = 0, k = 0;
+          for (const q of skin) { v.copy(q).sub(lo); const d = v.dot(ax); if (Math.abs(d - h) > 0.05) continue; v.addScaledVector(ax, -d); const l = v.length(); if (v.dot(o) / l > 0.93) { R += l; k++; } } if (k) deep = Math.max(deep, R / k - r);
+        }
+        if (deep > 0.03) { sunk++; here++; }
+      }
+      p.dispose(); if (here > 2) bad.push(`${name}: ${here} looks of 12`);
+    }
+    expect(bad, 'jobs with a forearm in the coat for long').toEqual([]); expect(sunk / looks, 'share of all the time').toBeLessThan(0.012);
+  }, 180000);
 });

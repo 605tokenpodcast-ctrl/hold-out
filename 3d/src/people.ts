@@ -98,7 +98,7 @@ const LIMB = SIDES.map((s, i) => {
 });
 
 /** How wide the coat is at your sides, from the middle of a sleeve that lies against it, metres: at the ribs, and how much more at the skirt; and how far it goes to the front and the back. */
-const COATED = { ribs: 0.226, skirt: 0.012, deep: 0.2, mid: 0.02 }, _el0 = new V3(), _fo0 = new V3();
+const COATED = { ribs: 0.226, skirt: 0.012, deep: 0.2, mid: 0.02 }, _el0 = new V3(), _fo0 = new V3(), _cr0 = new V3(), _cr1 = new V3(), _cr2 = new V3(), _cr3 = new V3();
 /** How far out a free arm is held, radians: as far as it was to be (`out`), and further where its sleeve would be in the coat. Thick clothes hold your arms off you. */
 function aside(l: (typeof LIMB)[number], fro: number, turned: number, out: number, bent: number) {
   for (let n = 0; n < 2; n++) {
@@ -597,7 +597,17 @@ export class Person {
   /** The height of the ground as the hips have it while you go about, how quickly that's changing, and how much lower they are for a leg that's too short, and how quickly that is. */
   private ride = { y: 0, v: 0, sag: 0, down: 0 };
   /** The body goes after its hands: how far the shoulders have come over because what's wanted was out of arm's reach, and how far they'd have to (metres). */
-  private give = new V3(); private wanting = new V3();
+  private give = new V3(); private wanting = new V3(); private close = new V3(); private room = 1;
+  /** And it makes way for them: hands that work close in to you, and the arms they're on, would be in your coat where it leans over them. So far back it goes (as it'd be without having gone anywhere yet), but no further than lets both hands stay where they are. */
+  private crowd(wrist: THREE.Vector3, elbow: THREE.Vector3, gone: THREE.Vector3, chest: THREE.Quaternion, w: number) {
+    const low = this.p[BONE.pelvis], axis = _cr0.copy(this.p[BONE.chest]).sub(low), tall = axis.length() + 0.16, side = _cr1.set(1, 0, 0).applyQuaternion(chest), fore = _cr2.crossVectors(axis.normalize(), side).normalize(); let most = 0;
+    for (const t of [0, 0.3, 0.6]) {
+      const q = _cr3.copy(wrist).lerp(elbow, t).sub(low), h = q.dot(axis) / tall; if (h < 0.1 || h > 1.15) continue;
+      q.add(gone); const x = q.dot(side) / (COATED.ribs - 0.01), ahead = q.dot(fore); if (Math.abs(x) >= 1 || ahead < -0.1) continue;
+      most = Math.max(most, (0.19 * Math.sqrt(1 - x * x) - ahead) * smooth((h - 0.1) / 0.12) * smooth((1.15 - h) / 0.15) * smooth((ahead + 0.1) / 0.08));
+    }
+    if (most * w > this.close.length()) this.close.copy(_cr2.setY(0).normalize()).multiplyScalar(-most * w);
+  }
   /** Puts every joint where the pose asks: hips, then feet and legs, back and head, and last the arms. */
   private solve(dt: number, now: number, st: PersonState, tool: ToolKind | null, held: [number, number] | null, g: { v: number; run: number; limp: number; ph: number; busy: boolean; abed: boolean; walked: boolean }) {
     const J = this.j, P = this.p, Q = this.q, go = this.go, { v, run, limp, busy, abed, walked } = g, B = BONE;
@@ -725,7 +735,8 @@ export class Person {
         // Once more, with the fist following the forearm it turned out to have.
         down.copy(this.end).sub(elbow); down.addScaledVector(ax, -down.dot(ax)).normalize(); palm = _pm.crossVectors(down, ax).multiplyScalar(-s);
         wrist.copy(G).addScaledVector(down, -GRIP.down).addScaledVector(palm, -GRIP.palm); this.bend(sh, wrist, l.upper, l.fore, pole, elbow);
-        if (busy) { const far = _a.copy(wrist).sub(sh).add(over), l0 = far.length(); this.wanting.addScaledVector(far, w * clamp(l0 - (l.upper + l.fore) * 0.985, 0, 0.2) / l0).clampLength(0, 0.2); }
+        if (busy) { const far = _a.copy(wrist).sub(sh).add(over), l0 = far.length(); const all = (l.upper + l.fore) * 0.985; this.wanting.addScaledVector(far, w * clamp(l0 - all, 0, 0.2) / l0).clampLength(0, 0.2); this.room = Math.min(this.room, mix(1, all - 0.01 - l0, smooth(w * 2))); }
+        if (busy && !abed) this.crowd(wrist, elbow, over, chest, w);
         // That's how what's in it lies. The arm itself comes to it as an arm can (wrists.ts), and half of a fist's turn is in the forearm.
         const H = this.wrists[i], full = this.grip[i] > 0.5 || this.filled[i] || this.took[i] > 0; HELD[bt].copy(Q[bh]).slerp(turnTo(down, ax, l.qHand), w);
         H.solve(sh, G, ax, _pole.copy(_aim), { at: P[B.chest], turn: chest }, full, w < 0.05 ? 0 : dt, this.filled[i] ? down : null);
@@ -734,6 +745,7 @@ export class Person {
       } else { this.wrists[i].rest(); HELD[bt].copy(Q[bh]); }
       const F = this.fists[i], K = this.fits[i]; F.wrist.copy(l.toElbow).applyQuaternion(Q[bu]).add(_b.copy(l.toWrist).applyQuaternion(Q[bf])).add(sh); F.at.copy(F.wrist).add(_b.copy(HAND[i].down).multiplyScalar(K.down).addScaledVector(HAND[i].palm, K.palm).applyQuaternion(Q[bh])); F.hand.copy(Q[bh]); F.turn.copy(HELD[bt]).multiply(l.own); F.ax.set(0, 0, -1).applyQuaternion(F.turn);
     });
+    if (this.room > 0) this.wanting.add(this.close.clampLength(0, Math.min(0.2, this.room))); this.close.set(0, 0, 0); this.room = 1;
     // From where everything is to how each joint sits on the one before.
     const bones = this.body.bones;
     BONES.forEach((b, i) => {
