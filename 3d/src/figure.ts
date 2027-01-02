@@ -345,14 +345,14 @@ const madeEyes = (k: Skin) => patch(new THREE.MeshLambertMaterial({ vertexColors
  * The bobble on the hat is of the hat's own yarn.
  */
 const PELT = `{ float hair = vnoise(vec2(vMapUv.x * 190.0, 2.0)) , other = vnoise(vec2(vMapUv.x * 70.0 + 9.0, vOP.y * 40.0 + vOP.x * 60.0)), up = 1.0 - vMapUv.y, was = clamp(dot(diffuseColor.rgb, vec3(0.3333)) * 2.4, 0.45, 1.25);
-      vec3 fur = mix(vec3(0.1, 0.082, 0.068), vec3(0.3, 0.22, 0.15), smoothstep(0.12, 0.42, up + 0.25 * (hair - 0.5)));
-      fur = mix(fur, vec3(0.075, 0.06, 0.052), smoothstep(0.45, 0.6, up + 0.3 * (hair - 0.5)) * smoothstep(0.35, 0.65, other)); fur = mix(fur, vec3(0.38, 0.31, 0.235), 0.75 * smoothstep(0.68, 0.9, up + 0.2 * (other - 0.5)) * smoothstep(0.35, 0.7, hair));
+      vec3 fur = mix(vec3(0.15, 0.123, 0.1), vec3(0.3, 0.225, 0.157), smoothstep(0.1, 0.5, up + 0.3 * (hair - 0.5)));
+      fur = mix(fur, vec3(0.075, 0.06, 0.052), smoothstep(0.45, 0.6, up + 0.3 * (hair - 0.5)) * smoothstep(0.25, 0.55, other)); fur *= 0.58 + 0.5 * hair; fur = mix(fur, vec3(0.38, 0.31, 0.235), 0.75 * smoothstep(0.68, 0.9, up + 0.2 * (other - 0.5)) * smoothstep(0.35, 0.7, hair));
       if (vOP.y > 1.76) fur = vec3(0.036, 0.034, 0.035) * (0.55 + hair) * (0.5 + 0.8 * up);
       diffuseColor.rgb = fur * (0.6 + 0.5 * was); if (uSheen > 0.5) diffuseColor.a *= smoothstep(-0.25, 0.25, hair - 0.75 * smoothstep(0.35, 1.0, up)); }`;
 /** Locks of hair: `frost` how much hoar they take, `gleam` how they catch the sun; `face`: those on the head (../art/beard.py), which have their colour already. */
 const madeHair = (w: Wear, map: THREE.Texture, frost: number, gleam: number, face = false) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map, side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), {
   key: `made-hair${face ? '-face' : ''}`, soft: true, rim: 0.3, uniforms: { uFrostK: w.frost, uTakes: { value: frost }, uOpen: w.garb.uOpen }, vpars: 'varying vec3 vOP; uniform float uOpen;', vmain: `vOP = position; ${face ? '' : RUFF_VMAIN} ${JOINTED}`,
-  pars: 'varying vec3 vOP; uniform float uFrostK, uTakes, uOpen;', color: `{ ${face ? 'diffuseColor.rgb *= 2.6;' : `${RUFF_COLOR + PELT} if (uSheen > 0.5) diffuseColor.rgb *= mix(0.42, 1.12, smoothstep(1.0, 0.45, vMapUv.y));`}
+  pars: 'varying vec3 vOP; uniform float uFrostK, uTakes, uOpen;', color: `{ ${face ? 'diffuseColor.rgb *= 2.6;' : `${RUFF_COLOR + PELT} if (uSheen > 0.5) diffuseColor.rgb *= mix(vOP.y > 1.76 ? 0.42 : 0.66, 1.12, smoothstep(1.0, 0.45, vMapUv.y));`}
       ${FROSTED('uTakes')} }`, light: '0.3 * max(ndl, 0.0) + 0.7 * smoothstep(-0.35, 1.0, ndl)', glow: strands(gleam),
 });
 
