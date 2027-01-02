@@ -351,7 +351,7 @@ export function pressureRidges(R: Relief): { near: Float32Array; lines: [number,
 }
 
 const COL = {
-  sand: '#8b8174', rock: '#7d7a74', bog: '#5a5230', forest: '#5d5136', creek: '#6b6452', bed: '#5c5a45', deep: '#1d2f33',
+  sand: '#87837b', rock: '#7d7a74', bog: '#5a5230', forest: '#5d5136', creek: '#6b6452', bed: '#5c5a45', deep: '#1d2f33',
   meadow: ['#7c6a42', '#7d6b48', '#827560'],
 };
 /** Which of the four painted covers a tile wears: litter, turf, stone, gravel. */
@@ -555,7 +555,7 @@ export class Land {
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.146, 0.152, 0.158), steep * 0.85);
         // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
-        vec3 even = vec3(dot(t, vec3(0.33))); diffuseColor.rgb *= mix(even, t, 0.85) * mix(even, t, 0.2) * mix(vec3(5.2), vec3(5.35, 5.0, 5.9), (w.x + w.y) * (1.0 - off)) * (0.55 + g2 * 0.95);
+        vec3 even = vec3(dot(t, vec3(0.33))); diffuseColor.rgb *= mix(even, t, 0.85) * mix(even, t, 0.2 + 1.5 * w.w) * mix(vec3(5.2), vec3(5.35, 5.0, 5.9), (w.x + w.y) * (1.0 - off)) * (0.55 + g2 * 0.95);
         diffuseColor.rgb *= max(0.12, 1.0 + 2.6 * (tuft.r - 0.5) * off); if (off > 0.01) gLie += (texture(uLean, vec3(vWP.xz * 0.13, 1.0)).rg - 0.502) * off * 1.2;
         // Under the birches and round them lie their leaves, over each other: the last to fall yellow yet, those under them brown, and whole ones left out where there are fewer.
         float tips = gH;
