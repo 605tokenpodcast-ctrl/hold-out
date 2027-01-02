@@ -1171,7 +1171,7 @@ const STOOD = `${CARVED} normal = normalize(mix(normal, (viewMatrix * vec4(0.0, 
  * side, for CAPPED), and the bark just under it is in its shade. (Its edge was broken up by fine noise and stood up as one step, which close to the
  * camera came out in blocks.)
  */
-const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
+const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0, juts = 0.5;
   // The ground that came up in its roots (fallen() in logs.ts): the forest's own floor, seen from below: dark, damp and lumpy. Little stays lying on it but along its top.
   // The side it shows the trunk was the floor of the forest, and still is: litter and moss (turf).
   // (Its picture is laid by its own measure, in metres, round the rim and all: laid on by which way it faced, it was smeared down every side.)
@@ -1185,7 +1185,7 @@ const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(mix(vec3(h), t.rgb, 0.9) * h * h * vec3(1.55, 1.0, 0.54), c.rgb * c.rgb * vec3(0.36, 0.35, 0.18), grown) * (0.45 + 0.75 * lump) * (0.45 + 0.9 * lit), turf);
     if (stone > 0.0) diffuseColor.rgb = mix(vec3(0.13, 0.085, 0.053), vec3(0.235, 0.21, 0.175), smoothstep(0.25, 0.6, vnoise(e * 14.0) * 0.6 + vnoise(e * 47.0) * 0.4)) * (0.6 + 0.7 * vnoise(e * 90.0)) * lit; // (with the soil still on it)
     vec4 a = vec4(texture2D(uGravel, (e + ex) * 1.1).a, texture2D(uGravel, (e + ey) * 1.1).a, texture2D(uLitter, (e + ex) * 0.8).a, texture2D(uLitter, (e + ey) * 0.8).a); vec2 m2 = vec2(texture2D(uMoss, (e + ex) * 1.3).a, texture2D(uMoss, (e + ey) * 1.3).a) - c.a;
-    gEarth = mix(mix(a.xy - d.a, a.zw - t.a, old), m2, turf * grown) * (1.0 - stone); gHigh = 0.5; gCut = 0.0;
+    gEarth = mix(mix(a.xy - d.a, a.zw - t.a, old), m2, turf * grown) * (1.0 - stone); gHigh = 0.5; gCut = 0.0; juts = mix(mix(d.a, t.a, old), c.a, turf * grown) * 0.6 + lump * 0.4;
   }
   // Where it broke the wood shows, which its colours tell (redder than any bark): pale once and gone grey, with the years' fine lines along it.
   float wood = vColor.b < 0.0 ? 0.0 : smoothstep(1.75, 2.1, vColor.r / max(vColor.b, 0.004));
@@ -1213,8 +1213,12 @@ const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
     float set = smoothstep(0.4, 0.62, deep);
     // (frost takes what juts out and faces the sky: laid on evenly it turned every stump into a grey board)
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.05 + 0.4 * smoothstep(0.4, 0.75, vnoise(vec2(vMapUv.x * 37.0, vMapUv.y * 5.0))) * smoothstep(-0.1, 0.7, up)));
-    // Earth that stands up holds no cap: frozen, it's paler than wet earth, and a breath of blown snow lies on what leans back.
-    if (vColor.b < 0.0) diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 + 0.7 * deep), vec3(0.78, 0.83, 0.9), deep * 0.14 * smoothstep(0.4, 0.95, wn.y));
+    // Earth that stands up holds no cap: frozen, it's paler than wet earth and its moss has lost its green. Snow blown at it sticks to what juts out and leans back, in clots, and hoar greys the rest.
+    if (vColor.b < 0.0) {
+      vec3 dry = diffuseColor.rgb; float clot = smoothstep(0.52, 0.64, juts * 0.52 + 0.36 * vnoise(vMapUv * 5.3 + 21.0) + 0.16 * vnoise(vMapUv * 19.0) + 0.34 * (wn.y - 0.15)) * deep;
+      diffuseColor.rgb = mix(mix(dry, vec3(dot(dry, vec3(0.4, 0.45, 0.15))) * vec3(1.12, 1.0, 0.84), 0.55 * deep) * (1.0 + 0.5 * deep), vec3(0.72, 0.77, 0.84), deep * 0.16 * smoothstep(0.35, 0.75, juts));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.86, 0.94), clot); gEarth *= 1.0 - 0.6 * clot;
+    }
     diffuseColor.rgb *= 1.0 - 0.38 * smoothstep(0.04, 0.42, lie) * (1.0 - cap) * set;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96) * (1.0 - vec3(0.42, 0.36, 0.26) * under), max(cap, lie * (1.0 - set) * smoothstep(0.40, 0.60, 0.40 * vnoise(vWP.xz * 3.7) + 0.22 * vnoise(vWP.xz * 19.0) + 0.24 * vnoise(vWP.xz * 67.0 + vWP.y * 50.0) + 0.55 * (lie - 0.27))));
     // Smooth where the bark was rough, but for the soft lumps snow lies in (close by, on devices with time for it).
