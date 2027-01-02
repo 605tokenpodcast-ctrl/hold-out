@@ -510,6 +510,7 @@ const BARE = '(vMapUv.y < 0.25 ? (vMapUv.x > 0.75 ? 1.0 : vMapUv.x > 0.5 ? 0.5 :
 const TURNING: Partial<Patch> = { color: `{
   float turned = vnoise(vWP.xz * 0.16 + 7.0) * 0.75 + (uSheen > 0.5 ? vnoise(vWP.xz * 0.9 + vWP.y * 0.7) : 0.5) * 0.25;
   diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.62, 0.86, 0.95), vec3(1.06, 0.98, 0.72), smoothstep(0.25, 0.75, turned)), smoothstep(1.6, 2.6, diffuseColor.r / (diffuseColor.b + 0.01)) * step(${BARE}, 0.75)); // (leaves, not bare twigs)
+  if (${BARE} > 0.75) diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.36)) * vec3(1.45, 1.26, 1.13), 0.75); // (those are grey brown: against dark woods a crown of them stood there maroon)
 }
 // Leaves flash as they turn over: they're paler underneath.
 diffuseColor.rgb *= 1.0 + 0.3 * gTurn;

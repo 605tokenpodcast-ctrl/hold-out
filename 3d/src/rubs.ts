@@ -11,6 +11,7 @@ import { Tile } from '../../src/sim/world';
 import { trackTrail } from '../../src/game/critter-spots';
 import type { CampMats } from './camp';
 import { isTree } from './plants';
+import { DETAIL } from './models';
 import { Build, S, clamp, ease, mix, rand, type Grain } from './kit';
 
 /** One of them: where (tiles), and `age`: 0 as long as the tracks by it are fresh, and then how many times over they'd have gone (2 days each). */
@@ -48,14 +49,26 @@ type V = [number, number, number];
 /** One sapling, on its foot. `age`: Rub.age. The older, the greyer its wood, the fewer strips still hang, and the further the bark has closed over (#283). */
 export function rubbed(M: Pick<CampMats, 'bark' | 'wood'>, kind: number, age: number): THREE.Group {
   // `home`: one that comes between you and the eye stays whole, as your shelters do. Thin as they are they hide nothing, and with their tops cut out the feet stood there alone.
-  const b = new Build(); b.home = true; const u = rand(77 + kind * 13), old = age > 0, lit = (c: string, k: number) => new THREE.Color(c).multiplyScalar(k), BARK = '#6a5546', ROLL = '#7c675a', TWIG = '#54423a', gone = clamp((age - 1) / (OLD_DAYS / 2 - 1), 0, 1), BARE = old ? lit('#cdbb9c', 1.6).lerp(lit('#989083', 1.05), gone) : lit('#f6d3a0', 1.9), INNER = old ? lit('#8f7e6a', 1.05).lerp(lit('#6f665d', 0.9), gone) : lit('#d39a62', 1.5), HUNG = [7, 5, 4, 2, 0][Math.min(age, 4)], any = (k: number) => (u() - 0.5) * k;
+  const b = new Build(); b.home = true; const u = rand(77 + kind * 13), old = age > 0, lit = (c: string, k: number) => new THREE.Color(c).multiplyScalar(k), BARK = '#67605a', ROLL = '#7a6f68', TWIG = '#544c48', gone = clamp((age - 1) / (OLD_DAYS / 2 - 1), 0, 1), BARE = old ? lit('#cdbb9c', 1.6).lerp(lit('#989083', 1.05), gone) : lit('#f6d3a0', 1.9), INNER = old ? lit('#8f7e6a', 1.05).lerp(lit('#6f665d', 0.9), gone) : lit('#d39a62', 1.5), HUNG = [7, 5, 4, 2, 0][Math.min(age, 4)], any = (k: number) => (u() - 0.5) * k;
+  const fine = !DETAIL.least;
+  /** A branch from `p` the way of `d`, `l` long and `w` thick: it bends up to the light from joint to joint, and at each another goes off it, thinner, on the other side; `deep` times over. */
+  const v = rand(311 + kind * 7), some = (k: number) => (v() - 0.5) * k;
+  const limb = (p: V, d: V, l: number, w: number, deep: number, up = 0.16) => {
+    const n = deep > 1 ? 4 : 2; let a = p, way = new THREE.Vector3(...d).normalize(), side = v() < 0.5 ? 1 : -1;
+    for (let k = 0; k < n; k++) {
+      way.add(new THREE.Vector3(some(0.34), up + some(0.2), some(0.34))).normalize(); const g = l / n * mix(0.8, 1.2, v()), q: V = [a[0] + way.x * g, a[1] + way.y * g, a[2] + way.z * g], f = (i: number) => w * mix(1, 0.3, i / n);
+      b.log(M.bark, a, q, f(k), TWIG, k === n - 1 ? f(n) * 0.5 : f(k + 1), deep > 1 ? 4 : 3);
+      if (deep && k < n - 1) { side = -side; const out = way.clone().cross(new THREE.Vector3(0.2, 1, 0.1)).normalize().multiplyScalar(side * 0.85).add(new THREE.Vector3(0, some(0.7) + 0.15, 0)).addScaledVector(way, 0.75); limb(q, [out.x, out.y, out.z], l * mix(0.5, 0.3, k / n) * mix(0.75, 1.2, v()), f(k + 1) * 0.68, deep - 1, up); }
+      a = q;
+    }
+  };
   /** How far the bark has grown back over it, from the ends and round from two sides; and the old skin of the bark lies flat where it hung. */
   const shut = [0, 0.3, 0.6, 0.8, 1][Math.min(age, 4)];
   const stem = (x0: number, z0: number, tall: number, lean: V, lo: number, hi: number, snap: number) => {
     /** Where the stem runs, `t` metres up it, and how thick it is there. */
-    const at = (t: number): V => { const k = t / tall; return [x0 + lean[0] * k * k + 0.02 * Math.sin(t * 3.1 + kind), t * (1 - 0.04 * k), z0 + lean[2] * k * k + 0.02 * Math.sin(t * 2.3 + 2)]; }, thick = (t: number) => mix(0.029, 0.007, Math.pow(t / tall, 0.85));
+    const at = (t: number): V => { const k = t / tall; return [x0 + lean[0] * k * k + 0.02 * Math.sin(t * 3.1 + kind) + 0.009 * Math.sin(t * 8.3 + kind * 2), t * (1 - 0.04 * k), z0 + lean[2] * k * k + 0.02 * Math.sin(t * 2.3 + 2) + 0.009 * Math.sin(t * 7.1 + 1)]; }, thick = (t: number) => mix(0.029, 0.007, Math.pow(t / tall, 0.85));
     const on = (t: number, a: number, out = 1): V => { const p = at(t), r = thick(t) * out; return [p[0] + Math.cos(a) * r, p[1], p[2] + Math.sin(a) * r]; };
-    const top = Math.min(snap, tall), up = (from: number, n: number) => Array.from({ length: n }, (_, i) => mix(from, top, (i + 1) / n)), cuts = lo < hi ? [0, lo * 0.5, lo, (lo * 2 + hi) / 3, (lo + hi * 2) / 3, hi, ...up(hi, snap < tall ? 1 : 4)] : [0, ...up(0, 6)];
+    const top = Math.min(snap, tall), up = (from: number, n: number) => Array.from({ length: n }, (_, i) => mix(from, top, (i + 1) / n)), cuts = lo < hi ? [0, lo * 0.5, lo, (lo * 2 + hi) / 3, (lo + hi * 2) / 3, hi, ...up(hi, snap < tall ? 1 : fine ? 8 : 4)] : [0, ...up(0, fine ? 10 : 6)];
     // (It goes on down into the ground: on a slope, or once the snow has settled, its foot showed.)
     cuts.slice(1).forEach((t, i) => { const s = cuts[i], bare = s >= lo - 0.001 && t <= hi + 0.001, k = bare ? 0.88 : 1; b.log(bare ? M.wood : M.bark, s ? at(s) : [x0, -0.42, z0], at(t), thick(s) * k, bare ? BARE : BARK, thick(t) * k, 7); });
     if (lo < hi) {
@@ -76,14 +89,16 @@ export function rubbed(M: Pick<CampMats, 'bark' | 'wood'>, kind: number, age: nu
       for (let i = 0; i < 4; i++) {
         const t = mix(lo - 0.2, hi + 0.25, (i + u() * 0.7) / 4), a = i * 2.3 + kind, l = mix(0.07, 0.2, u()), p = on(t, a, 0.7), q: V = [p[0] + Math.cos(a) * l, p[1] + l * 0.45, p[2] + Math.sin(a) * l], e: V = [q[0] + Math.cos(a) * 0.035, q[1] + 0.025, q[2] + Math.sin(a) * 0.035];
         b.log(M.bark, p, q, 0.008, TWIG, 0.0065, 5).log(M.wood, q, e, 0.0065, BARE, 0.001, 4);
-        if (i === 2) { const d: V = [q[0] + Math.cos(a) * 0.1, q[1] - 0.34, q[2] + Math.sin(a) * 0.1 + 0.05]; b.log(M.bark, [q[0], q[1] - 0.01, q[2]], d, 0.006, TWIG, 0.003, 4); for (let k = 0; k < 3; k++) b.log(M.bark, [mix(q[0], d[0], 0.4 + k * 0.2), mix(q[1], d[1], 0.4 + k * 0.2), mix(q[2], d[2], 0.4 + k * 0.2)], [d[0] + any(0.24), d[1] - 0.06 - k * 0.04, d[2] + any(0.24)], 0.0035, TWIG, 0.0015, 3); }
+        if (i === 2 && fine) limb([q[0], q[1] - 0.008, q[2]], [Math.cos(a) * 0.35, -1, Math.sin(a) * 0.35], 0.5, 0.006, 2, -0.1);
+        else if (i === 2) { const d: V = [q[0] + Math.cos(a) * 0.1, q[1] - 0.34, q[2] + Math.sin(a) * 0.1 + 0.05]; b.log(M.bark, [q[0], q[1] - 0.01, q[2]], d, 0.006, TWIG, 0.003, 4); for (let k = 0; k < 3; k++) b.log(M.bark, [mix(q[0], d[0], 0.4 + k * 0.2), mix(q[1], d[1], 0.4 + k * 0.2), mix(q[2], d[2], 0.4 + k * 0.2)], [d[0] + any(0.24), d[1] - 0.06 - k * 0.04, d[2] + any(0.24)], 0.0035, TWIG, 0.0015, 3); }
       }
     }
     return { at, thick };
   };
   /** Bare twigs up the top of a stem, from `lo` metres up it. */
   const crown = (s: { at: (t: number) => V; thick: (t: number) => number }, lo: number, hi: number, n: number, long: number) => { for (let i = 0; i < n; i++) {
-    const t = mix(lo, hi, i / n), a = i * 2.4 + kind, l = long * mix(1, 0.45, i / n) * mix(0.8, 1.2, u()), p = s.at(t), q: V = [p[0] + Math.cos(a) * l * 0.6, p[1] + l * 0.75, p[2] + Math.sin(a) * l * 0.6];
+    const t = mix(lo, hi, i / n), a = i * 2.4 + kind, l = long * mix(1, 0.45, i / n) * mix(0.8, 1.2, u()), p = s.at(t); if (fine) { limb(p, [Math.cos(a), 0.75, Math.sin(a)], l * 1.05, mix(0.007, 0.004, i / n), 2); continue; }
+    const q: V = [p[0] + Math.cos(a) * l * 0.6, p[1] + l * 0.75, p[2] + Math.sin(a) * l * 0.6];
     b.log(M.bark, p, q, 0.006, TWIG, 0.0025, 4);
     for (const k of [0.45, 0.75]) b.log(M.bark, [mix(p[0], q[0], k), mix(p[1], q[1], k), mix(p[2], q[2], k)], [q[0] + any(0.3), q[1] - 0.03 + u() * 0.1, q[2] + any(0.3)], 0.0032, TWIG, 0.0014, 3);
   } };
@@ -92,7 +107,7 @@ export function rubbed(M: Pick<CampMats, 'bark' | 'wood'>, kind: number, age: nu
     const s = stem(0, 0, 2.7, [0.16, 0, 0.08], 0.6, 1.45, 1.62), p = s.at(1.62), d: V = [p[0] + 0.42, 0.62, p[2] + 0.16];
     for (let i = 0; i < 4; i++) b.log(M.wood, p, [p[0] + any(0.03), p[1] + mix(0.05, 0.13, u()), p[2] + any(0.03)], 0.007, BARE, 0.001, 4);
     b.log(M.bark, [p[0] + 0.02, p[1] - 0.01, p[2]], d, 0.014, BARK, 0.006, 6);
-    for (let i = 0; i < 9; i++) { const k = 0.25 + i * 0.08, q: V = [mix(p[0], d[0], k), mix(p[1], d[1], k), mix(p[2], d[2], k)]; b.log(M.bark, q, [q[0] + 0.12 + any(0.36), Math.max(0.03, q[1] - 0.12 - u() * 0.24), q[2] + any(0.46)], 0.005, TWIG, 0.0016, 4); }
+    for (let i = 0; i < 9; i++) { const k = 0.25 + i * 0.08, q: V = [mix(p[0], d[0], k), mix(p[1], d[1], k), mix(p[2], d[2], k)]; if (fine) limb(q, [0.5 + any(1.3), -0.5 - u(), any(1.7)], 0.34 * mix(1.1, 0.6, i / 9), 0.005, 1, -0.05); else b.log(M.bark, q, [q[0] + 0.12 + any(0.36), Math.max(0.03, q[1] - 0.12 - u() * 0.24), q[2] + any(0.46)], 0.005, TWIG, 0.0016, 4); }
   } else {
     crown(stem(0, 0, kind ? 2.6 : 2.9, [0.2, 0, -0.12], 0.55, kind ? 1.35 : 1.5, 9), 1.62, kind ? 2.5 : 2.8, 9, 0.5);
     if (kind) crown(stem(0.13, 0.09, 2, [0.24, 0, 0.26], 1, 0, 9), 1.1, 1.95, 6, 0.34); // two from one root, and only one of them rubbed
