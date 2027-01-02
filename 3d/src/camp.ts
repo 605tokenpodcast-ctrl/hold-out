@@ -184,7 +184,7 @@ export class CampMats {
     // Burning wood: charred, with the fire showing in its cracks.
     const char = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber }), { key: 'c-char', cut: true, glow: '{ float k = vnoise(vWP.xz * 34.0 + vWP.y * 21.0) * vnoise(vWP.zx * 11.0 + vWP.y * 9.0 + uTime * 0.35); outgoingLight += vec3(2.6, 0.55, 0.06) * smoothstep(0.34, 0.62, k); }' });
     this.char = { mat: char, strip: TIMBER.wood, end: 1, ends: '#3a332e' };
-    this.duff = duffMat(tex, 'c-duff'); this.earth = duffMat(tex, 'c-earth', { snow: false, wet: 0 }); // earth: under a roof, where neither snow nor rain falls
+    this.duff = duffMat(tex, 'c-duff'); this.earth = duffMat(tex, 'c-earth', { snow: false, wet: 0, color: FRAYED }); // earth: under a roof, where neither snow nor rain falls
     this.void = new THREE.MeshBasicMaterial({ vertexColors: true });
     this.bough = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.bough, alphaTest: 0.42, side: THREE.DoubleSide }), { key: 'c-bough', snow: true, cut: true });
     // Boughs laid close on a roof, row over row: one skin with a picture that tiles, and a ragged strip of tips for its edges (../art/blender/thatch.py). Snow sits on what's uppermost first; none on the side seen from within.
@@ -241,6 +241,8 @@ const SCORCHED = `{
     c = mix(c, mix(vec3(0.075, 0.055, 0.038), vec3(0.62, 0.64, 0.68), smoothstep(0.25, 0.7, uSnow)) * (0.75 + 0.4 * n), clod * 0.85); c = mix(c, vec3(0.012), crumb);
     diffuseColor = vec4(c, max(max(black * 0.95, clod * 0.85), max(ash * 0.72, crumb * 0.9)) * (1.0 - smoothstep(0.15, 0.95, w * 1.3 + (n - 0.5) * 0.6)));
   }`;
+/** A floor's edge, frayed out to the snow or the leaves it lies on: its corners carry how near the edge they are, 0 to 1, as eight tenths of that in more blue than it has (a colour is kept as 0 to 1); which is taken out again. */
+const FRAYED = `{ diffuseColor.b *= min(1.0, vColor.r * 0.53 / max(vColor.b, 0.001)); float k = (vColor.b - vColor.r * 0.53) / 0.8; if (k > 0.05) { vec2 p = vWP.xz; if (k + 0.55 * (vnoise(p * 6.0) - 0.5) + 0.35 * (vnoise(p.yx * 19.0 + 3.0) - 0.5) + 0.2 * (vnoise(p * 61.0) - 0.5) > 0.5) discard; } }`;
 /** Packed leaves, needles and earth, from the forest floor's own picture, laid on from three sides. */
 export function duffMat(tex: Textures, key: string, more: { color?: string; pars?: string; bump?: string; flat?: string; uniforms?: Record<string, THREE.IUniform>; snow?: boolean; wet?: number } = {}) {
   return patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key, snow: more.snow ?? true, lie: [0.35, 0.9], cut: true, shine: { wet: more.wet ?? 0.6 }, uniforms: { uLitter: { value: tex.litter }, ...more.uniforms }, pars: `uniform sampler2D uLitter;${more.pars ?? ''}`, color: `{
@@ -1434,7 +1436,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     for (let i = 0; i < p.count; i++) {
       // Trodden in by your own feet: it wanders out over what's round it, and there's no step at its edge. Snow has blown in a little way.
       const u = p.getX(i) / wide * 2, v = p.getZ(i) / long * 2, e = 1 - Math.max(Math.abs(u), Math.abs(v)), n = sway(u * 3.1, v * 4.3, seed + 15), x = u * wide / 2 * (1 + 0.05 * n), z = zm + v * long / 2 * (1 + 0.045 * sway(u * 4.1 + 2, v * 3.3, seed + 16)) - (L.snow ? 0.45 * clamp(v) : 0), into = ease(0, 0.22, e + 0.05 * n);
-      p.setXYZ(i, x, ground(x, z) + mix(-0.04, 0.032, Math.min(1, e / (L.snow ? 0.3 : 0.13))) + 0.006 * n * into, z); c.set('#62584a').lerp(new THREE.Color('#4e4336'), into).multiplyScalar(1 + 0.1 * sway(u * 7, v * 9, seed + 17)); c.toArray(col, i * 3);
+      p.setXYZ(i, x, ground(x, z) + mix(-0.04, 0.032, Math.min(1, e / (L.snow ? 0.3 : 0.13))) + 0.006 * n * into, z); c.set('#62584a').lerp(new THREE.Color('#4e4336'), into).multiplyScalar(1 + 0.1 * sway(u * 7, v * 9, seed + 17)); c.toArray(col, i * 3); col[i * 3 + 2] += 0.8 * (1 - ease(0, L.snow ? 0.3 : 0.16, e));
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return g;
   };
@@ -1607,6 +1609,9 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     if (done && M.laid) {
       const heap = sagIn(laid('snowheap'), zm, sag), c = heap.attributes.color, snow = new THREE.Color(SNOW); for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * snow.r, c.getY(i) * snow.g, c.getZ(i) * snow.b);
       const hp = heap.attributes.position; for (let i = 0; i < hp.count; i++) { const y = hp.getY(i), lie = ground(hp.getX(i), hp.getZ(i)); hp.setY(i, y + Math.max(-SETTLES, Math.min(lie, 0.3)) * clamp(1 - (y - 0.05) / (lie < 0 ? SETTLES : 0.6))); } // its foot goes up and down with the ground, or it would end in an edge there
+      // Down there it's lit as the snow it runs out into is, whose slope it takes on and which has none of the shade painted into it, or where they meet shows as a jagged line.
+      const hn = heap.attributes.normal, N = new THREE.Vector3(), G = new THREE.Vector3(); for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), z = hp.getZ(i), k = 1 - ease(0.2, 0.62, hp.getY(i) - ground(x, z)); // (the snow banked up round it is as high as that)
+        if (k <= 0) continue; G.set(ground(x - 0.2, z) - ground(x + 0.2, z), 0.4, ground(x, z - 0.2) - ground(x, z + 0.2)).normalize(); N.fromBufferAttribute(hn, i).lerp(G, k).normalize(); hn.setXYZ(i, N.x, N.y, N.z); const q = k * (z > -2.4 ? ease(0.5, 0.9, Math.abs(x)) : 1); c.setXYZ(i, mix(c.getX(i), snow.r, q), mix(c.getY(i), snow.g, q), mix(c.getZ(i), snow.b, q)); } // (but for the way in, which is dark)
       b.add(M.heap, heap); b.add(M.void, new THREE.CircleGeometry(0.5, 20, 0, Math.PI).scale(1, 1.2, 1), lit ? '#5a2c10' : '#0a1018', trs([0, 0.03, -1.66]));
       // Sticks pushed in from outside, all to one length: hollowing it out, you stop where you meet their ends. Nobody pulls them out again.
       for (let i = 0; i < 9; i++) { const a = 0.5 + i * 0.66 + r() * 0.3, up = 0.35 + 0.75 * ((i * 0.618) % 1), c = Math.cos(up), d: V = [Math.sin(a) * c, Math.sin(up), -Math.cos(a) * c]; if (d[2] > 0.55) continue; const at = (k: number): V => [d[0] * 1.8 * k, d[1] * 1.96 * k - (up > 0.8 ? sag * 0.9 : 0), -2.5 + d[2] * 1.74 * k], q = at(1.05 + 0.09 * r()); b.log(M.bark, at(0.9), [q[0] + 0.04 * (r() - 0.5), q[1] + 0.05 * r(), q[2] + 0.04 * (r() - 0.5)], 0.011 + 0.005 * r(), WOOD, 0.009, 6); }
