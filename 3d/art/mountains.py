@@ -18,7 +18,7 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'art
 # Degrees north and east of the viewer, how far the eye is above the shore, how much taller than life it all is, and how far off we look (metres).
 LAT, LON, EYE, TALLER, NEAR, FAR = 60.195, -154.36, 6.0, 1.25, 1200, 46000
 # The picture's size, the sine of the angle its top edge stands at (sky.ts has it too), and how many looks a point is made of.
-W, H, TOP, SX, SY = 4096, 160, 0.21, 3, 4
+W, H, TOP, SX, SY = 8192, 320, 0.21, 2, 2
 # The heights: points a degree, and the corner they start from. The pictures: metres (UTM zone 5) of their corner.
 K, NORTH, WEST, SOUTH, EAST = 10800, 60.67, -155.26, 59.72, -153.46
 E0, N1, SIDE = 378750, 6719500, 9200
@@ -31,7 +31,7 @@ SWEEP, NOON = 66, 22
 def fetch(folder):
     import rasterio
     from rasterio.windows import Window
-    os.environ.update(GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR', CPL_VSIL_CURL_ALLOWED_EXTENSIONS='.tif', GDAL_NUM_THREADS='4')
+    os.environ.update(GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR', CPL_VSIL_CURL_ALLOWED_EXTENSIONS='.tif', GDAL_NUM_THREADS='4', GDAL_HTTP_MAX_RETRY='5', GDAL_HTTP_RETRY_DELAY='1', CPL_VSIL_CURL_CHUNK_SIZE='1048576')
     os.makedirs(folder, exist_ok=True)
     land = np.zeros((round((NORTH - SOUTH) * K), round((EAST - WEST) * K)), np.float32)
     def lay(into, url, k, top, left):
@@ -40,13 +40,22 @@ def fetch(folder):
             r, c = round((d.bounds.top - top) / d.res[1]), round((left - d.bounds.left) / d.res[0])
             a, b, e, f = max(r, 0), min(r + into.shape[0] // k, d.height), max(c, 0), min(c + into.shape[1] // k, d.width)
             if a >= b or e >= f: return
-            m = np.kron(d.read(1, window=Window(e, a, f - e, b - a)), np.ones((k, k), np.uint8)) if k > 1 else d.read(1, window=Window(e, a, f - e, b - a))
-            o = into[(a - r) * k:(b - r) * k, (e - c) * k:(f - c) * k]; o[m > 0] = m[m > 0]
-    for t in ('n61w156', 'n61w155', 'n61w154', 'n60w156', 'n60w155', 'n60w154'):
-        lay(land, f'prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/{t}/USGS_13_{t}.tif', 1, NORTH, WEST); print(t, flush=True)
-    np.save(os.path.join(folder, 'land.npy'), land)
+        for y in range(a, b, 1024):  # a strip at a time, and again if the line drops
+            for go in range(6):
+                try:
+                    with rasterio.open('/vsicurl/https://' + url) as d: m = d.read(1, window=Window(e, y, f - e, min(1024, b - y)))
+                    break
+                except rasterio.errors.RasterioIOError:
+                    if go == 5: raise
+            m = np.kron(m, np.ones((k, k), np.uint8)) if k > 1 else m
+            o = into[(y - r) * k:(y - r) * k + len(m), (e - c) * k:(f - c) * k]; o[m > 0] = m[m > 0]
+    if not os.path.exists(os.path.join(folder, 'land.npy')):
+      for t in ('n61w156', 'n61w155', 'n61w154', 'n60w156', 'n60w155', 'n60w154'):
+          lay(land, f'prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/{t}/USGS_13_{t}.tif', 1, NORTH, WEST); print(t, flush=True)
+      np.save(os.path.join(folder, 'land.npy'), land)
     for day, (sat, take, _, _) in DAYS.items():
         for band in ('B04', 'B03', 'B02', 'B08'):
+            if os.path.exists(os.path.join(folder, f'{day}_{band}.npy')): continue
             m = np.zeros((SIDE, SIDE), np.uint16)
             for s in ('LG', 'LH', 'MH', 'MG'):
                 lay(m, f'sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/5/V/{s}/{day[:4]}/{int(day[4:6])}/{sat}_5V{s}_{day}_{take}_L2A/{band}.tif', 1, N1, E0)
@@ -91,6 +100,36 @@ def make(folder):
             out[k] = best
         return out
 
+    @nb.njit(inline='always')
+    def grain(y, x, s):
+        """Soft noise, -1 to 1, its spots one apart."""
+        def at(i, j):
+            h = (i * 374761393 + j * 668265263 + s * 1274126177) & 0xffffffff; h = ((h ^ (h >> 13)) * 1103515245) & 0xffffffff
+            return ((h ^ (h >> 16)) & 0xffff) / 32767.5 - 1.0
+        i, j = int(np.floor(y)), int(np.floor(x)); v, u = y - i, x - j
+        return (at(i, j) * (1 - u) + at(i, j + 1) * u) * (1 - v) + (at(i + 1, j) * (1 - u) + at(i + 1, j + 1) * u) * v
+
+    @nb.njit(parallel=True, fastmath=True)
+    def rills(GY, GX, py, px, d):
+        """Ribs (above 0) and gullies finer than the survey, and how steeply they rise to the side: grain drawn out along the way water runs, at five widths, each where it's wide enough to be seen."""
+        out = np.zeros((2, len(px)), np.float32)
+        for k in nb.prange(len(px)):
+            for o in range(5):
+                wide = 7.0 * 2 ** o; see = min(max(wide * 1.3 / (d[k] * 0.0011) - 1, 0.0), 1.0) * 0.42; tot = side = 0.0
+                if see <= 0: continue
+                for way in (-1.0, 1.0):
+                    y, x = py[k], px[k]
+                    for n in range(9):
+                        i, j = min(max(int(y), 0), GY.shape[0] - 2), min(max(int(x), 0), GY.shape[1] - 2); v, u = y - i, x - j
+                        sy = (GY[i, j] * (1 - u) + GY[i, j + 1] * u) * (1 - v) + (GY[i + 1, j] * (1 - u) + GY[i + 1, j + 1] * u) * v
+                        sx = (GX[i, j] * (1 - u) + GX[i, j + 1] * u) * (1 - v) + (GX[i + 1, j] * (1 - u) + GX[i + 1, j + 1] * u) * v
+                        g = np.sqrt(sx * sx + sy * sy) + 1e-5; f = 1 - n / 9
+                        if n > 0 or way > 0:
+                            Y, X, a, b = y * dy / wide, x * dx / wide, 0.5 * sx / g, 0.5 * sy / g; tot += f * grain(Y, X, o); side += f * (grain(Y + a, X - b, o) - grain(Y - a, X + b, o))
+                        y += way * sy / g * wide * 0.8 / dy; x += way * sx / g * wide * 0.8 / dx
+                out[0, k] += tot * see; out[1, k] += side * see
+        return out
+
     dist = look(Z); hit = np.isfinite(dist); r, c = np.nonzero(hit); d = dist[r, c]
     a = 2 * np.pi * (c + 0.5) / (W * SX) + np.pi; east, south = np.cos(a) * d, np.sin(a) * d; py, px = cy + south / dy, cx + east / dx
     at = lambda m, y, x: nd.map_coordinates(m, [y, x], order=1, output=np.float32, mode='nearest')
@@ -116,6 +155,13 @@ def make(folder):
     # Winter: April's picture as it was taken, so the light on each slope has to go.
     deep = np.clip((pic[apr, 'B04'] + pic[apr, 'B03']) / 2 / (0.15 + 0.88 * light(apr)), 0.02, 1.05); print('ground')
 
+    # What 10 m a point leaves out: on steep ground dark ribs of rock stand clear of the snow, which lies in the gullies between.
+    p0, q0 = max(y0 - 60, 0), max(x0 - 60, 0); z = nd.gaussian_filter(Z[p0:y1 + 60, q0:x1 + 60], (0.7, 1.4)); bend = -sum(np.gradient(np.gradient(z, s, axis=i), s, axis=i) for i, s in enumerate((dy, dx)))
+    GY, GX = (m.astype(np.float32) for m in np.gradient(nd.gaussian_filter(z, (1.2, 2.4)), dy, dx)); rib, rises = rills(GY, GX, py - p0, px - q0, d); ease = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
+    hard = ease(0.38, 0.85, at(np.hypot(GY, GX), py - p0, px - q0)); rib = 0.85 * rib + 0.5 * np.clip(at(bend, py - p0, px - q0) / 0.012, -1.5, 1.0); clear = hard * ease(0.1, 1.5, rib)
+    bare = np.clip(bare * (1 + 0.42 * hard * np.clip(rib, -1.6, 1.8)), 0.003, 0.24); deep = deep * (1 - 0.84 * clear) * (1 + 0.4 * hard * ease(0, 1.5, -rib)) + 0.05 * clear
+    g = np.hypot(gx, gy) + 1e-5; tilt = 0.27 * hard * rises / g; gx, gy = gx - gy * tilt, gy + gx * tilt; print('rills')
+
     # Open sky seen from each spot (it lights the hollows less), and the hours the sun shines there.
     ring = np.stack([horizon(Z, py, px, 2 * np.pi * k / 12) for k in range(12)]) * TALLER; open_ = (1 / (1 + ring ** 2)).mean(0); print('sky')
     steps = np.linspace(-1, 1, 25); lit = []; tx, ty = gx * TALLER, gy * TALLER; k = 1 / np.sqrt(1 + tx * tx + ty * ty)
@@ -134,13 +180,13 @@ def make(folder):
     np.savez(os.path.join(folder, 'range.npz'), much=much, **out); print({n: (float(v[much > 0.5].min().round(3)), float(np.median(v[much > 0.5]).round(3)), float(v[much > 0.5].max().round(3))) for n, v in out.items()})
 
 
-def pack(folder, q=52, name='range.webp', quiet=False):
+def pack(folder, q=60, name='range.webp', quiet=False):
     """The bands, squeezed into one grey picture. Sky is filled in softly from the land's edge, so it costs little and nothing shines through."""
     from PIL import Image
     from scipy import ndimage as nd
     b = np.load(os.path.join(folder, 'range.npz')); much = b['much']
     def fill(v):
-        o, w = v * (much > 0.02), (much > 0.02).astype(np.float32); out, done = np.where(much > 0.02, v, 0), much > 0.02
+        done = much > 0.5; o, w = v * done, done.astype(np.float32); out = np.where(done, v, 0)
         for s in (1, 2, 4, 8, 16, 32, 64):
             f = lambda q: nd.gaussian_filter(q, (s, s), mode=('constant', 'wrap')); ww = f(w); near = (ww > 0.02) & ~done; out = np.where(near, f(o) / np.maximum(ww, 1e-6), out); done |= near
         return np.where(done, out, np.median(v[much > 0.5]))

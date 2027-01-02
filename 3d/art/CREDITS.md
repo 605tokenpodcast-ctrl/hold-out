@@ -71,7 +71,7 @@ The mountains on the horizon (`range.webp`) are the real ones round Lake Clark, 
 n60w155 and n60w154), which are in the public domain: map data courtesy of the U.S. Geological Survey. How light the ground is in fall and
 under snow, and where the spruces stand, are from two pictures by the European Union's Sentinel-2 satellites (12 September 2020 and 1 April 2018,
 squares 5VLG, 5VLH, 5VMG and 5VMH, by way of the [Sentinel-2 COGs on AWS](https://registry.opendata.aws/sentinel-2-l2a-cogs/)), free for any
-use as long as this is said: contains modified Copernicus Sentinel data 2018 and 2020.
+use as long as this is said: contains modified Copernicus Sentinel data 2018 and 2020. The finest ribs and gullies are worked out, not measured.
 
 The lake ice (`ice.webp`) and the long drifts in `snow.webp` are our own, drawn by `blender/lakeice/11_lakeice.py` and `sky.py`. `stars.bin` is the
 Hipparcos catalogue's naked-eye stars, cut down by `sky.py` from `stars.6.json` in [d3-celestial](https://github.com/ofrohn/d3-celestial)

@@ -94,7 +94,7 @@ body.touch .log, body.touch .compass { bottom: calc(146px + env(safe-area-inset-
 @media (max-width: 700px) and (orientation: portrait) { .fetching { padding-top: 24vh; } } /* (below the day's words, which a saved run has there) */
 .fetching span { display: inline-block; min-width: 3.2ch; text-align: left; font-variant-numeric: tabular-nums; }
 .fetching i { position: relative; display: block; width: min(320px, 74vw); height: 8px; margin: 14px auto 0; border-radius: 4px; overflow: hidden; background: rgba(232, 226, 212, 0.16); }
-.fetching b { position: absolute; inset: 0; background: var(--accent); transform-origin: 0 50%; transition: transform 400ms linear; }
+.fetching b { position: absolute; inset: 0; background: var(--accent); transform-origin: 0 50%; transition: transform 7s cubic-bezier(0.06, 0.55, 0.3, 1); }
 .fetching i::after { content: ""; position: absolute; inset: 0; width: 45%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent); animation: along 1.5s linear infinite; will-change: transform; }
 .fetching small { display: block; max-width: 34ch; margin: 14px auto 0; color: #b9b2a2; font-size: 0.85rem; }
 @keyframes along { from { transform: translateX(-100%); } to { transform: translateX(223%); } }

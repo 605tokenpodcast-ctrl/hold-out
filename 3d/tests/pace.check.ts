@@ -20,6 +20,12 @@ describe('keeping it smooth', () => {
   it('sees a power-saving 30 frames a second for what it is and keeps the detail', () => {
     const { p } = make(); run(p, 60, () => 33.3); expect(p.level).toBe(2); expect(p.half).toBe(false);
   });
+  it('does not hold shaders being made against a card that is up to everything, but does against one that is not', () => {
+    const spell = (p: Pace, making: boolean) => { for (let t = 0; t < 20000; t += 40) p.tick(Math.max(17, 40 - p.level * 6), making); };
+    const a = make(null, false).p; a.guess(9); spell(a, true); expect(a.level).toBe(0); spell(a, false); expect(a.level).toBeGreaterThan(0);
+    const b = make(null, false).p; b.guess(25); const was = b.level; spell(b, true); expect(b.level).toBeGreaterThan(was);
+    expect(((p) => { spell(p, true); return p.level; })(make('0', false).p)).toBe(0);
+  });
   it('never runs off the end', () => {
     const { p } = make(); run(p, 120, (l) => 200 - l * 20); expect(p.level).toBe(STEPS.length - 1);
   });

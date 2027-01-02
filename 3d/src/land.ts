@@ -648,7 +648,7 @@ export class Land {
         // #170: rain darkens the open ground and stands in its low spots.
         diffuseColor.rgb *= 1.0 - 0.4 * uRained * (1.0 - cover) * (1.0 - wet);
         gWet = max(gWet, uRained * (0.25 + 0.6 * smoothstep(0.55, 0.3, g2)) * smoothstep(-0.05, 0.05, vWP.y));
-        gCover = cover * (1.0 - 0.6 * ash); gWet = max(gWet, 0.35 * gMelt) * (1.0 - cover) * (0.12 + 0.33 * (w.z + w.w)); // rock and stones shine, grass and needles hardly
+        gCover = cover * (1.0 - 0.6 * ash); gWet = max(gWet, 0.35 * gMelt) * (1.0 - cover) * (0.12 + 0.33 * (w.z + w.w) + 0.45 * w.x * (1.0 - mossy)); // rock, stones and fallen leaves shine, grass and moss hardly
         gH = mix(lumps, 0.75, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * 0.024 * (1.0 - 0.9 * w.z * (1.0 - cover)); gLie = gLie * (1.0 - cover) + gDrift + gSlab * (1.0 - 0.7 * cover); // the snow's own edge stands up a little
       }`,
       // Relief from the covers' own heights, close by.
@@ -673,7 +673,7 @@ export class Land {
         // #171: wet stones and sand shine: the sky at a slant, and the sun.
         if (gWet > 0.01) {
           vec3 n = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-          outgoingLight += gWet * (mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.5) * (0.006 + 0.2 * pow(1.0 - max(0.0, dot(n, to)), 4.0)) * (0.3 + 1.4 * gH) + uSunC * sunny * 0.8 * pow(max(0.0, dot(n, halfway)), 48.0));
+          outgoingLight += gWet * (mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.5) * (0.006 + (0.2 + 0.35 * uRained) * pow(1.0 - max(0.0, dot(n, to)), 4.0)) * (0.3 + 1.4 * gH) + uSunC * sunny * 0.8 * pow(max(0.0, dot(n, halfway)), 48.0));
         }
         // Ice on the snow: the sky at a slant, and a broad road of light toward the sun or the moon.
         if (gIced > 0.01) {
@@ -1150,6 +1150,9 @@ export class Land {
     // Needles and moss gather round a boulder, so one on bare rock lies in a patch of them.
     const lee = new Map<number, number>();
     for (const o of this.world.objects) if (o.type === 'rocks') for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const k = (o.y * 2 + 1 + j) * R.n + o.x * 2 + 1 + i; lee.set(k, Math.max(lee.get(k) ?? 0, ease(1.8, 0.5, Math.hypot(i, j)))); }
+    // Spruces drop needles all year, as far out as their boughs reach: brown ones a hand deep, where little else grows.
+    const under = new Map<number, number>();
+    for (const o of this.world.objects) if (o.type === 'spruce') for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const k = (o.y * 2 + 1 + j) * R.n + o.x * 2 + 1 + i, v = ease(3.1, 0.9, Math.hypot(i, j)); if (v) under.set(k, 1 - (1 - (under.get(k) ?? 0)) * (1 - v)); }
     for (const ch of this.chunks) {
       const { cx, cy } = ch.userData as { cx: number; cy: number }, a = ch.geometry.attributes.color as THREE.BufferAttribute, p = a.array as Float32Array, cv = ch.geometry.attributes.cover as THREE.BufferAttribute, q = cv.array as Float32Array;
       q.fill(0);
@@ -1169,6 +1172,8 @@ export class Land {
         if (mire) { const o = (j * m + i) * 4, k = by[Tile.Bog], v = 1 - q[o + 2]; q[o] = mix(q[o], 0.3 * v, mire); q[o + 1] = mix(q[o + 1], 0.7 * v, mire); q[o + 3] *= 1 - mire; r = mix(r, k.r, mire * v); g = mix(g, k.g, mire * v); b = mix(b, k.b, mire * v); }
         const o = (j * m + i) * 4, z = q[o + 2] * (lee.get((cy * 2 + j) * R.n + cx * 2 + i) ?? 0), duff = by[Tile.Forest];
         if (z) { q[o] += z; q[o + 2] -= z; r = mix(r, duff.r, z); g = mix(g, duff.g, z); b = mix(b, duff.b, z); }
+        const fell = (under.get((cy * 2 + j) * R.n + cx * 2 + i) ?? 0) * (1 - q[o + 2]) * ease(0, 0.35, R.at(x, y));
+        if (fell) { q[o] = mix(q[o], 1 - q[o + 2], fell); q[o + 1] *= 1 - fell; q[o + 3] *= 1 - fell; r = mix(r, duff.r * 0.86, fell); g = mix(g, duff.g * 0.78, fell); b = mix(b, duff.b * 0.72, fell); }
         const open = q[(j * m + i) * 4 + 1];
         if (open > 0) { const { green, pale, brown } = this.tone(x, y), k = green * fresh * 0.75 * open, l = brown * 0.6 * open, u = 1 + pale * 0.35 * open; r *= u * (1 - 0.42 * k) * (1 - 0.34 * l); g *= u * (1 - 0.16 * k) * (1 - 0.46 * l); b *= u * (1 + 0.1 * pale * open) * (1 - 0.40 * k) * (1 - 0.55 * l); }
         const v = noise.at(x * 0.35 + 7, y * 0.35), f = 0.75 + v * 0.5, l = ease(0.52, 0.75, noise.at(x * 0.6 + 200, y * 0.6)) * (R.at(x, y) > 0.4 ? 0.45 : 0);

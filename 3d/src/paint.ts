@@ -1,5 +1,6 @@
 /** The textures: photos where there are any (photos.ts), the rest painted in code when the game starts, along with any photo that didn't arrive. */
 import * as THREE from 'three';
+import { FINE } from './heath';
 import { clamp, rand } from './kit';
 import { carpet } from './leaves';
 import { photo, type Photo } from './photos';
@@ -156,12 +157,12 @@ function raise(im: HTMLImageElement, high: HTMLImageElement, row: number): THREE
  */
 function leaning(): THREE.DataArrayTexture { const im = photo('lumps'); return im ? once('lean', () => lean(im)) : lean(); }
 function lean(im?: HTMLImageElement): THREE.DataArrayTexture {
-  const n = im ? 256 : 1, out = new Uint8Array(n * n * 4 * 2).fill(128);
+  const n = im ? FINE : 1, out = new Uint8Array(n * n * 4 * 2).fill(128);
   if (im) {
     const cv = document.createElement('canvas'); cv.width = n; cv.height = n * 4; const c = cv.getContext('2d', { willReadFrequently: true })!; c.imageSmoothingQuality = 'high'; c.drawImage(im, 0, 0, n, n * 4); const px = c.getImageData(0, 0, n, n * 4).data;
     for (let k = 0, i = 0; k < 4; k++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++, i += 2) {
       const e = (x + 1) % n, w = (x + n - 1) % n, s = (y + 1) % n, o = (y + n - 1) % n, at = (a: number, b: number) => px[((k * n + b) * n + a) * 4];
-      out[i] = clamp(128 + (at(e, y) * 2 + at(e, o) + at(e, s) - at(w, y) * 2 - at(w, o) - at(w, s)) * 0.6, 0, 255); out[i + 1] = clamp(128 + (at(x, s) * 2 + at(w, s) + at(e, s) - at(x, o) * 2 - at(w, o) - at(e, o)) * 0.6, 0, 255);
+      out[i] = clamp(128 + (at(e, y) * 2 + at(e, o) + at(e, s) - at(w, y) * 2 - at(w, o) - at(w, s)) * 1.0, 0, 255); out[i + 1] = clamp(128 + (at(x, s) * 2 + at(w, s) + at(e, s) - at(x, o) * 2 - at(w, o) - at(e, o)) * 1.0, 0, 255);
     }
   }
   const t = new THREE.DataArrayTexture(out, n, n, 4); t.format = THREE.RGFormat; t.unpackAlignment = 1; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
@@ -175,8 +176,8 @@ export function fabric(): THREE.Texture {
 
 /** A square of fallen leaves for the ground (leaves.ts). */
 function strewn(): Uint8Array {
-  const im = photo('floor'); if (!im) return carpet(256);
-  return once('strewn', () => { const m = im.naturalWidth, cv = document.createElement('canvas'); cv.width = cv.height = m; const c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(im, 0, 0); return carpet(256, c.getImageData(0, 0, m, m).data, m); });
+  const im = photo('floor'); if (!im) return carpet(FINE);
+  return once('strewn', () => { const m = im.naturalWidth, cv = document.createElement('canvas'); cv.width = cv.height = m; const c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(im, 0, 0); return carpet(FINE, c.getImageData(0, 0, m, m).data, m); });
 }
 
 /** Ground grain: needles, leaf litter and soil in greys round 50%, multiplied over the land's colour. */

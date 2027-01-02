@@ -284,7 +284,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         } ${p.haze ? 'if (hazed > 0.0) keep *= film;' : ''}` : ''}`)
       // #169: thinned out by how many of a pixel's four samples it covers, so it fades instead of breaking into dots. The noise only smooths the steps between.
       .replace('#include <alphatest_fragment>', `${mat.alphaTest ? '#include <alphatest_fragment>' : p.cut ? 'diffuseColor.a = 1.0;' : '#include <alphatest_fragment>'}
-        ${p.cut ? 'if (uSoft > 0.5 && keep < 0.99) diffuseColor.a *= keep + (dither(gl_FragCoord.xy) - 0.5) * 0.25;' : ''}`)
+        ${p.cut ? 'if (uSoft > 0.5 && keep < 0.99) diffuseColor.a *= keep + (dither(gl_FragCoord.xy) - 0.5) * 0.25;' : p.haze && mat.alphaTest ? 'if (hazed > 0.0) diffuseColor.a *= film + (dither(gl_FragCoord.xy) - 0.5) * 0.25;' : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${p.snow ? `if (uSnow > 0.25 || uRime > 0.0) {
           float up = smoothstep(${(p.lie?.[0] ?? 0.15).toFixed(2)}, ${(p.lie?.[1] ?? 0.75).toFixed(2)}, normalize(vWN).y + (vnoise(vWP.xz * 2.3 + vWP.y) - 0.5) * 0.5);
