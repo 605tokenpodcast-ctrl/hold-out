@@ -15,12 +15,12 @@ const open = (f) => { const b = readFileSync(art(f)), n = b.readUInt32LE(0); let
 const head = { scans: {}, figure: [] }, blobs = [];
 const keep = (ix) => { blobs.push(Buffer.from(Uint16Array.from(ix).buffer)); return ix.length; };
 
-const scans = open('scans.bin');
+const scans = open('scans.bin'), few = new Map(JSON.parse(readFileSync(new URL('./scans.json', import.meta.url))).things.map((t) => [t.name, t.low])); // (`low`: how many, where a quarter would be too many for so small a thing)
 for (const h of scans.head) {
   const c = h.corners, pos = Float32Array.from(new Int16Array(scans.take(c * 6)), (v) => v / 32767 * h.size), uv = Float32Array.from(new Uint16Array(scans.take(c * 4)), (v) => v / 65535);
   scans.take(c * 3 + c % 2);
   const ix = Uint32Array.from(new Uint16Array(scans.take(h.corner3 * 2)));
-  const [low] = M.simplifyWithAttributes(ix, pos, 3, uv, 2, [0.4, 0.4], null, Math.round(h.corner3 / 3 * 0.26) * 3, 1, ['Permissive']);
+  const [low] = M.simplifyWithAttributes(ix, pos, 3, uv, 2, [0.4, 0.4], null, (few.get(h.name) ?? Math.round(h.corner3 / 3 * 0.26)) * 3, 1, ['Permissive']);
   head.scans[h.name] = keep(low); console.log(h.name, h.corner3 / 3, '->', low.length / 3);
 }
 
