@@ -38,6 +38,7 @@ def finish(name, G):
         f, was = f'{T}{name}_{a}.png', f'{T}{name}_{b}.txt'
         if not os.path.exists(was) or open(was).read() != str(os.path.getmtime(f)): shutil.copy2(f, f'{T}{name}_{b}.png')
     old = (np.asarray(Image.open(f'{T}{name}_SKIN.png').convert('RGB').resize((px, px), Image.LANCZOS)).astype(np.float32) / 255) ** 2.2; on = z['lies'] > 0; on &= binary_erosion(on) | ~binary_dilation(binary_erosion(on), iterations=2)      # (a piece's outermost dots are half outside it; the smallest keep theirs)
+    if 'calm' in G: l = old.mean(-1); dim = on & (l < G['calm'][1]); g_ = np.exp(soft(np.log(np.maximum(l, 1e-4)), dim, 90)); t_ = np.clip(2 - 2 * l / G['calm'][1], 0, 1) * G['calm'][0]; tint = np.stack([soft(old[..., i], dim, 90) for i in range(3)], -1); tint /= np.maximum(tint.mean(-1, keepdims=True), 1e-5); new = tint * (l ** (1 - t_) * g_ ** t_)[..., None]; old = np.where(dim[..., None], old * (1 - t_[..., None]) + new * t_[..., None], old)      # (a black coat isn't blotched: how far its paint is brought to one shade, and up to how light)
     k = (col[..., 3] > 0.35) & on; a = np.clip(col[..., 3], 0, 1); c = col[..., :3] / np.maximum(a, 0.35)[..., None]; h = top[..., 0] / np.maximum(np.clip(top[..., 1], 0, 1), 0.35)
     # As light and as coloured, taken together, as it was painted: the hairs only part it.
     even = soft(old, k, G.get('even', 14)) / np.maximum(soft(c, k, G.get('even', 14)), 1e-3); c = c * np.clip(even, 0.4, 2.5)

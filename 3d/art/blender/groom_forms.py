@@ -45,7 +45,7 @@ def deer():
     return dict(dots=0.82, coat=coat, flow=d.deer_flow, ear=0.01, face=(0.16, 0.004), coats=[under(200000, 0.0014, 12000), guard(260000, 0.0013, 3000, 14000, rise=0.09, stray=0.08, locks=[(3000, 0.25, 0.08, 0.2), (14000, 0.5, 0.1, 0.2)])])
 def bear():
     def coat(V, N): L, g = coat_bear(V, N); return L, np.maximum(g, 0.9 * (V[:, 1] > 0.035))
-    return dict(dots=0.57, coat=coat, flow=bear_flow, ear=0.022, face=(0.2, 0.006), coats=[under(200000, 0.0019, 18000, tone=0.14), guard(320000, 0.0016, 3000, 20000, rise=0.13, tone=0.2, stray=0.14, locks=[(3000, 0.25, 0.08, 0.2), (20000, 0.42, 0.08, 0.2)])])
+    return dict(dots=0.57, deep=0.24, fine=0.16, calm=(0.85, 0.02), coat=coat, flow=bear_flow, ear=0.022, face=(0.2, 0.006), coats=[under(200000, 0.0019, 18000, tone=0.14), guard(320000, 0.0016, 3000, 20000, rise=0.13, tone=0.2, stray=0.14, locks=[(3000, 0.25, 0.08, 0.2), (20000, 0.42, 0.08, 0.2)])])
 def moose():
     import moose_form as m
     MH = m.MH; lie = m.moose_flow
