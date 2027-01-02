@@ -10,7 +10,7 @@ import { Tile, dampOf, type WorldObject } from '../../src/sim/world';
 import { Noise, hashXY } from '../../src/game/art/noise';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
 import { groundLookFor } from '../../src/game/art/ground';
-import { Build, S, U, clamp, dispose, ease, mix, patch, rand, shadeOf, trs, type Patch } from './kit';
+import { Build, S, U, clamp, dispose, ease, mix, patch, rand, shadeOf, stillOf, trs, type Patch } from './kit';
 import type { Land } from './land';
 import { Mounds, moundsOn, type Mound } from './mounds';
 import type { Patch as Contact } from './contact';
@@ -67,11 +67,13 @@ const SHADED = 'diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(0.0, 0.55, vMapUv.y);
  * (`bare`, `snowy`). The sun comes in over and between the branches, so every side gets some of it (`any`), and what faces it more (`more`). But a spruce lets none through from right `behind` it.
  */
 export const LEAFY = { bare: 2.1, snowy: 2.3, any: 0.1, more: 0.3 }, SPRUCED = { bare: 1.26, snowy: 1.18, any: 0.10, more: 0.03, behind: [-0.95, -0.25] };
-const distant = (key: string, kind: string, more?: Partial<Patch>): Patch => {
+const distant = (key: 'far' | 'beyond' | 'thicket', kind: string): Patch => {
   const spruce = kind.startsWith('spruce'), k = spruce ? SPRUCED : LEAFY, n = (v: number) => v.toFixed(2);
   const own = spruce ? SPRUCES : kind.startsWith('birch') ? BIRCHES : kind.startsWith('snag') ? SNAGS : { lean: 0, bough: 0.08, sheds: true };
-  return { key: spruce ? `${key}-spruce` : key, soft: true, full: 0, ...(kind.endsWith('bare') && { haze: '1.0' }), sway: { ...own, leaf: 0, as: 'board' }, stir: stirred.board, aloof: kind.startsWith('bush') ? 1 : 2.2, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: `${SHADED} diffuseColor.rgb *= mix(${n(k.bare)}, ${n(k.snowy)}, clamp(uSnow, 0.0, 1.0)${spruce ? ' * (1.0 - uShed * (1.0 - 0.7 * uRime))' : ''});`,
-    light: `${n(k.any)}${spruce ? ` * smoothstep(${SPRUCED.behind.map(n)}, ndl)` : ''} + ${n(k.more)} * max(ndl, 0.0)`, ...more };
+  const o = { uBare: { value: kind.endsWith('bare') ? 1 : 0 }, uHides: { value: key === 'thicket' ? 1 : 0 } };
+  // (One shader for every kind, near the edge of the near wood or beyond it, and one for spruces: what differs is asked for, not written in, for each more there is a run's start waits for.)
+  return { key: spruce ? 'far-spruce' : 'far', soft: true, full: 0, cut: true, ...(!spruce && { haze: 'uBare' }), uniforms: o, pars: 'uniform float uBare;', sway: { ...own, leaf: 0, as: 'board' }, stir: stirred.board, aloof: kind.startsWith('bush') ? 1 : 2.2, vpars: 'uniform vec3 uEye; uniform float uHides;', vmain: `${BOARD} if (uHides > 0.5) transformed *= smoothstep(44.0, 66.0, distance(spot, uEye.xz));`, color: `${SHADED} diffuseColor.rgb *= mix(${n(k.bare)}, ${n(k.snowy)}, clamp(uSnow, 0.0, 1.0)${spruce ? ' * (1.0 - uShed * (1.0 - 0.7 * uRime))' : ''});`,
+    light: `${n(k.any)}${spruce ? ` * smoothstep(${SPRUCED.behind.map(n)}, ndl)` : ''} + ${n(k.more)} * max(ndl, 0.0)` };
 };
 /** How far you go (tiles) and turn (radians) before what's in view is picked again. */
 const STEP = 1.6;
@@ -252,8 +254,8 @@ export class Plants {
   /** The spruce built in Blender: its boughs are laid from photographs of real shoots (art/spruces.py), with their own relief (the further ones do without it). */
   private addNeedles() {
     const M = this.mats, eaten = bitten(0);
-    M.needles = needleMat({ key: 'needles', wide: true, sway: SPRUCES, cut: true, tree: 0, ...eaten }, true, false, true); M.sprigs = needleMat({ key: 'sprigs', wide: true, sway: SPRUCES, cut: true, tree: 0, ...eaten }, false, false, true);
-    M.hung = needleMat({ key: 'hung', wide: true, sway: SNAGS, cut: true, tree: 0 }, false, false, true);
+    M.needles = needleMat({ key: 'needles', wide: true, sway: SPRUCES, cut: true, tree: 0, ...eaten }, true, false, true); M.sprigs = needleMat({ key: 'sprigs', wide: true, sway: { ...SPRUCES, shared: true }, cut: true, tree: 0, ...eaten }, false, false, true);
+    M.hung = needleMat({ key: 'sprigs', wide: true, sway: { ...SNAGS, shared: true }, cut: true, tree: 0, ...eaten }, false, false, true); // (the same shader as the sprigs': only how it stands in the wind is another)
     M.young = needleMat({ key: 'young', sway: YOUNG, cut: true, fade: [21, 29], near: [1.5, 3.2] }, false);
   }
   /** A run on a slow connection starts with the spruce made in code. Once the Blender ones are in, they take its place (#184): the far cards stay, and their picture is taken again. */
@@ -339,7 +341,7 @@ export class Plants {
     // A broken top: the picture cut off aslant.
     const broken = far('spruce1').geometry.clone(), uv = broken.attributes.uv, at = broken.attributes.position; for (let i = 3; i < 6; i++) { const k = 0.62 + 0.04 * i, x = (1.1 - 0.88 * k) / 0.22; uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * x, k); at.setXY(i, at.getX(i) * x, at.getY(i) * k); }
     const o = { alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }, wood = (k: string) => patch(new THREE.MeshLambertMaterial({ map: pic(k), ...o, alphaTest: k.startsWith('spruce') ? 0.32 : 0.2 }), distant('beyond', k));
-    const low = patch(new THREE.MeshLambertMaterial({ map: pic('bush_autumn'), ...o }), distant('thicket', 'bush', { vmain: BOARD + ' transformed *= smoothstep(44.0, 66.0, distance(spot, uEye.xz));' }));
+    const low = patch(new THREE.MeshLambertMaterial({ map: pic('bush_autumn'), ...o }), distant('thicket', 'bush'));
     this.beyond = ([[far('spruce0').geometry, wood('spruce0'), 1500], [far('spruce1').geometry, wood('spruce1'), 1300], [broken, wood('spruce1'), 150], [far('birch_full').geometry, wood('birch_full'), 620], [far('snag').geometry, wood('snag'), 130], [far('bush_autumn').geometry, low, 1900], [far('spruce2').geometry, wood('spruce2'), 900], [far('spruce3').geometry, wood('spruce3'), 900]] as [THREE.BufferGeometry, THREE.Material, number][]).map(([g, m, n]) => this.inst(g, m, n, false, 6));
     const count = this.beyond.map(() => 0), by = new Map<number, Parameters<typeof stand>[3]>();
     const grow = (k: number, x: number, y: number, up: number, wide: number, high: number, v: number, warm: number) => {
@@ -433,7 +435,7 @@ export class Plants {
     if (low) k.low = low.map(([b, m, shadow = true]) => this.inst(b.geo(this.mats[m]), this.mats[m], max, shadow));
     if (far) {
       const rt = new THREE.WebGLRenderTarget(...far.px ?? [192, 384] as [number, number], { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 4 });
-      k.far = { mesh: this.inst(board(far), patch(new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: name.startsWith('spruce') ? 0.32 : 0.2, side: THREE.DoubleSide, alphaToCoverage: true }), distant('far', name, { cut: true })), far.max, false, 2), ...far, rt };
+      k.far = { mesh: this.inst(board(far), patch(new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: name.startsWith('spruce') ? 0.32 : 0.2, side: THREE.DoubleSide, alphaToCoverage: true }), distant('far', name)), far.max, false, 2), ...far, rt };
     }
     this.kinds.set(name, k);
   }
@@ -597,11 +599,11 @@ export class Plants {
     renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = false;
     U.cut.value = 0;
     const far = [...this.kinds.values()].filter((k) => k.far); scene.add(amb); // (their shaders are asked for all at once, as in World3D.makeShaders)
-    for (const k of far) for (const p of k.near) scene.add(new THREE.Mesh(p.geo, p.mat)); if (far.length) { renderer.setRenderTarget(far[0].far!.rt); renderer.compile(scene, new THREE.OrthographicCamera()); }
+    for (const k of far) for (const p of k.near) scene.add(new THREE.Mesh(p.geo, stillOf(p.mat))); if (far.length) { renderer.setRenderTarget(far[0].far!.rt); renderer.compile(scene, new THREE.OrthographicCamera()); }
     for (const [name, k] of this.kinds) {
       if (!k.far) continue;
       scene.clear(); scene.add(amb);
-      for (const p of k.near) scene.add(ranged(new THREE.Mesh(p.geo, p.mat), () => 0));
+      for (const p of k.near) scene.add(ranged(new THREE.Mesh(p.geo, stillOf(p.mat)), () => 0));
       const cam = new THREE.OrthographicCamera(-k.far.w / 2, k.far.w / 2, k.far.h, 0, 0.1, 30);
       cam.position.set(0, 0, 12);
       renderer.setClearColor(name.startsWith('spruce') ? (U.snow.value > 0.5 && U.shed.value < 0.5 ? 0x8a98a0 : 0x1c2a16) : name.endsWith('_full') ? 0x9a6a12 : 0x6a6058, 0);

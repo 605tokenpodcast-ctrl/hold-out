@@ -627,7 +627,7 @@ export class Land {
     dt.magFilter = dt.minFilter = THREE.LinearFilter; dt.unpackAlignment = 1; dt.needsUpdate = true;
     this.wu.uDepth.value = dt;
 
-    const mat = this.waterMaterial('lake', 0);
+    const mat = this.waterMaterial(0);
     // A few quads a side, so its fog and light don't stretch over one giant triangle.
     this.water = new THREE.Mesh(this.flat = new THREE.PlaneGeometry(w * S + 400, h * S + 400, 24, 24).rotateX(-Math.PI / 2), mat);
     this.water.position.set(w * S / 2, 0, h * S / 2);
@@ -639,11 +639,12 @@ export class Land {
     this.buildSkirt();
   }
 
-  private waterMaterial(key: string, creek: number) {
+  /** The lake's water, or a creek's: one shader for both (`uCreek` says which), as it's the longest there is but the ground's and a run's start waits for each. The lake has none of a creek's corners, and doesn't ask for them. */
+  private waterMaterial(creek: number) {
     return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true }), {
-      key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } }, vpars: SEA_V.pars + (creek ? ' attribute vec4 aRun; attribute float aStir; varying vec4 vRun; varying float vStir;' : ''), vmain: SEA_V.main + (creek ? ' vRun = aRun; vStir = aStir;' : ''),
+      key: 'water', uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } }, vpars: `${SEA_V.pars} attribute vec4 aRun; attribute float aStir; varying vec4 vRun; varying float vStir;`, vmain: `${SEA_V.main} if (uCreek > 0.5) { vRun = aRun; vStir = aStir; } else { vRun = vec4(3.0, 0.0, 0.0, 0.0); vStir = 0.0; }`,
       // (`vRun`: what a creek's water has at each corner (banks.ts): how deep it is, which way it runs, and how fast)
-      pars: `${creek ? 'varying vec4 vRun; varying float vStir;' : 'const vec4 vRun = vec4(3.0, 0.0, 0.0, 0.0); const float vStir = 0.0;'} uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; uniform vec4 uRing;
+      pars: `varying vec4 vRun; varying float vStir; uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; uniform vec4 uRing;
         // How much of a crack is here: its picture is a soft ridge, highest along the middle, cut as sharp as the screen shows. "fine": how much of the picture goes by in a dot.
         float cutAt(float ridge, float fine) { float soft = clamp(fine * 30.0, 0.005, 0.4); return smoothstep(0.90 - soft, 0.90 + soft, ridge) * mix(1.0, 0.45, smoothstep(0.05, 0.4, soft)); }
         vec3 wN; float wFres, wOpen, wBlur = 0.0, wIced = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW} ${RING} ${SEA.pars}
@@ -865,7 +866,7 @@ export class Land {
     this.shore = new Stones(tex, shoreStones(this.relief), () => 0); this.group.add(this.shore.group);
     const lain = creekStones(this.relief), g = stream(this.relief, lain); if (!g) return;
     this.stones = new Stones(tex, lain, (x, y) => this.relief.creekAt(x, y)); this.group.add(this.stones.group);
-    const mat = this.flowing = this.waterMaterial('creek', 1); this.creeks = new THREE.Group(); this.group.add(this.creeks);
+    const mat = this.flowing = this.waterMaterial(1); this.creeks = new THREE.Group(); this.group.add(this.creeks);
     for (const part of g.userData.parts as THREE.BufferGeometry[]) { const m: THREE.Mesh = ranged(new THREE.Mesh(part, mat), () => this.near(m, 10, 30)); this.creeks.add(m); }
   }
   private eye = new THREE.Vector3();
