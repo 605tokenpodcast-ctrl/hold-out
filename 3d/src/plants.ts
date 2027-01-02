@@ -18,7 +18,7 @@ import { Heaps, Mounds, type Mound } from './mounds';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
-import { AFTER, GRASS, HERBS, REACH, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, redBerries, bitten, LAY, LOW, cushion, drift, sward, fallenLeaves, ferns, fireweed, floraMats, floraReady, posed, grassSinks, leaved, skirted, level, lingonberry, mushrooms, plant, wild } from './flora';
+import { AFTER, GRASS, HERBS, REACH, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, redBerries, bitten, LAY, LOW, cushion, drift, sward, fallenLeaves, ferns, fireweed, floraMats, floraReady, posed, grassSinks, LAPS, LIT, leaved, skirted, level, lingonberry, mushrooms, plant, wild } from './flora';
 import { DETAIL, model, modelReady, ranged, tiered, type Model } from './models';
 import { CLOSE, needleMat, twigged } from './needles';
 import { Felled, wayDown, type Fell, type Tree } from './felled';
@@ -1164,7 +1164,7 @@ const CARVED = `{ float deep = 0.022 * (1.0 - smoothstep(5.0, 13.0, length(vView
     normal = normalize(abs(det) * normal - sign(det) * deep * faceDirection * (hx * r1 + hy * r2));
   } }`;
 /** And of one that stands: what lies up against its foot faces the sky, as the snow about it does. */
-const STOOD = `${CARVED} normal = normalize(mix(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, 0.85 * gFoot));`;
+const STOOD = `${CARVED} ${LIT}`;
 /**
  * A log long down: moss and rot on top of it where it's damp, snow lying along it in winter.
  * The snow is a cap: it ends along a line that wanders slowly down the log's side, rounds over there (`gRim`: how far its face is turned down the
@@ -1266,9 +1266,7 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
     { vec3 a = vec3(0.5), b = a; if (way < 1.0) a = moss2(vWP.xy); if (way > 0.0) b = moss2(vWP.zy + 7.0); vec3 m = mix(a, b, way); m.x = 0.5 + (m.x - 0.5) / sqrt(1.0 - 2.0 * way * (1.0 - way)); n = m.x * 0.6 + m.y * 0.4; fuzz = m.z; }
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.078, 0.02) * (0.35 + 0.9 * n + 0.5 * fuzz), smoothstep(0.45, 0.0, vLow - n * 0.5) * smoothstep(0.47, 0.62, n + fuzz * 0.1) * 0.85 * (1.0 - lie));
     diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(-0.05, 0.4, vLow);
-    // The snow about it lies up against it in tongues, higher in the bark's hollows; it's lit as the ground is, or a white rim showed there, checkered by the finest noise and with a dark line under it.
-    vec2 up = vec2(vWP.x - vWP.z, vWP.x + vWP.z) * 0.7; float tongue = vnoise(up * 7.0 + 3.0) * 0.6 + vnoise(up * 19.0 + 11.0) * 0.4;
-    gFoot = smoothstep(0.035, -0.02, vLow - 0.01 - 0.20 * tongue * tongue + (gHigh - 0.5) * 0.14) * lie; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.76, 0.84), gFoot); gCut *= 1.0 - gFoot; gHigh = mix(gHigh, 0.5, gFoot);
+    ${LAPS('gHigh')} gCut *= 1.0 - gFoot; gHigh = mix(gHigh, 0.5, gFoot);
   }`,
 };
 /** A birch's trunk and limbs, which carry its leaves with them. */

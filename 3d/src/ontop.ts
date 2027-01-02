@@ -3,6 +3,7 @@
  * How deep it is goes by how much lies on the ground. Shapes only: the camp (./camp.ts) says what has any, and its snow is the ground's own.
  */
 import * as THREE from 'three';
+import { TARP, lain } from './cloth';
 import { clamp, type V } from './kit';
 
 /** A pole: from where to where, how thick at the one end and the other (half of it, metres), and where along it there's none (0 to 1, and how far to either side): what hangs there was put up since. */
@@ -64,4 +65,24 @@ export function openTops(stack: readonly THREE.BufferGeometry[]): Pole[] {
     if (best !== on) { end(x - STEP / 2); on = best; from = x - STEP / 2; }
   }
   return out;
+}
+
+/**
+ * The snow on a pitched tarp, where its shader says it lies (`lain`, ./cloth.ts), as thick as it is: one sheet with a rounded edge, standing off the cloth; where there's none it's under it. `g`: the tarp as `sheet` in ./camp.ts
+ * makes it. It lies still: with that on it the cloth hardly stirs (./pitched.ts).
+ */
+export function onCloth(g: THREE.BufferGeometry, deep: number): THREE.BufferGeometry | null {
+  if (!deep) return null;
+  const { nx, ny } = g.userData.hangs as { nx: number; ny: number }, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, F = g.attributes.uv, K = Math.max(1, Math.round(TARP[0] / nx / 0.055)), W = nx * K, H = ny * K, pos: number[] = [], col: number[] = [], on: boolean[] = [], ix: number[] = [], seen = new Map<number, number>(), at: number[] = [], shades: number[] = [];
+  for (let j = 0; j <= H; j++) for (let i = 0; i <= W; i++) {
+    const a = Math.min(nx - 1, Math.floor(i / K)), b = Math.min(ny - 1, Math.floor(j / K)), u = i / K - a, v = j / K - b, k = b * (nx + 1) + a, of = (A: { getComponent(i: number, c: number): number }, c: number) => (A.getComponent(k, c) * (1 - u) + A.getComponent(k + 1, c) * u) * (1 - v) + (A.getComponent(k + nx + 1, c) * (1 - u) + A.getComponent(k + nx + 2, c) * u) * v;
+    const x = of(C, 0) * TARP[0], y = of(C, 1) * TARP[1], down = of(F, 1), n: V = [of(N, 0), of(N, 1), of(N, 2)], rim = Math.min(x, TARP[0] - x, y, TARP[1] - y);
+    // It broke off above with an edge as high as it's deep, and has crept down since, so it's thickest low down. Just past where it ends the sheet has gone in under the cloth.
+    const lies = Math.min(lain(x, y, down), (rim - 0.012) * 9, (Math.abs(n[1]) - 0.15) * 4), e = clamp(lies / 0.4), w = sway(x * 1.9 + y * 0.7, 3) * 0.6 + sway(y * 2.3 - x * 1.1, 8) * 0.5, m = sway(x * 5.3 + y * 2.1, 5) * sway(y * 4.1 - x * 1.7, 2), h = e > 0 ? deep * (0.55 + 0.75 * down) * Math.sqrt(e * (2 - e)) * (1 + 0.4 * w + 0.7 * m) : Math.max(-0.03, 0.08 * lies);
+    const d: V = [n[0], n[1] + 0.25, n[2]], l = h / Math.hypot(...d); pos.push(of(P, 0) + d[0] * l, of(P, 1) + d[1] * l, of(P, 2) + d[2] * l); on.push(lies > -0.05); col.push(...shade(0.6 * (1 - e) ** 1.4 + 0.3 * clamp(-w - m)));
+  }
+  for (let i = 0; i < F.count; i++) F.setY(i, F.getY(i) + 2); // (so says the cloth's shader that it's here)
+  const own = (q: number) => { let n = seen.get(q); if (n === undefined) { seen.set(q, n = at.length / 3); at.push(pos[q * 3], pos[q * 3 + 1], pos[q * 3 + 2]); shades.push(col[q * 3], col[q * 3 + 1], col[q * 3 + 2]); } return n; };
+  for (let j = 1; j <= H; j++) for (let i = 1; i <= W; i++) { const d = j * (W + 1) + i, c = d - 1, b = d - W - 1, a = b - 1; if (on[a] || on[b] || on[c] || on[d]) ix.push(...[a, b, c, b, d, c].map(own)); }
+  return ix.length ? made(at, shades, ix) : null;
 }
