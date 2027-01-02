@@ -53,7 +53,7 @@ describe('a tree in the wind', () => {
 
   it('is drawn where the owl on it and the drips off it take it to be', () => {
     WIND.a.value.set(20 + 100 / 11, -1 / 11, 0.9, 1.1); WIND.b.value.set(14, -1 / 9, 0.5, 1.3); WIND.blow.value.w = 0.4;
-    for (const how of [SPRUCE, BIRCH, SNAG]) for (const [t, x, z, s, h] of [[3, 40, 30, 1, 8], [20.2, 101, 61, 0.7, 5], [22.5, 100, 60, 1.3, 11], [26, 88, 12, 1.1, 3]]) { for (const asked of [false, true]) { const a = leanAt(t, x, z, s, h, how), b = drawn(how, t, x, z, s, h, 1, asked); expect(Math.abs(b.x)).toBeGreaterThan(1e-4); expect(b.x).toBeCloseTo(a.x, 3); expect(b.z).toBeCloseTo(a.z, 3); } // (with its numbers written in, as near trees have them, and asked for, as far ones do)
+    for (const how of [SPRUCE, BIRCH, SNAG]) for (const [t, x, z, s, h] of [[3, 40, 30, 1, 8], [20.2, 101, 61, 0.7, 5], [22.5, 100, 60, 1.3, 11], [26, 88, 12, 1.1, 3]]) for (const asked of [false, true]) { const a = leanAt(t, x, z, s, h, how), b = drawn(how, t, x, z, s, h, 1, asked); expect(Math.abs(b.x)).toBeGreaterThan(1e-4); expect(b.x).toBeCloseTo(a.x, 3); expect(b.z).toBeCloseTo(a.z, 3); } // (with its numbers written in, as near trees have them, and asked for, as far ones do)
   });
 
   it('stops swinging as it is felled', () => { const up = drawn(SPRUCE, 5, 40, 30, 1, 8).x, half = drawn(SPRUCE, 5, 40, 30, 1, 8, 0.5).x; expect(Math.abs(half)).toBeLessThan(Math.abs(up) * 0.2); expect(Math.abs(drawn(SPRUCE, 5, 40, 30, 1, 8, 0).x)).toBe(0); });
