@@ -144,6 +144,8 @@ const RISE = 0.36;
 const RADIO_MS = 5200;
 /** How long the lamps may be late at the first dusk of a run, while their shaders are being made, seconds. */
 const OWED = 8;
+/** How white the country is to the eye, by the depth of its snow (0..1): a first thin fall that leaves grass and bare patches throws back nearly as much of the moon and a fire as deep snow does. */
+export const whiteBy = (snow: number) => ease(0.03, 0.5, snow);
 /** A layer nothing is on but for what's drawn by itself, once (`drawOnly`). */
 const OWN = 9;
 /** A press this short and still is a tap (as in the shared interface). */
@@ -1715,8 +1717,9 @@ export default class World3D implements World {
     this.wide += (mix(mix(1.2, 1.35, dark), 1, ease(0.2, 0.75, open)) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
     // And by a fire on snow they close a little, or the snow round it is one blank glare.
     const hearth = this.fires[0], far = Math.hypot(hearth.position.x - this.camera.position.x, hearth.position.z - this.camera.position.z), lit = Math.min(1, hearth.intensity / 5);
-    this.glare += (lit * dark * U.snow.value * ease(15, 6, far) - this.glare) * (this.frames ? Math.min(1, dt * 0.8) : 1);
-    this.sky.shot = 2.75 * this.wide * (1 - 0.5 * this.glare) * (1 - mix(0.50, mix(0.24, 0.56, this.sky.moonSheen), dark) * U.snow.value) * (1 - 0.08 * U.snow.value * this.sky.air.grey * (1 - this.sky.storm) * (1 - dark)); r.toneMappingExposure = exposed(this.sky.shot, dark, lit * ease(32, 16, far)); // under cloud snow is lit alike all over: any brighter and its hollows are lost By a full moon on snow an eye closes too, or the night would be as pale as a grey day: a photograph of it has the snow at a little over half of white, and blue.
+    const white = whiteBy(U.snow.value);
+    this.glare += (lit * dark * white * ease(15, 6, far) - this.glare) * (this.frames ? Math.min(1, dt * 0.8) : 1);
+    this.sky.shot = 2.75 * this.wide * (1 - mix(0.5, 0.68, this.sky.moonSheen) * this.glare) * (1 - mix(0.50 * U.snow.value, mix(0.24, 0.56, this.sky.moonSheen) * white, dark)) * (1 - 0.08 * U.snow.value * this.sky.air.grey * (1 - this.sky.storm) * (1 - dark)); r.toneMappingExposure = exposed(this.sky.shot, dark, lit * ease(32, 16, far)); // under cloud snow is lit alike all over: any brighter and its hollows are lost By a full moon on snow an eye closes too, or the night would be as pale as a grey day: a photograph of it has the snow at a little over half of white, and blue.
     this.pressed.draw(r, this.own, C.position, this.tracks.played, this.grooves.till, `${this.drifts.rev}|${this.land.finerRev}`);
     this.frames++;
     // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.
