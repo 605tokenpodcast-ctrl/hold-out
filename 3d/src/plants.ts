@@ -1199,7 +1199,12 @@ const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
   float up = vColor.b < 0.0 ? wn.y - 0.42 * smoothstep(0.98, 0.62, wn.y) : wn.y, slow = vnoise(vWP.xz * 3.1), n = slow * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, root = step(7.5, vMapUv.x), m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06 - 0.055 * root + (vColor.b < 0.0 ? 0.34 * turf - 0.10 : 0.0));
   float heart = vColor.b < 0.0 ? 1.0 : smoothstep(0.01, 0.07, vColor.r); // (nothing grows or lies in the hollow heart of a broken trunk, which is black)
   m *= (1.0 - 0.7 * wood) * heart * step(0.0, vColor.b); // (the earth in its roots has its own)
-  if (m > 0.01) { vec4 c = texture2D(uMoss, vWP.xz * 1.2 + vWP.y * 0.5); m *= smoothstep(0.2, 0.5, c.a + m * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26) * (1.0 - 0.4 * root), m); gHigh = mix(gHigh, c.a + 0.4, m); gCut *= 1.0 - m; }
+  // (Its picture lies on the log from above and from the side it turns to, the one standing higher at each spot showing: laid on from above alone it was combed down the sides in straight streaks.)
+  if (m > 0.01) {
+    float side = smoothstep(0.80, 0.45, wn.y); vec2 lie2 = vWP.xz * 1.45; vec4 c = texture2D(uMoss, lie2); if (side > 0.0) { vec4 s = texture2D(uMoss, vec2(dot(vWP.xz, abs(wn.x) > abs(wn.z) ? vec2(0.3, 1.0) : vec2(1.0, 0.3)), vWP.y * 1.1) * 1.45 + 0.37); c = mix(c, s, clamp((side * 2.0 - 1.0 + (s.a - c.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0)); }
+    float edge = m * (1.0 - m) * 4.0; m = smoothstep(0.30, 0.55, m * 0.75 + (c.a - 0.45) * 0.75); diffuseColor.rgb *= 1.0 - 0.35 * edge; /* (bark beside it is in its shade) */
+    diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26) * (0.72 + 0.55 * c.a) * (1.0 - 0.4 * root), m); gHigh = mix(gHigh, c.a * 1.5 + 0.35, m); gCut *= 1.0 - m;
+  }
   if (uSnow > 0.25 || uRime > 0.0) {
     // (Near you its edge comes and goes by a hand's breadth: a dead branch is thinner than the slow swell of it, and had a white top as if ruled.)
     // Its edge is never a harder line than the screen can draw: on one drawn coarsely, as most phones' are, a hard line comes out in steps.
