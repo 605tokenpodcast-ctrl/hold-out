@@ -79,6 +79,11 @@ export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N
       const s3 = N.at(x * 2.6 + 70, y * 2.6 + 10), moss = ease(0.75, 0.3, y0 + (s3 - 0.5) * 0.7) * mire * 0.85, red = ease(0.56, 0.68, N.at(x * 3.4 + 7, y * 3.4 + 90));
       for (let q = 0; q < 3; q++) has[4 + q] = mix(mix(has[4 + q], mix(MOSS[q], RUSTY[q], red) * (0.75 + 0.5 * s1), moss), PEAT[q] * f, peat); v[k * 4] = mix(v[k * 4] / all, 1, peat) * to; for (let q = 1; q < 4; q++) v[k * 4 + q] = v[k * 4 + q] / all * (1 - peat) * to;
     }
+    if (!by && !mire && R.pits.in(i, j)) {
+      // Where a tree came up with its roots: bare dark soil with stones in it, leaves blown together in the bottom, or a little still water (drawn as a bog's is).
+      const d = R.pits.at(x, y), deep = ease(-0.05, -0.28, d.up), raw = d.bare * (0.75 + 0.25 * ease(0.35, 0.6, s1)), leafy = deep * (1 - d.wet) * ease(0.35, 0.6, s2 * 0.5 + s1 * 0.5), to = d.wet > 0.02 ? 9 + 0.9 * d.wet : 6 + 0.35 * deep * (1 - leafy), k0 = k * 4, t = f * (1 - 0.45 * deep);
+      for (let q = 0; q < 3; q++) has[4 + q] = mix(has[4 + q], mix(EARTH[q], PEAT[q], 0.6 * deep) * t, raw * (1 - 0.6 * leafy)); const own = [0.42 + 0.55 * leafy, 0, 0, 0.58 - 0.55 * leafy]; for (let q = 0; q < 4; q++) v[k0 + q] = mix(v[k0 + q] / all, d.wet > 0.02 ? +(q === 0) : own[q], d.wet > 0.02 ? 1 : raw) * to;
+    }
     if (rock) {
       // A face too steep for soil is bare, as the ground's own shader has it elsewhere, and damp and dark, the more so late in the year. Soil and shade lie in the crack at its foot, and its brink is worn clean.
       const e = 0.5 / CUTS, C = R.cuts, dip = C.at(x - e, y) + C.at(x + e, y) + C.at(x, y - e) + C.at(x, y + e) - 4 * C.at(x, y), foot = ease(0.05, 0.22, dip), steep = ease(0.88, 0.7, up), t = (1 - 0.62 * foot) * (1 - ease(0.86, 0.6, up) * damp) * (1 + 0.12 * ease(-0.05, -0.2, dip));

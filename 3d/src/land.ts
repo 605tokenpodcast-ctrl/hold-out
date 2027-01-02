@@ -12,6 +12,7 @@ import { DETAIL, groupShape, model, modelReady, ranged } from './models';
 import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
 import { banks, dressBanks, stream, type Squares } from './banks';
+import { Pits } from './pits';
 import { Cushions, type Moss } from './bogs';
 import { Stones, creekStones, shoreStones } from './stones';
 import { BODY } from './eye';
@@ -163,9 +164,12 @@ export class Relief {
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; let ok = tiles[i] === Tile.Bog; for (let b = -4; ok && b < 5; b++) for (let a = -4; ok && a < 5; a++) ok = !firm(clamp(y + b, 0, h - 1) * w + clamp(x + a, 0, w - 1)); this.peat[i] = +ok; }
     this.cushions = new Cushions(w, h, world.seed | 0, noise); this.byStone = about(this.stone, w, h, 2); this.byPeat = about(this.peat, w, h, 1); this.byBrook = about(this.brook, w, h, 1);
     this.ledges = new Ledges({ height: (x, y) => this.on(this.grid, x, y), slope: (x, y) => this.slope(x, y) }, noise, world.seed | 0);
+    this.pits = new Pits(w, world.objects, (x, y) => { const i = y * w + x; return x > 1 && y > 1 && x < w - 2 && y < h - 2 && toLake[i] > 2 && !this.byBrook[i] && !this.byStone[i] && !this.byPeat[i]; }, (x, y) => this.on(this.grid, x, y), noise);
     this.cuts = new Cuts(w * 2, h * 2, (i, j, out) => this.carve(i, j, out));
     for (const o of world.objects) if (o.type === 'rocks' && this.stony(o.x * 2, o.y * 2)) { const q = hashXY(o.x, o.y, o.id), x = o.x + 0.5 + ((q & 15) / 15 - 0.5) * 0.54, y = o.y + 0.5 + (((q >>> 4) & 15) / 15 - 0.5) * 0.54; this.lies.set(o.y * w + o.x, [x, y, this.ledges.at(x, y)]); } // (where plants.ts puts it)
   }
+  /** Where trees were pulled up by the roots (pits.ts). */
+  readonly pits: Pits;
   private still: Float32Array | null = null;
   /** Corner by corner, whether the water nearest to it is a pond (1) or the lake (0): see sea.ts. */
   get ponds(): Float32Array { return this.still ??= ponds(this); }
@@ -242,7 +246,7 @@ export class Relief {
   }
   /** What's cut finer into the half-tile square whose corner is (i, j), if anything: into `out`, metres up at each of its points. */
   private carve(i: number, j: number, out: Float32Array): boolean {
-    const near = this.byBrook[(j >> 1) * this.w + (i >> 1)] > 0; const shore = this.lap(i, j, out); if (!near) return shore || this.split(i, j, out) || this.heave(i, j, out); if (!shore) out.fill(0);
+    const near = this.byBrook[(j >> 1) * this.w + (i >> 1)] > 0; const shore = this.lap(i, j, out); if (!near) return shore || this.split(i, j, out) || this.heave(i, j, out) || this.dig(i, j, out); if (!shore) out.fill(0);
     const N = this.bump, way = [0, 0, 0]; let most = shore ? 1 : 0;
     for (let q = 0, k = 0; q <= CUTS; q++) for (let p = 0; p <= CUTS; p++, k++) {
       const x = (i + p / CUTS) / 2, y = (j + q / CUTS) / 2, m = this.inBrook(x, y); if (m < 0.02) continue;
@@ -269,6 +273,11 @@ export class Relief {
     for (let q = 0; q <= CUTS; q++) for (let p = 0; p <= CUTS; p++) if (p & 1 || q & 1) { const k = q * n + p; out[k] = q & 1 ? p & 1 ? (out[k - n + 1] + out[k + n - 1]) / 2 : (out[k - n] + out[k + n]) / 2 : (out[k - 1] + out[k + 1]) / 2; } // (where its triangles go)
     return most > 0;
   }
+  private dig(i: number, j: number, out: Float32Array): boolean {
+    if (!this.pits.in(i, j)) return false; let most = 0;
+    for (let q = 0, k = 0; q <= CUTS; q++) for (let p = 0; p <= CUTS; p++, k++) { const x = (i + p / CUTS) / 2, y = (j + q / CUTS) / 2; out[k] = this.pits.at(x, y).up * (this.built.length ? this.rough(x, y) : 1); most = Math.max(most, Math.abs(out[k])); }
+    return most > 0.002;
+  }
   /** Whether a square (half tiles) has broken rock in it or close by. */
   stony(i: number, j: number): boolean { return i >= 0 && j >= 0 && i < this.w * 2 && j < this.h * 2 && this.byStone[(j >> 1) * this.w + (i >> 1)] > 0; }
   /** Where something has been built on it: you chose a level spot, so it's level there. Says which squares that changed. */
@@ -281,8 +290,8 @@ export class Relief {
   }
   private rough(x: number, y: number): number { let m = 1; for (const b of this.built) { const d = Math.hypot(x - b.x, y - b.y); if (d < b.r + 0.6) m *= ease(b.r, b.r + 0.6, d); } return m; }
   level(list: { x: number; y: number; r: number }[]): [number, number][] {
-    const same = (a: typeof list, b: typeof list) => a.filter((p) => !b.some((q) => q.x === p.x && q.y === p.y && q.r === p.r)), on = list.filter((p) => { const i = Math.floor(p.x * 2), j = Math.floor(p.y * 2); return this.stony(i, j) || this.mossy(i, j); }), news = [...same(on, this.built), ...same(this.built, on)], out = new Map<number, [number, number]>(); this.built = on;
-    for (const p of news) { const R = p.r + 0.6; for (let j = Math.floor((p.y - R) * 2); j <= (p.y + R) * 2; j++) for (let i = Math.floor((p.x - R) * 2); i <= (p.x + R) * 2; i++) if (this.cuts.has(i, j) && (this.stony(i, j) || this.mossy(i, j))) out.set(j * this.n + i, [i, j]); }
+    const same = (a: typeof list, b: typeof list) => a.filter((p) => !b.some((q) => q.x === p.x && q.y === p.y && q.r === p.r)), on = list.filter((p) => { const i = Math.floor(p.x * 2), j = Math.floor(p.y * 2); return this.stony(i, j) || this.mossy(i, j) || this.pits.in(i, j); }), news = [...same(on, this.built), ...same(this.built, on)], out = new Map<number, [number, number]>(); this.built = on;
+    for (const p of news) { const R = p.r + 0.6; for (let j = Math.floor((p.y - R) * 2); j <= (p.y + R) * 2; j++) for (let i = Math.floor((p.x - R) * 2); i <= (p.x + R) * 2; i++) if (this.cuts.has(i, j) && (this.stony(i, j) || this.mossy(i, j) || this.pits.in(i, j))) out.set(j * this.n + i, [i, j]); }
     for (const [i, j] of out.values()) this.cuts.again(i, j); return [...out.values()];
   }
   /** Bare rock, broken into blocks (ledges.ts). */
@@ -1286,7 +1295,7 @@ export class Land {
 
   /** How much higher (or lower) a body goes there than the ground right under it, metres: over a step in rock you rise as you come to it, and don't jump at its edge. */
   eased(x: number, y: number): number {
-    const R = this.relief, i = Math.floor(x * 2), j = Math.floor(y * 2); if (!R.stony(i, j) && !R.boggy(i, j)) return 0; const here = R.cuts.at(x, y); let sum = here;
+    const R = this.relief, i = Math.floor(x * 2), j = Math.floor(y * 2); if (!R.stony(i, j) && !R.boggy(i, j) && !R.pits.in(i, j)) return 0; const here = R.cuts.at(x, y); let sum = here;
     for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, r = k & 1 ? 0.2 : 0.1; sum += R.cuts.at(x + Math.cos(a) * r, y + Math.sin(a) * r); } return sum / 17 - here;
   }
 
