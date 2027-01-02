@@ -249,7 +249,8 @@ export default class World3D implements World {
     const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`; // whose trail, worn ground, mess and shelters these are on this device
     if (run) tidyUp(run);
     this.camp = new Camp(g, this.land, this.plants, this.tex, run); this.camp.yaw = () => this.yaw; this.camp.own = () => this.own; this.camp.spat = (k, far) => { if (!this.room) pop(k, fireFall(far)); }; this.drifts = new Drifts(g, this.land, this.camp, run); const finer = (x: number, y: number) => this.land.finer(x, y) || this.drifts.finer(x, y), cut = (x: number, y: number) => ((R, i, j) => (R.cuts.has(i, j) ? R.boggy(i, j) ? CUTS / 2 : CUTS : finer(x, y) ? 4 : 0))(this.land.relief, Math.floor(x * 2), Math.floor(y * 2)), banks = (x: number, y: number) => { const n = cut(x, y); return this.pressed?.banked(x, y) ? Math.max(6, n * 2) : n; };
-    this.marks = new Marks(this.tex, (x, y) => this.floor(x, y), undefined, (x, y) => cut(x, y) > 0);
+    const snowy = (x: number, y: number) => this.floor(x, y) + this.plants.heaps.high(x, y); // (on a mound of snow they lie on that)
+    this.marks = new Marks(this.tex, snowy, undefined, (x, y) => cut(x, y) > 0);
     this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog, banks);
     this.puffs = new Puffs(200, this.tex.puff, this.sky.fog); this.wild = new Puffs(POOL, this.tex.puff, this.sky.fog); this.airs = new BeastAir(this.wild); this.sparks = new Puffs(300, null, this.sky.fog); this.smoke = new Smoke(this.tex.smoke, this.sky.fog); this.pilot = new Flame(0, this.tex.flame); this.pilot.mesh.visible = false;
     this.clumps = new Clumps((x, z) => this.floor(x / S, z / S), (x, y, z, big) => { this.powder(x, y, z, big); if (big > 0.4 && !this.room) clumpDown({ x: x / S, y: z / S }, big); });
@@ -259,12 +260,13 @@ export default class World3D implements World {
       floor: (x, y) => this.floor(x, y), eased: (x, y) => this.land.eased(x, y), tree: (x, y) => this.treeOn(x, y),
       heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
     });
-    this.grooves = new Grooves((x, y) => this.floor(x, y)); this.marks.group.add(this.grooves.mesh);
+    this.grooves = new Grooves(snowy); this.marks.group.add(this.grooves.mesh);
     this.tracks = new Tracks(g, this.marks, run, (x, y) => !!this.treeOn(x, y), this.grooves); this.rubs = new Rubs(g, this.camp.mats, (x, y) => this.floor(x, y));
     this.pressed = new Pressed(g, this.land, (x, y) => this.land.finer(x, y), this.drifts); this.land.group.add(this.pressed.group); for (const o of [this.marks, this.grooves]) { o.snow = this.pressed.layer(); this.pressed.ink(o.inks); }
     this.mess = new Mess(g, (x, y) => this.floor(x, y), run, (x, y) => { const i = Math.floor(x), j = Math.floor(y); return !g.inBounds(i, j) || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(i, j)) || (g.objIndex.get(g.idx(i, j)) ?? []).some((o) => g.amountOf(o) > 0) || this.camp.solids.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + 0.3); }, () => this.camp.mats.scan);
     this.far = new FarCountry(g, this.land, this.plants, this.tracks, this.animals, this.camp, (x, y) => this.floor(x, y), () => this.crowns(), this.sky.fog, (x, y, off) => sound.call(off ? 'brush' : 'snap', { x, y }, off ? 0.8 : 0.4));
-    this.far.worn.snow = this.pressed.layer(); this.pressed.ink(this.far.worn.inks); this.camp.wells.snow = this.pressed.layer(); this.pressed.ink(this.camp.wells.inks); this.press();
+    this.far.worn.snow = this.pressed.layer(); this.pressed.ink(this.far.worn.inks); this.camp.wells.snow = this.pressed.layer(); this.pressed.ink(this.camp.wells.inks);
+    const humps = this.plants.mounds, heap = humps.snow = this.pressed.layer(true); this.pressed.ink(humps.ink.inks); humps.onSend = () => this.pressed.stale(); this.plants.heaps.onNew = () => this.tracks.shifted(); this.pressed.humps = (me) => humps.press(me.x, me.z, (x, z, r) => this.pressed.marked(heap, x, z, r)); this.press();
     this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev; this.plants.banked = (x, y) => this.drifts.at(x, y); this.plants.onFell = (e, o, way) => this.crash(e, o, way);
     this.you = new Person('you', this.tex); rime(g, 9);
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = !o.userData.small; o.receiveShadow = true; } });
@@ -331,7 +333,7 @@ export default class World3D implements World {
   /** Snow's pushed down for real (pressed.ts) on what has the time for it. */
   private press() {
     if (!this.pressed.set(this.renderer, pace.level, this.fast())) return; const g = this.g, w = g.world.w;
-    this.tracks.loose = this.pressed.on ? (x, y) => loose(g, x, y, (this.land.shade[Math.floor(y) * w + Math.floor(x)] ?? 0) / 255) : null; this.tracks.shifted(); this.far.relay(); this.camp.stood(undefined, true);
+    this.tracks.loose = this.pressed.on ? (x, y) => loose(g, x, y, (this.land.shade[Math.floor(y) * w + Math.floor(x)] ?? 0) / 255) : null; this.tracks.shifted(); this.far.relay(); this.camp.stood(undefined, true); this.plants.mounds.press(0, 0, () => false);
   }
   /** Metres off at which the ground starts to be drawn coarsely. */
   private fineTo = 0;

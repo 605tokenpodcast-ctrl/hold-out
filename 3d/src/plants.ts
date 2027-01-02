@@ -14,7 +14,7 @@ import { groundLookFor } from '../../src/game/art/ground';
 import { CANOPY } from './canopy';
 import { Build, S, U, clamp, dispose, ease, mix, patch, rand, shadeOf, stillOf, trs, type Patch } from './kit';
 import type { Land } from './land';
-import { Mounds, moundsOn, type Mound } from './mounds';
+import { Heaps, Mounds, type Mound } from './mounds';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
@@ -196,9 +196,9 @@ export class Plants {
     this.mossy = tex.moss;
     onGround(land.relief);
     this.mats = {
-      bark: lam({ map: tex.bark }, { key: 'bark', sway: TRUNK, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color!.replace('* (1.0 - 0.75 * uShed);', '* (1.0 - 0.75 * uShed) * smoothstep(0.30, 0.46, vColor.g); // (up in the crown the boughs have caught it)')}`, bump: CARVED }),
+      bark: lam({ map: tex.bark }, { key: 'bark', sway: TRUNK, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color!.replace('* (1.0 - 0.75 * uShed);', '* (1.0 - 0.75 * uShed) * smoothstep(0.30, 0.46, vColor.g); // (up in the crown the boughs have caught it)')}`, bump: STOOD }),
       fell: lam({ map: tex.bark }, { key: 'fell', cut: true, ...SINKS, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss }, uLitter: { value: tex.litter }, uGravel: { value: tex.gravel } }, pars: 'uniform sampler2D uMoss, uLitter, uGravel; float gHigh = 0.5, gCut = 1.0, gRim = 0.0; vec2 gEarth = vec2(0.0);', bump: `${CARVED.replace('hx = gCut', 'hx = gEarth.x + gCut').replace('hy = gCut', 'hy = gEarth.y + gCut')}\n${CAPPED}`, color: LYING }),
-      standing: lam({ map: tex.bark }, { key: 'standing', sway: SNAGS, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, pars: `${FOOT.pars} float gRelief = 0.5;`, color: `${STANDING}\n${FOOT.color}\n${STANDING_SNOW}`, bump: CARVED }),
+      standing: lam({ map: tex.bark }, { key: 'standing', sway: SNAGS, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, pars: `${FOOT.pars} float gRelief = 0.5;`, color: `${STANDING}\n${FOOT.color}\n${STANDING_SNOW}`, bump: STOOD }),
       birch: lam({ map: tex.birch }, birchBark(tex.bark)), stub: lam({ map: tex.birch }, birchBark(tex.bark, true)), // one shader for both
       // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
       bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: SPRUCES, cut: true, tree: 0, soft: true, through: 0.5, color: BOUGH_SNOW, ...bitten(0) }),
@@ -372,7 +372,7 @@ export class Plants {
   /** Whether one of the small kinds is low brush. */
   private brush(kind: number) { return this.more > 0 && kind >= this.more + 6 && kind <= this.more + 8; }
   /** Snow lying over what's buried in the woods, drawn as the ground itself is, so it runs into it without an edge. */
-  private mounds!: Mounds; private heaps = new Map<number, Float32Array>();
+  mounds!: Mounds; readonly heaps = new Heaps();
   /** The same for a slow connection as `lateSpruce`: they take over once they're in. */
   private lateFlora() {
     if (this.mats.spray || !floraReady()) return;
@@ -840,7 +840,7 @@ export class Plants {
     const near = this.smallNear; if (!DETAIL.least && !near[3] && this.mats.young && this.more) near[3] = this.inst(SHOOTS[YOUNG_ONE]?.geo ?? (SHOOTS[YOUNG_ONE] = { of: 0, geo: twigged(out[3].geometry, 9, 77, true) }).geo, this.mats.young, NEAR_YOUNG, false, 1);
     for (const m of [...out, ...low, ...near]) if (m) m.count = 0; out[3].castShadow = !DETAIL.least; if (near[3]) { const q = near[3].geometry; near[3].castShadow = !DETAIL.least; q.userData.runs[0][1] = U.snow.value < 0.25 ? q.userData.bare : q.index!.count; } // (the young spruces: as high as you, they look adrift without a shadow)
     // Nearest first: where there's more than can be drawn, it's the far edge that goes without. (In wide meadows it was the ground at your feet.)
-    const blocks: [number, Float32Array[], Float32Array?][] = [];
+    const blocks: [number, Float32Array[], { at: Float32Array; list: Mound[] }?][] = [];
     for (let by = Math.floor((py - R) / 4); by <= (py + R) / 4; by++) for (let bx = Math.floor((px - R) / 4); bx <= (px + R) / 4; bx++) {
       const d = Math.hypot(bx * 4 + 2 - px, by * 4 + 2 - py);
       if (bx < 0 || by < 0 || bx * 4 >= g.world.w || by * 4 >= g.world.h || d > R + 2.5 || !this.seen(bx * 4 + 2, by * 4 + 2, 3)) continue;
@@ -848,7 +848,7 @@ export class Plants {
       if (!b) this.blocks.set(k, b = this.block(bx * 4, by * 4));
       blocks.push([d, b, this.heaps.get(k)]);
     }
-    blocks.sort((p, q) => p[0] - q[0]); this.mounds.clear(); for (const [d, , heap] of blocks) if (heap) this.mounds.add(heap, d < 6 && !DETAIL.least); this.mounds.send();
+    blocks.sort((p, q) => p[0] - q[0]); this.mounds.clear(); for (const [d, , heap] of blocks) if (heap) this.mounds.add(heap.at, d < 6 && !DETAIL.least, heap.list); this.mounds.send();
     for (const [d, b] of blocks) b.forEach((a, i) => {
       const to = d > this.fine && low[i] || out[i], all = a.length / 19, leafed = !DETAIL.least && d < 4 ? near[i] : undefined; if (i === leaves && to !== out[i]) return;
       let from = 0; for (const m of leafed ? [leafed, to] : [to]) { // (what there's no more room for leaf by leaf stands there as its cards)
@@ -993,7 +993,7 @@ export class Plants {
       }
       if (this.more) this.undergrowth(x, y, t, lush, snow, add);
     }
-    const k = y0 / 4 * 1000 + x0 / 4; const lie = heaps.filter((m) => !this.land.relief.boggy(Math.floor(m.x * 2), Math.floor(m.y * 2))); if (lie.length) this.heaps.set(k, moundsOn(this.land.relief, lie)); else this.heaps.delete(k); // (a bog's cushions are humps enough, and one laid over them would cut through)
+    this.heaps.put(y0 / 4 * 1000 + x0 / 4, this.land.relief, heaps.filter((m) => !this.land.relief.boggy(Math.floor(m.x * 2), Math.floor(m.y * 2)))); // (a bog's cushions are humps enough, and one laid over them would cut through)
     return mats.map((m, i) => Float32Array.from([...m, ...cols[i]]));
   }
 
@@ -1163,6 +1163,8 @@ const CARVED = `{ float deep = 0.022 * (1.0 - smoothstep(5.0, 13.0, length(vView
     float hx = gCut * (texture2D(map, vMapUv + gx).a - at) + dFdx(rest), hy = gCut * (texture2D(map, vMapUv + gy).a - at) + dFdy(rest);
     normal = normalize(abs(det) * normal - sign(det) * deep * faceDirection * (hx * r1 + hy * r2));
   } }`;
+/** And of one that stands: what lies up against its foot faces the sky, as the snow about it does. */
+const STOOD = `${CARVED} normal = normalize(mix(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, 0.85 * gFoot));`;
 /**
  * A log long down: moss and rot on top of it where it's damp, snow lying along it in winter.
  * The snow is a cap: it ends along a line that wanders slowly down the log's side, rounds over there (`gRim`: how far its face is turned down the
@@ -1201,7 +1203,7 @@ const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
   if (uSnow > 0.25 || uRime > 0.0) {
     // (Near you its edge comes and goes by a hand's breadth: a dead branch is thinner than the slow swell of it, and had a white top as if ruled.)
     // Its edge is never a harder line than the screen can draw: on one drawn coarsely, as most phones' are, a hard line comes out in steps.
-    float under = 0.0, deep = smoothstep(0.25, 0.6, uSnow), lie = smoothstep(0.26, 0.66, up - 0.22 * wood + (slow - 0.5) * 0.36 - (vColor.b < 0.0 ? 0.0 : 0.2 + (0.24 - 0.36 * vnoise(vMapUv.yx * vec2(17.0, 5.0)) - 0.16 * vnoise(vMapUv.yx * vec2(53.0, 17.0))) * smoothstep(16.0, 6.0, length(vViewPosition)))) * deep * heart, soft = clamp(fwidth(lie) * 1.5, 0.13, 0.45), cap = smoothstep(0.5 - soft, 0.5 + soft, lie); if (vColor.b < 1.5 * vColor.r && vColor.b < 0.0) { if (uSnow > 0.7) discard; cap = max(cap, smoothstep(0.5, 0.8, deep)); under = cap * (1.0 - smoothstep(-0.25, 0.85, wn.y)); } // (and clods on the ground are under it: low mounds, in shade down their sides, and then gone: the snow banked there is deeper than they are high)
+    float under = 0.0, deep = smoothstep(0.25, 0.6, uSnow), lie = smoothstep(0.26, 0.66, up - 0.22 * wood + (slow - 0.5) * 0.36 - (vColor.b < 0.0 ? 0.0 : 0.2 + (0.19 - 0.36 * vnoise(vMapUv.yx * vec2(17.0, 5.0)) - 0.06 * vnoise(vMapUv.yx * vec2(53.0, 17.0))) * smoothstep(16.0, 6.0, length(vViewPosition)))) * deep * heart, soft = clamp(fwidth(lie) * 1.5, 0.13, 0.45), cap = smoothstep(0.5 - soft, 0.5 + soft, lie); if (vColor.b < 1.5 * vColor.r && vColor.b < 0.0) { if (uSnow > 0.7) discard; cap = max(cap, smoothstep(0.5, 0.8, deep)); under = cap * (1.0 - smoothstep(-0.25, 0.85, wn.y)); } // (and clods on the ground are under it: low mounds, in shade down their sides, and then gone: the snow banked there is deeper than they are high)
     // The first snow is a dusting the bark shows through, in flecks (laid on evenly it made grey pipes of the roots); it's a cap, with shade under its edge, once there's enough of it.
     float set = smoothstep(0.4, 0.62, deep);
     // (frost takes what juts out and faces the sky: laid on evenly it turned every stump into a grey board)
@@ -1234,7 +1236,7 @@ const STANDING_SNOW = `{ float lie = smoothstep(0.42, 0.78, normalize(vWN).y + 0
 const CAPPED = `if (gRim > 0.005) { vec3 wn = normalize(vWN), down = vec3(0.0, -1.0, 0.0) + wn * wn.y; normal = normalize(normal + (viewMatrix * vec4(down, 0.0)).xyz * (faceDirection * 0.85 * gRim)); }`;
 /** Round a trunk's foot: moss in the damp months, snow drifted against it in winter, and shade where it meets the ground. */
 const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
-  uniforms: { uYard: YARD, uRoots: { value: 1 }, uGround: GROUND }, vpars: `uniform vec3 uYard; uniform float uRoots; uniform highp sampler2D uGround; varying float vLow; varying vec3 vStem; ${LAY}`, pars: `uniform vec3 uYard; varying float vLow; varying vec3 vStem; float gHigh = 0.5, gCut = 1.0;
+  uniforms: { uYard: YARD, uRoots: { value: 1 }, uGround: GROUND }, vpars: `uniform vec3 uYard; uniform float uRoots; uniform highp sampler2D uGround; varying float vLow; varying vec3 vStem; ${LAY}`, pars: `uniform vec3 uYard; varying float vLow; varying vec3 vStem; float gHigh = 0.5, gCut = 1.0, gFoot = 0.0;
     vec3 moss2(vec2 q) { return vec3(vnoise(q * 9.0), uSheen > 0.5 ? vnoise(q * 31.0) : 0.5, uSheen > 0.5 ? vnoise(q * 120.0) : 0.5); }`,
   vmain: `vLow = transformed.y; vStem = vec3(0.0, 1.0, 0.0);
           // Deep snow buries the spread of the roots (but not of a stump, whose cut would stand out over it like a cap: uRoots 0; nor is a stump ever in the way).
@@ -1264,7 +1266,9 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
     { vec3 a = vec3(0.5), b = a; if (way < 1.0) a = moss2(vWP.xy); if (way > 0.0) b = moss2(vWP.zy + 7.0); vec3 m = mix(a, b, way); m.x = 0.5 + (m.x - 0.5) / sqrt(1.0 - 2.0 * way * (1.0 - way)); n = m.x * 0.6 + m.y * 0.4; fuzz = m.z; }
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.078, 0.02) * (0.35 + 0.9 * n + 0.5 * fuzz), smoothstep(0.45, 0.0, vLow - n * 0.5) * smoothstep(0.47, 0.62, n + fuzz * 0.1) * 0.85 * (1.0 - lie));
     diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(-0.05, 0.4, vLow);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.80, 0.86) * (0.38 + 0.30 * n + min(3.5 * abs(vLow), 0.75)), smoothstep(0.07, 0.0, vLow - n * 0.16 - (fuzz - 0.5) * 0.08 + gHigh * 0.05) * lie);
+    // The snow about it lies up against it in tongues, higher in the bark's hollows; it's lit as the ground is, or a white rim showed there, checkered by the finest noise and with a dark line under it.
+    vec2 up = vec2(vWP.x - vWP.z, vWP.x + vWP.z) * 0.7; float tongue = vnoise(up * 7.0 + 3.0) * 0.6 + vnoise(up * 19.0 + 11.0) * 0.4;
+    gFoot = smoothstep(0.035, -0.02, vLow - 0.01 - 0.20 * tongue * tongue + (gHigh - 0.5) * 0.14) * lie; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.76, 0.84), gFoot); gCut *= 1.0 - gFoot; gHigh = mix(gHigh, 0.5, gFoot);
   }`,
 };
 /** A birch's trunk and limbs, which carry its leaves with them. */
@@ -1281,7 +1285,7 @@ const birchBark = (rough: THREE.Texture, stub = false): Patch => ({ key: 'birch'
     float line = 0.12 + 0.62 * who * who + 0.5 * vnoise(vec2(vMapUv.x * 7.0, vMapUv.y * 1.2) + who * 40.0) + 0.16 * vnoise(vMapUv * vec2(31.0, 9.0)); vec4 c = texture2D(uRough, vMapUv * vec2(1.0, 1.1));
     float old = smoothstep(-0.05, 0.13, line - vLow + 0.30 * (c.a - 0.5)); diffuseColor.rgb = mix(diffuseColor.rgb * mix(vec3(1.0), vec3(0.80, 0.77, 0.72), smoothstep(0.5, 0.0, vLow - line)), vec3(dot(c.rgb, vec3(0.33))) * vec3(0.50, 0.46, 0.43), old); gHigh = mix(gHigh, 1.3 * c.a, old); gCut = 1.0 - old;
   }
-${FOOT.color}`, bump: CARVED });
+${FOOT.color}`, bump: STOOD });
 /** Snow and frost on spruce boughs (#137): a face you see from above takes snow, broken into clumps, less toward the trunk. */
 const BOUGH_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));
