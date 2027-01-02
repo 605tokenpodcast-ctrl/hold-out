@@ -513,6 +513,16 @@ export class Person {
     if (this.j.off > 0.5) yield on(SETDOWN[0], SETDOWN[1], 0.24, 0.27, 0.6, (1 - this.j.off) * 1.1);
     if (A.logs && A.laid > 0.5) yield on(-0.78, 0.28, 0.72, 0.26, 0.6, (1 - A.laid) * 1.1, 0.2);
   }
+  /** Each shin that lies along the ground, as you're down on that knee: from before the knee back to the toes, where it is and how low its underside (metres, in the world). */
+  *kneeling(): Iterable<{ x: number; y: number; z: number }[]> {
+    const R = this.root.position, c = Math.cos(this.root.rotation.y), s = Math.sin(this.root.rotation.y), P = this.p, on = (x: number, y: number, z: number, thick: number) => ({ x: R.x + x * c + z * s, y: R.y + y - thick, z: R.z - x * s + z * c });
+    for (let i = 0; i < 2; i++) if (this.near[i] < 0.16) {
+      const B = LIMB[i].bones, k = P[B[4]], a = P[B[5]], t = _a.copy(LIMB[i].toBall).applyQuaternion(this.q[B[5]]).add(a), dx = a.x - k.x, dz = a.z - k.z, l = Math.hypot(dx, dz); if (l < 0.25) continue;
+      // (The leg rolls its own weight in all the way along, so the ankle has as good as no gap under it; past the toes it ends.)
+      const low = Math.min(k.y - 0.055, t.y - 0.05), y = (v: number) => Math.min(v, low + 0.035), x = dx / l, z = dz / l, toe = LIMB[i].ankle + LIMB[i].toBall.y + 0.01;
+      yield [on(k.x - x * 0.07, k.y, k.z - z * 0.07, 0.045), on(k.x, k.y, k.z, 0.072), on(k.x + dx * 0.5, y(mix(k.y, a.y, 0.5) - 0.066), k.z + dz * 0.5, 0), on(t.x - x * 0.03, t.y, t.z - z * 0.03, toe), on(t.x + x * 0.05, t.y, t.z + z * 0.05, toe - 0.02), on(t.x + x * 0.12, t.y, t.z + z * 0.12, toe - 0.09)];
+    }
+  }
   /** How high the knees and the hips are over the ground just there. */
   private near = [9, 9, 9];
 
@@ -689,7 +699,7 @@ export class Person {
       if (f.u >= 0) {
         f.u = Math.min(1, f.u + dt / f.secs); const k = smooth((f.u - 0.2) / 0.72), w = want[i], far = Math.hypot(w.x - f.sx, w.z - f.sz);
         f.x = mix(f.sx, w.x, k); f.z = mix(f.sz, w.z, k); f.a = f.sa + turnBetween(f.sa, w.a) * k; f.y = f.sy * (1 - k) + Math.sin(Math.PI * f.u) ** 1.35 * (0.02 + 0.1 * Math.min(0.4, far) + 0.03 * Math.min(1, Math.abs(turnBetween(f.sa, w.a)))); f.heel += (Math.sin(Math.PI * Math.min(1, f.u * 1.5)) * (0.06 + Math.min(0.4, far)) - f.heel) * Math.min(1, dt * 16);
-        if (f.u >= 1) { f.u = -1; f.y = 0; this.walker.land(i, f.x, f.z, f.a, 0); }
+        if (f.u >= 1) { f.u = -1; f.y = 0; this.walker.land(i, f.x, f.z, f.a, 0, (i ? J.fpR : J.fpL) > 0.6); }
       } else { f.heel *= Math.exp(-dt * 16); const wrung = turnBetween(f.a, yaw); f.a += Math.sign(wrung) * Math.max(0, Math.abs(wrung) - 1.2); } // no further round than a leg goes
     });
     F.forEach((f) => { const x = f.x - R.x, z = f.z - R.z; f.lx = x * c - z * s; f.lz = x * s + z * c; f.la = turnBetween(yaw, f.a); });

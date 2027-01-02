@@ -1444,7 +1444,7 @@ export default class World3D implements World {
   private trod(F: Landing) {
     const g = this.g, left = F.foot === 0, limp = bodyMotion(g.s.survivor, g.s.frostbite).limp && left;
     if (F.v > 0.3 && !this.stalk) { quicken(running(F.v, this.laden)); if (this.room) stepIn(this.room.walled, limp, squelch(g.s.survivor.wetness)); else sound.walk(g, limp, this.far.drags); tread(this.laden, left); this.steps++; this.lastFoot = left ? -0.09 : 0.09; }
-    if (!this.room && !this.stalk && !g.s.exit) this.print(F, left);
+    if (!this.room && !this.stalk && !g.s.exit && !F.toes) this.print(F, left); // (toes alone: `tracks.kneel`)
   }
   private steps = 0; private lastFoot = 0;
   private print(F: Landing, left: boolean) {
@@ -1558,6 +1558,7 @@ export default class World3D implements World {
     if (this.room) R.position.copy(this.room.at); else { R.position.copy(this.own); R.position.y -= this.sunk; }
     R.rotation.y = this.yaw + this.facingYou(dt, R.position);
     this.you.update(dt, this.now, st); const had = this.steps; for (const F of this.you.landings()) this.trod(F); this.hunt.wear(this.you, dt, !!this.room);
+    if (busy && !this.room && this.tracks.loose) for (const shin of this.you.kneeling()) this.tracks.kneel(shin.map((p) => ({ x: p.x, z: p.z, deep: this.floor(p.x / S, p.z / S) - p.y })));
     if (this.steps !== had) {
       const stir = depth || (under > 0.06 ? under * 1.4 : 0);
       if (stir && go && !this.stalk) { const C = this.sky.near.col.value, c = mix(0.95, 0.75, this.sky.dark), l = this.lastFoot; looseSnow(this.puffs, this.own.x + Math.cos(this.yaw) * l, this.own.y, this.own.z - Math.sin(this.yaw) * l, this.yaw, stir, [C.x * c, C.y * c, C.z * c]); }
