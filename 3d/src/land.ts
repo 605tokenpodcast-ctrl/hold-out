@@ -631,11 +631,15 @@ export class Land {
           snow = mix(snow, vec3(0.16, 0.13, 0.09), gShade * 0.7 * bit * (1.0 - far) * (1.0 - 0.85 * uFresh));
         }
         // #172: a packed path is trodden down into it, with soft uneven edges for the light to catch.
-        float lean = (g2 - 0.5) * 0.35, packed = max(mk.r, ring), trod = smoothstep(0.25, 0.62, packed + lean);
+        float lean = (g2 - 0.5) * 0.35, packed = mk.r, trod = smoothstep(0.25, 0.62, packed + lean);
         if (packed > 0.01 && dist < 30.0) {
           vec2 by = vec2(texture2D(uMarks, (vWP.xz + vec2(0.25, 0.0)) / uSize).r, texture2D(uMarks, (vWP.xz + vec2(0.0, 0.25)) / uSize).r);
-          if (ring > 0.0) by = max(by, vec2(ringAt(vWP.xz + vec2(0.25, 0.0), rag), ringAt(vWP.xz + vec2(0.0, 0.25), rag)));
           by *= 1.0 - heap; gDrift = mix(gDrift, vec2(0.0), 0.6 * trod) - (smoothstep(0.25, 0.62, by + lean) - trod) * 0.75 * (1.0 - smoothstep(7.0, 26.0, dist));
+        }
+        // Round your shelter you've walked to and fro, as far out as its cover reaches: snow kicked about and trodden into pocks, more here and less there, and no edge to it anywhere. (Cut in like a path it was a ditch drawn with compasses.)
+        if (uRing.w > 0.0 && dist < 30.0) {
+          float tread = uRing.w * (1.0 - heap) * (1.0 - trod) * smoothstep(0.95, 0.1, abs(distance(vWP.xz, uRing.xy) - uRing.z + (g1 - 0.5) * 1.1)) * smoothstep(0.30, 0.62, texture2D(uGrain, vWP.zx * 0.31 + 0.7).r + (g1 - 0.5) * 0.4);
+          if (tread > 0.01) { gDrift = mix(gDrift, (texture2D(uDrift, vWP.zx * 0.83 + 0.21).bg * 1.3 + (dist < 14.0 ? texture2D(uDrift, vWP.xz * 2.7).gb * 0.9 : vec2(0.0))) * (1.0 - smoothstep(14.0, 30.0, dist)), 0.8 * tread); snow *= 1.0 - 0.05 * tread; }
         }
         // Trodden down by moose: broken up small, less of the sky gets into it, and it's soiled.
         if (sunk > 0.01) {
@@ -925,7 +929,7 @@ export class Land {
               c *= 1.0 - 0.6 * smoothstep(0.34, 0.12, d);
             }
             vec4 mk = texture2D(uMarks, uv);
-            if (uRing.w > 0.0) mk.r = max(mk.r, ringAt(vWP.xz, vec2((b.a - 0.5) * 0.3, (s.a - 0.5) * 0.34))); // the ring trodden round your shelter runs out over the snow on the ice
+            if (uRing.w > 0.0) mk.r = max(mk.r, 0.45 * ringAt(vWP.xz, vec2((b.a - 0.5) * 0.3, (s.a - 0.5) * 0.34))); // the ring trodden round your shelter runs out over the snow on the ice
             c = mix(c, vec3(0.13, 0.165, 0.15) * (0.85 + 0.4 * s.r), mk.g * 0.9); // #101: water lying under the snow soaks it dark and shines
             c *= 1.0 - 0.22 * mk.r;
             if (uThaw + uGlaze > 0.0) { // the thaw's water lying grey on the ice and in the snow over it; then a glaze on it all
