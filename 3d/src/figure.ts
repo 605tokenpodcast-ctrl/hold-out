@@ -230,7 +230,7 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THR
   return patch(new THREE.MeshLambertMaterial({ map: picture('survivor'), ...relief('survivor_n'), side: THREE.DoubleSide }), {
     plain,
     key: medic ? 'made-medic' : 'made', shine: { gloss: 'vDye.a * (1.0 - 0.8 * gDirt) * (1.0 + 0.35 * weaveH) + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uMitt: w.mitt, uWeave: { value: fabric() }, uDrape: drape, ...(medic ? {} : w.garb) },
-    after: SKIRT.after + (medic ? '' : GAPE_AFTER), vpars: (medic ? '' : WORN_VPARS + GAPE) + SKIRT.vpars + 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
+    before: SKIRT.before, after: SKIRT.after + (medic ? '' : GAPE_AFTER), vpars: (medic ? '' : WORN_VPARS + GAPE) + SKIRT.vpars + 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
     vmain: `vOP = position; vON = normal; vStuff = aStuff; vDye = aDye; vWeave = aWeave; ${medic ? '' : WORN_VMAIN + GAPE_VMAIN}
       ${JOINTED} ${SKIRT.vmain}`,
     pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0, gRib = 0.0, gFine = 0.0; vec2 gFlat = vec2(0.0);' + (medic ? '' : HATTED + WORN_PARS + GAPE),
