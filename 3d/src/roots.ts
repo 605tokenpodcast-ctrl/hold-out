@@ -4,12 +4,12 @@
  * and drawn as one shape, in the bark and moss of a fallen log (plants.ts).
  */
 import * as THREE from 'three';
-import { S, clamp, rand } from './kit';
+import { CUT, S, clamp, rand } from './kit';
 import { trunk } from './logs';
 import { DETAIL } from './models';
 
 /** A tree: where it stands (tiles), how thick it is at the foot (metres), and its own number. */
-export interface Rooted { id: number; x: number; y: number; r: number }
+export interface Rooted { id: number; x: number; y: number; r: number; /** Whether it's a tree still, not a stump. */ stands?(): boolean }
 interface Ground { at(x: number, y: number): number }
 type V = [number, number, number];
 
@@ -58,12 +58,24 @@ export function droppedBy(land: Ground, t: Rooted, clear: readonly Clear[] = [])
 }
 
 const PARTS = [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]] as const;
+/**
+ * A tree that stands between you and the camera is taken out of the picture, all of it (`tree` in kit.ts), and its roots go down into the ground as it goes:
+ * left lying, they ran out from nothing, sawn off. `aStem` is where their tree stands (metres); a stump's stay, and so does what has none (fallen logs: 0).
+ */
+export const SINKS = {
+  vpars: 'attribute vec2 aStem; uniform vec3 uEye, uWork; uniform float uCut;',
+  vmain: `if (uCut > 0.5 && aStem.x > 0.0 && (uWork.z < 0.5 || distance(aStem, uWork.xy) > 0.35)) {
+            vec2 stem = aStem - uEye.xz, toMe = uMe.xz - uEye.xz; float along = dot(stem, toMe) / max(1e-4, dot(toMe, toMe));
+            float down = 0.3 * (1.0 - smoothstep(${CUT.tree.path[0].toFixed(2)}, ${CUT.tree.path[1].toFixed(2)}, distance(stem, toMe * clamp(along, 0.0, 1.0)))) * (1.0 - smoothstep(0.92, 1.0, along)); transformed.y -= down; wpp.y -= down;
+          }`,
+};
 export class Roots {
   /** What's drawn: give it to a mesh. */
   readonly geo = new THREE.BufferGeometry();
-  private made = new Map<string, THREE.BufferGeometry[]>(); private key = '';
+  private made = new Map<string, THREE.BufferGeometry[]>(); private stems = new Map<string, readonly [number, number]>(); private key = '';
   constructor(private land: Ground, private trees: readonly Rooted[]) {
     for (const [name, size] of PARTS) this.geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(POINTS * size), size).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('aStem', new THREE.BufferAttribute(new Float32Array(POINTS * 2), 2).setUsage(THREE.DynamicDrawUsage));
     this.geo.setIndex(new THREE.BufferAttribute(new Uint32Array(CORNERS), 1).setUsage(THREE.DynamicDrawUsage)); this.geo.setDrawRange(0, 0);
   }
   private want: [string, () => THREE.BufferGeometry[]][] = []; private due = false;
@@ -74,11 +86,11 @@ export class Roots {
   update(x: number, y: number, snow: number, clear: readonly Clear[] = []) {
     const none = snow > 0.55 || DETAIL.least > 1, key = none ? '' : `${Math.round(x)},${Math.round(y)}|${DETAIL.least}|${clear.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join()}`;
     if (key !== this.key) {
-      this.key = key; this.due = true; this.want = [];
+      this.key = key; this.due = true; this.want = []; this.stems.clear();
       const far = (t: Rooted) => Math.hypot(t.x - x, t.y - y);
       if (!none) for (const t of this.trees.filter((t) => far(t) < REACH).sort((a, b) => far(a) - far(b))) {
         const by = clear.filter((c) => Math.hypot(t.x - c.x, t.y - c.y) < c.r + 3), sides = DETAIL.least || far(t) > SMALL ? 4 : 6, name = `${t.id}|${by.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join()}|`;
-        this.want.push([`${name}${sides}`, () => rootsOf(this.land, t, sides, by)]); if (sides === 6) this.want.push([`${name}s`, () => droppedBy(this.land, t, by)]);
+        this.want.push([`${name}${sides}`, () => rootsOf(this.land, t, sides, by)]); this.stems.set(`${name}${sides}`, t.stands?.() ?? true ? [t.x * S, t.y * S] : [0, 0]); if (sides === 6) this.want.push([`${name}s`, () => droppedBy(this.land, t, by)]);
       }
     }
     if (!this.due) return;
@@ -88,14 +100,17 @@ export class Roots {
   }
   private lay() {
     let points = 0, corners = 0; const near = new Set(this.want.map(([name]) => name)), to = this.geo.index!.array;
+    const at = this.geo.attributes.aStem as THREE.BufferAttribute, stem = at.array as Float32Array;
     for (const name of near) for (const g of this.made.get(name)!) {
       const n = g.attributes.position.count, ix = g.index!.array; if (points + n > POINTS || corners + ix.length > CORNERS) break;
       for (const [name, size] of PARTS) (this.geo.attributes[name].array as Float32Array).set(g.attributes[name].array as Float32Array, points * size);
+      const [u, v] = this.stems.get(name) ?? [0, 0]; for (let i = points; i < points + n; i++) { stem[i * 2] = u; stem[i * 2 + 1] = v; }
       for (let i = 0; i < ix.length; i++) to[corners + i] = ix[i] + points; points += n; corners += ix.length;
     }
     for (const name of this.made.keys()) if (!near.has(name)) this.made.delete(name);
     this.geo.setDrawRange(0, corners);
     for (const [name, size] of PARTS) { const a = this.geo.attributes[name] as THREE.BufferAttribute; a.clearUpdateRanges(); a.addUpdateRange(0, points * size); a.needsUpdate = true; }
+    at.clearUpdateRanges(); at.addUpdateRange(0, points * 2); at.needsUpdate = true;
     const a = this.geo.index!; a.clearUpdateRanges(); a.addUpdateRange(0, corners); a.needsUpdate = true;
   }
 }
