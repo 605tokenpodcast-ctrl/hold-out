@@ -86,11 +86,11 @@ export function skinMats(): Skins {
       { vec2 q = vec2(vMapUv.x - at * ${APART}.0, vMapUv.y); float n = vnoise(q * vec2(2.6, 1.3) + 5.0), m = vnoise(q * vec2(9.0, 3.4)); diffuseColor.rgb *= 0.78 + 0.28 * n + 0.2 * m; } // (never one flat colour: it parts here and there)
       diffuseColor.rgb *= 1.45 * mix(0.42, 1.08, smoothstep(0.0, 0.9, (at + 0.6) * ${(1 / PILE).toFixed(4)} / max(gHigh, 0.25))); }`,
     light: '0.45 * max(ndl, 0.0) + 0.55 * smoothstep(-0.3, 1.0, ndl)',
-    glow: `${SHADED} if (uSheen > 0.5) { vec3 px = dFdx(vWP), py = dFdy(vWP); vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv); vec3 run = py * ux.x - px * uy.x; float d = ux.x * uy.y - uy.x * ux.y; run *= sign(d); float len = length(run); if (len > 1e-9) { vec3 t = normalize(-run / len + normalize(vWN) * (0.12 + 0.3 * (gHigh - 0.5)));
-        float s = dot(t, normalize(normalize(uEye - vWP) + uSunD)), lit = min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunC, vec3(0.33)), 0.004)); s = max(0.0, 1.0 - s * s); outgoingLight += uSunC * lit * 0.5 * gHigh * (pow(s, 60.0) * 0.05 + pow(s, 9.0) * diffuseColor.rgb * 0.7); } }`,
+    glow: `${SHADED} if (uSheen > 0.5) { /* (it lies down the slope, wherever that is) */ vec3 n = normalize(vWN), run = vec3(0.0, 1.0, 0.0) - n * n.y; float len = length(run); if (len > 0.1) { vec3 t = normalize(-run / len + normalize(vWN) * (0.12 + 0.3 * (gHigh - 0.5)));
+        float s = dot(t, normalize(normalize(uEye - vWP) + uSunD)), lit = min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunC, vec3(0.33)), 0.004)); s = max(0.0, 1.0 - s * s); outgoingLight += uSunC * lit * 0.5 * smoothstep(0.1, 0.5, len) * gHigh * (pow(s, 60.0) * 0.05 + pow(s, 9.0) * diffuseColor.rgb * 0.7); } }`,
   });
   const mats: Record<string, (t: THREE.Texture) => void> = { hide: (t) => { H.value = t; }, pelt_h: (t) => { P.value = t; }, pelt: (t) => { fur.map = t; }, pelt_n: (t) => { fur.normalMap = t; } }; waiting.add((n, t) => mats[n]?.(t));
-  return { bare, fur };
+  fur.userData.airy = true; return { bare, fur };
 }
 /** A sheet over 0..1 both ways, as what its corners are. `round`: it's joined up with itself across, spun out from one point to its edge. */
 interface Sheet { nu: number; nv: number; at(u: number, v: number): V; paint(u: number, v: number, c: THREE.Color): void; /** Where it is on its picture (for fur in metres: the hair runs down it). */ on(u: number, v: number): [number, number]; round?: boolean; /** Turned over: it's the back that shows. */ back?: boolean }
