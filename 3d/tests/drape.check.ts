@@ -78,7 +78,9 @@ describe('the skirt of a coat', () => {
   type In = { cloth: Cloth; data: Float32Array; ref: Float64Array; hung: Float64Array; bar: Float64Array; amount: number; skirt: { at: Float64Array; near: Float32Array } };
   const still = { stride: null, speed: 0, ground: () => 0 } as PersonState, skirtOf = (p: Person) => inside<In>(inside<{ body: { skirt: Skirted } }>(p).body.skirt);
   /** How far the furthest of it is from where the joints alone would have it; and how deep any of it is in a leg. */
-  const off = (S: In) => { let m = 0; for (let i = 25; i < 150; i++) m = Math.max(m, Math.hypot(S.data[i * 4], S.data[i * 4 + 1], S.data[i * 4 + 2])); return m; };
+  /** Where a weight is in the picture: a row has one more at each end. */
+  const spot = (i: number) => (i + 1 + 2 * Math.floor(i / 25)) * 4;
+  const off = (S: In) => { let m = 0; for (let i = 25; i < 150; i++) { const o = spot(i); m = Math.max(m, Math.hypot(S.data[o], S.data[o + 1], S.data[o + 2])); } return m; };
   const deep = (S: In) => { let m = 0; const B = S.bar, P = S.cloth.p; for (let i = 25; i < 150; i++) for (let j = 0; j < 4; j++) { const o = j * 6, b = [0, 1, 2].map((k) => B[o + 3 + k] - B[o + k]), d = [0, 1, 2].map((k) => P[i * 3 + k] - B[o + k]), q = Math.max(0, Math.min(1, (d[0] * b[0] + d[1] * b[1] + d[2] * b[2]) / (b[0] ** 2 + b[1] ** 2 + b[2] ** 2))); m = Math.max(m, S.skirt.near[i * 5 + j] - 0.006 - Math.hypot(d[0] - b[0] * q, d[1] - b[1] * q, d[2] - b[2] * q)); } return m; };
   let t = 100; const go = (p: Person, secs: number, st: Partial<PersonState> = {}, each?: (i: number) => void) => { for (let i = 0; i < secs / DT; i++) { each?.(i); p.update(DT, (t += DT) * 1000, { ...still, ...st }); } return skirtOf(p); };
   /** Running north at `v` metres a second. */
@@ -97,7 +99,7 @@ describe('the skirt of a coat', () => {
   it('is lit the way it hangs', () => {
     const p = new Person('you'), d = begin('moss', ACTS.moss, 1500), S = skirtOf((p.update(DT, 0, still), p)); go(p, 1); for (let ms = 0; ms < lastsFor(d); ms += DT * 1000) go(p, DT, { act: { doing: d, ms } });
     // The way a corner of it faces by the joints, with what the cloth adds, is the way the cloth does: out from you.
-    const N = S.cloth.n, flat = inside<{ flat: Float64Array }>(S).flat; for (let i = 25; i < 150; i++) { const D = [0, 1, 2].map((k) => S.data[600 + i * 4 + k] - flat[i * 3 + k] * S.amount + N[i * 3 + k] * S.amount); expect(Math.hypot(...D)).toBeLessThan(0.001); }
+    const N = S.cloth.n, flat = inside<{ flat: Float64Array }>(S).flat; for (let i = 25; i < 150; i++) { const D = [0, 1, 2].map((k) => S.data[648 + spot(i) + k] - flat[i * 3 + k] * S.amount + N[i * 3 + k] * S.amount); expect(Math.hypot(...D)).toBeLessThan(0.001); }
     go(p, 2.5); let out = 0; for (let c = 0; c < 24; c++) { const a = c / 24 * Math.PI * 2, i = (75 + c) * 3; out += Math.sin(a) * N[i] + Math.cos(a) * N[i + 2]; } expect(out / 24).toBeGreaterThan(0.8); p.dispose();
   });
   it("is hung afresh, not flung, when you're put somewhere else", () => { const p = new Person('you'); go(p, 1); p.root.position.x += 40; const S = go(p, DT); for (let i = 0; i < 150; i++) expect(Math.abs(S.cloth.p[i * 3] - 40)).toBeLessThan(0.5); expect(off(S)).toBeLessThan(0.02); p.dispose(); });

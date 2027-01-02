@@ -28,6 +28,8 @@ export function stateOf(g: Game): State {
   return { stomach: v.stomach, slow: g.hungerSlow(), lost: g.lostPct(), hydration: v.hydration, fatigue: v.fatigue, morale: v.morale, core: v.core, wetness: v.wetness, cut: v.cut, sprain: v.sprainMin, ill: v.illnessMin, blind: g.s.snowBlindMin ?? 0, glare: g.s.glare ?? 0, shut: shutIn(g) };
 }
 /** `lift`: how much something has just cheered you, 0..1. Each one starts about when the game first speaks of it (src/game/flavour.ts), and is all there by its last word. */
+/** How glad good spirits alone make a face. */
+const QUIET = 0.45;
 export function needsOf(s: State, lift = 0): Needs {
   const n: Needs = {
     cheer: 0,
@@ -46,7 +48,7 @@ export function needsOf(s: State, lift = 0): Needs {
     wasted: clamp((s.lost - 0.04) / 0.18), bandage: s.cut >= 0 ? 1 : 0,
   };
   const worst = Math.max(...NEEDS.map((k) => n[k]));
-  n.cheer = Math.max(lift * (1 - 0.6 * worst), 0.45 * clamp((s.morale - 62) / 20) * clamp(1 - worst * 2));
+  n.cheer = Math.max(lift * (1 - 0.6 * worst), QUIET * clamp((s.morale - 62) / 20) * clamp(1 - worst * 2));
   return n;
 }
 
@@ -54,7 +56,9 @@ export function needsOf(s: State, lift = 0): Needs {
 export function mixed(table: Table, n: Needs, extra: { yawn?: number; blink?: number } = {}, out: Record<string, number> = {}): Record<string, number> {
   for (const [shape, by] of Object.entries(table)) {
     let k = 0;
-    for (const [need, v] of Object.entries(by)) k += v! * (need === 'yawn' ? extra.yawn ?? 0 : need === 'blink' ? extra.blink ?? 0 : n[need as Need]);
+    // Good spirits are a small smile with the lips together; the teeth show only as something has just cheered you.
+    const grin = shape === 'jawOpen' || shape === 'grit' ? clamp((n.cheer - QUIET) / (1 - QUIET)) : n.cheer;
+    for (const [need, v] of Object.entries(by)) k += v! * (need === 'cheer' ? grin : need === 'yawn' ? extra.yawn ?? 0 : need === 'blink' ? extra.blink ?? 0 : n[need as Need]);
     // An empty belly shows in the brow and the mouth; it's the weeks of it that hollow a face.
     if (by.hungry && (shape === 'gaunt' || shape === 'thin' || shape === 'hollow')) k += by.hungry * (n.wasted - 0.65 * n.hungry);
     out[shape] = clamp(k);

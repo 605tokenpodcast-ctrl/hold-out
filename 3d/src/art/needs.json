@@ -79,12 +79,12 @@
   "lookUp": {},
   "jawOpen": {
    "cheer": 0.3,
-   "thirsty": 0.5,
+   "thirsty": 0.36,
    "tired": 0.2,
    "yawn": 0.95
   },
   "tongueOut": {
-   "thirsty": 0.85
+   "thirsty": 0.3
   },
   "mouthSad": {
    "hungry": 0.5,
