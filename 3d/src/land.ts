@@ -584,7 +584,7 @@ export class Land {
         snow = vec3(0.92, 0.94, 0.975) * (0.90 + 0.10 * g2 + 0.12 * (fr.a - 0.5) + 0.12 * (fr.r - 0.5));
         // The light falls on one side of the drifts and ripples and not the other: at their own size, again smaller and lying another way, and finest by
         // your feet. Under the trees there are fewer ripples, but clods have dropped from the boughs.
-        gDrift = fr.gb * (1.0 - 0.3 * gShade); float hang = sum > 1.5 && sum < 3.5 ? smoothstep(0.76, 0.9, n.y) : 1.0; // (down the side of a cap they'd be drawn out in streaks)
+        gDrift = fr.gb * (1.0 - 0.3 * gShade); float hang = sum > 1.5 && sum < 3.5 ? smoothstep(0.66, 0.84, n.y) : 1.0; // (down the side of a cap they'd be drawn out in streaks)
         if (uSheen > 0.5 && dist < 45.0) {
           const mat2 turn = mat2(0.80, 0.60, -0.60, 0.80);
           vec4 f2 = texture2D(uDrift, turn * vWP.xz * 0.31);
@@ -725,14 +725,14 @@ export class Land {
       pars: `varying vec4 vRun; varying float vStir; uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; uniform vec4 uRing;
         // How much of a crack is here: its picture is a soft ridge, highest along the middle, cut as sharp as the screen shows. "fine": how much of the picture goes by in a dot.
         float cutAt(float ridge, float fine) { float soft = clamp(fine * 30.0, 0.005, 0.4); return smoothstep(0.90 - soft, 0.90 + soft, ridge) * mix(1.0, 0.45, smoothstep(0.05, 0.4, soft)); }
-        vec3 wN; float wFres, wOpen, wBlur = 0.0, wIced = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW} ${RING} ${SEA.pars}
+        vec3 wN; float wFres, wOpen, wBlur = 0.0, wIced = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0, wPond = 0.0; ${BLOW} ${RING} ${SEA.pars}
         // Rings where raindrops land: one drop at a time in each cell, each somewhere new.
         vec2 rings(vec2 p, float t) { vec2 c = floor(p); float h = h21(c), k = t + h, n = floor(k); k -= n;
           vec2 d = fract(p) - 0.5 - (vec2(h21(c + n * 7.1), h21(c - n * 3.7)) - 0.5) * 0.5; float r = length(d), w = (r - k * 0.42) * 26.0;
           return d / max(r, 0.02) * sin(w) * exp(-w * w * 0.12) * (1.0 - k); }`,
       color: `{
         vec2 uv = vWP.xz / uSize;
-        vec4 lies = texture2D(uDepth, uv); float depth = uCreek > 0.5 ? vRun.x : (lies.r * 255.0 - 32.0) / 255.0 * 4.0, pond = uCreek > 0.5 ? 0.0 : lies.a, away = distance(vWP, uEye);
+        vec4 lies = texture2D(uDepth, uv); float depth = uCreek > 0.5 ? vRun.x : (lies.r * 255.0 - 32.0) / 255.0 * 4.0, pond = uCreek > 0.5 ? 0.0 : lies.a, away = distance(vWP, uEye); wPond = pond;
         if (uCreek > 0.5 && depth < -0.02) discard;
         if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) depth = 3.0;
         float ice = step(0.5, uIce);
@@ -910,8 +910,8 @@ export class Land {
           outgoingLight = mix(outgoingLight, mix(uSky * mix(vec3(0.150, 0.140, 0.085), vec3(0.030, 0.040, 0.024), clamp(top.x * 4.0 - 0.2, 0.0, 1.0)), mix(uSky, uZen, smoothstep(0.05, 0.6, up)) * (1.0 - clamp((top.x - 0.05) * 2.0, 0.0, 0.6)), max(smoothstep(top.x, top.y, up), 1.0 - wOpen)), clamp(wFres, 0.0, 1.0)); }
         float tight = mix(180.0, 1.0 / (0.0024 + 1.6 * wBlur * wBlur), wOpen); wGlint = uSunCol * pow(max(0.0, dot(wN, h)), tight) * mix(0.8 * clamp(wFres * 3.0, 0.0, 1.0), 0.0053 * tight, wOpen);
         outgoingLight += wGlint;
-        // #140: on a moonlit night the open water keeps a faint broad sheen toward the moon, so the shore edge reads.
-        if (uMoonK > 0.01) outgoingLight += vec3(0.26, 0.33, 0.46) * uMoonK * (0.22 * clamp(wFres, 0.0, 1.0) + 0.55 * pow(max(0.0, dot(wN, h)), 10.0)) * (uIce > 0.5 ? 0.45 : 1.0);
+        // #140: on a moonlit night the open water keeps a faint broad sheen toward the moon, so the shore edge reads. (A pond lies too still for that: it's dark, and holds the moon itself.)
+        if (uMoonK > 0.01) outgoingLight += vec3(0.26, 0.33, 0.46) * uMoonK * (0.22 * clamp(wFres, 0.0, 1.0) + 0.55 * (1.0 - 0.9 * wPond) * pow(max(0.0, dot(wN, h)), 10.0)) * (uIce > 0.5 ? 0.45 : 1.0);
         diffuseColor.a = max(diffuseColor.a, wFres);
       }`,
       // The sky and the far shore, broken up by the ripples: each shows what stands higher up, or to one side, by twice its own slope.
