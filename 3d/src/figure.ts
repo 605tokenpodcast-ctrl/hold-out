@@ -182,7 +182,7 @@ const made = new Map<string, THREE.BufferGeometry>();
 const side = (n: string) => [BONE[n + 'L'], BONE[n + 'R']] as const, LEGS: Legs = { pelvis: BONE.pelvis, thigh: side('thigh'), shin: side('shin'), foot: side('foot') }, ARMS = new Set(['upper', 'fore', 'hand'].flatMap(side));
 function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
   // A medic has no beard, hat or pack; the hard hat and the crosses are the sculpted ones.
-  const g = built('survivor')!.groups.get(group)!, medic = kind === 'medic', only = !medic ? undefined : group === 'cloth' ? g.parts.map((p) => p.name).filter((n) => MADE[n].medic) : group === 'beard' ? ['brows', 'locks'] : undefined, key = only ? kind + group : group;
+  const g = built('survivor')!.groups.get(group)!, medic = kind === 'medic', only = !medic ? undefined : group === 'cloth' ? g.parts.map((p) => p.name).filter((n) => MADE[n].medic) : group === 'beard' ? ['locks'] : undefined, key = only ? kind + group : group;
   let geo = made.get(key);
   if (geo) return geo;
   if (group === 'cloth') { spread(g, HAND.map((h, i) => ({ ...h, wrist: BONES[BONE[i ? 'handR' : 'handL']].at }))); sweater(g); } // hands that open, and what's under the coat
@@ -310,7 +310,7 @@ const madeNeeds = (k: Skin, plain: { value: number }) => patch(new THREE.MeshLam
       if (uPlain < 0.5) { a = texture2D(uStainA, vMapUv).rgb; b = texture2D(uStainB, vMapUv).rgb; split = smoothstep(0.7, 0.95, b.g) * smoothstep(0.3, 0.12, a.b); }
       float lip = smoothstep(0.6, 0.95, b.g); b.g *= 0.3 + 0.7 * lip; a.b *= 0.5 + 0.5 * lip; a *= uSkinA; b *= uSkinB;
       c = mix(c, vec3(0.2, 0.082, 0.052), 0.55 * lip); // weathered lips, not painted ones
-      float l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(1.45, 0.95, 0.7), 0.8 * smoothstep(0.11, 0.04, l)); // the hair painted under the beard, as brown as the beard
+      float l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * (vOP.y > 1.64 && vOP.z < -0.03 ? vec3(1.45, 0.95, 0.7) : vec3(0.72, 0.5, 0.38)), 0.9 * smoothstep(0.13, 0.05, l)); // what shows between the hairs of the beard: as brown, and in their shade
       c = mix(c, l * vec3(1.28, 1.12, 1.02) + 0.03, uPale * 0.6 * (1.0 - 0.7 * lip)); c = mix(c, l * vec3(1.0, 1.06, 0.6), uGreen * 0.6);
       c *= mix(vec3(1.0), vec3(0.5, 0.36, 0.44), a.r); c *= mix(vec3(1.0), vec3(0.46, 0.38, 0.38), b.r);
       c = mix(c, l * vec3(2.0, 0.68, 0.6), a.g * 0.6); c = mix(c, l * vec3(0.98, 0.76, 1.06), b.g * 0.7); // dusky, as cold lips are, not violet
@@ -343,15 +343,10 @@ const PELT = `{ float hair = vnoise(vec2(vMapUv.x * 190.0, 2.0)) , other = vnois
       fur = mix(fur, vec3(0.075, 0.06, 0.052), smoothstep(0.45, 0.6, up + 0.3 * (hair - 0.5)) * smoothstep(0.35, 0.65, other)); fur = mix(fur, vec3(0.38, 0.31, 0.235), 0.75 * smoothstep(0.68, 0.9, up + 0.2 * (other - 0.5)) * smoothstep(0.35, 0.7, hair));
       if (vOP.y > 1.76) fur = vec3(0.036, 0.034, 0.035) * (0.55 + hair) * (0.5 + 0.8 * up);
       diffuseColor.rgb = fur * (0.6 + 0.5 * was); if (uSheen > 0.5) diffuseColor.a *= smoothstep(-0.25, 0.25, hair - 0.75 * smoothstep(0.35, 1.0, up)); }`;
-/** Locks of hair: `dark` how much of their colour is left, `frost` how much hoar they take. */
-const madeHair = (w: Wear, map: THREE.Texture, dark: number, frost: number, tint: string, gleam: number, brows = false) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map, side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), {
-  key: `made-hair${brows ? '-face' : ''}`, soft: true, rim: 0.3, uniforms: { uFrostK: w.frost, uDark: { value: dark }, uTakes: { value: frost }, uOpen: w.garb.uOpen }, vpars: 'varying vec3 vOP; uniform float uOpen;', vmain: `vOP = position; ${brows ? '' : RUFF_VMAIN} ${JOINTED}`,
-  pars: 'varying vec3 vOP; uniform float uFrostK, uDark, uTakes, uOpen;', color: `{ ${brows ? '' : RUFF_COLOR + PELT} diffuseColor.rgb *= uDark * ${tint}; if (uSheen > 0.5) diffuseColor.rgb *= mix(0.42, 1.12, smoothstep(1.0, 0.45, vMapUv.y));
-      ${brows ? `// A lock is far more hairs than its picture can hold from here: gaps between them, wider to the tip, and the brows darker and finer.
-      bool brow = vOP.y > 1.648 && vOP.z < -0.05 && abs(vOP.x) < 0.066; float part = vnoise(vec2(vMapUv.x * (brow ? 110.0 : 130.0), vMapUv.y * 4.0 + floor(vMapUv.x * 4.0) * 7.0));
-      if (brow) discard; // (they're in the photograph of the skin)
-      diffuseColor.a *= brow ? 0.65 + 1.0 * smoothstep(0.1, 0.6, part) : smoothstep(-0.1, 0.35, part - 0.6 * smoothstep(0.6, 0.0, vMapUv.y));
-      diffuseColor.rgb = brow ? mix(diffuseColor.rgb, vec3(0.085, 0.052, 0.034), 0.75) : mix(diffuseColor.rgb, vec3(0.078, 0.046, 0.03), 0.68) * (0.7 + 0.6 * part);` : ''}
+/** Locks of hair: `frost` how much hoar they take, `gleam` how they catch the sun; `face`: those on the head (../art/beard.py), which have their colour already. */
+const madeHair = (w: Wear, map: THREE.Texture, frost: number, gleam: number, face = false) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map, side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), {
+  key: `made-hair${face ? '-face' : ''}`, soft: true, rim: 0.3, uniforms: { uFrostK: w.frost, uTakes: { value: frost }, uOpen: w.garb.uOpen }, vpars: 'varying vec3 vOP; uniform float uOpen;', vmain: `vOP = position; ${face ? '' : RUFF_VMAIN} ${JOINTED}`,
+  pars: 'varying vec3 vOP; uniform float uFrostK, uTakes, uOpen;', color: `{ ${face ? 'diffuseColor.rgb *= 2.6;' : `${RUFF_COLOR + PELT} if (uSheen > 0.5) diffuseColor.rgb *= mix(0.42, 1.12, smoothstep(1.0, 0.45, vMapUv.y));`}
       ${FROSTED('uTakes')} }`, light: '0.3 * max(ndl, 0.0) + 0.7 * smoothstep(-0.35, 1.0, ndl)', glow: strands(gleam),
 });
 
@@ -375,9 +370,9 @@ export function wearBody(b: Body, kind: 'you' | 'medic') {
   if (medic && !hat && sculpted) more(kitShape(), b.mat, true); else b.mat.dispose();
   b.mesh.geometry = madeShape(kind, 'cloth'); b.skirt = new Skirted(b.mesh.geometry.userData.skirt as Skirt, BONES, LEGS); const drape = { value: b.skirt.tex }; b.mesh.material = own(madeCloth(b.wear, medic, plain, drape)); b.mesh.customDepthMaterial = own(skirtShade(drape)) as THREE.MeshDepthMaterial; ranged(b.mesh, detail, 9, plain); b.mesh.updateMorphTargets();
   more(madeShape(kind, 'face'), medic ? madeShaved(plain, b.tan) : madeNeeds(b.skin, plain), true); more(madeShape(kind, 'eyes'), madeEyes(b.skin), false);
-  more(madeShape(kind, 'beard'), madeHair(b.wear, picture('beard'), 1, 0.55, 'vec3(0.6, 0.68, 0.76)', 0.16, true), false);
+  more(madeShape(kind, 'beard'), madeHair(b.wear, picture('beard'), 0.55, 0.16, true), false);
   // A rescuer's jacket has a plain collar: no fur on it.
-  if (!medic) more(madeShape(kind, 'fur'), madeHair(b.wear, picture('tuft'), 1, 0.85, 'vec3(1.0)', 0.35), true);
+  if (!medic) more(madeShape(kind, 'fur'), madeHair(b.wear, picture('tuft'), 0.85, 0.35), true);
   b.made = true;
 }
 /** Pulls every part of a body that can be: `shapes` says how far, 0..1, by name. */
