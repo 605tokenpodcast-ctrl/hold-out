@@ -538,7 +538,7 @@ async function play(v) {
         if (!await drawnHere()) { tries.push('never drawn there'); continue; }
         from = await at();
         // (A walk can end at a trunk in the way, as it should: then it taps the water again from where it stopped, up to three times.)
-        for (let go = 0; go < 3 && !menu?.title; go++) {
+        for (let go = 0; go < 4 && !menu?.title; go++) {
           // (Aimed till it finds the same water in the same place twice: the eye goes on settling after the view is turned, and a
           // tree on the bank can come under the tap by then. With a deadfall or a spruce beside the pond that was one run in two.)
           let lake = null, was;
@@ -548,6 +548,9 @@ async function play(v) {
             await page.waitForTimeout(600);
           }
           if (!lake) { tries.push('no water in sight'); break; }
+          // (On a slow machine the eye can still be moving after all of those, and then it's you that comes under the tap, which opens your own menu: so once more, as it is now.)
+          const still = await page.evaluate(({ x, y }) => { const h = window.holdout.scene.thingAt(x, y); return h?.kind === 'spot' ? [0, 1].includes(window.holdout.game.tileAt(Math.floor(h.at.x), Math.floor(h.at.y))) || 'ground' : h?.kind ?? 'nothing'; }, lake);
+          if (still !== true) { tries.push(`came under the tap: ${still}`); await page.waitForTimeout(1500); continue; }
           await tapAt(lake); await page.waitForTimeout(400);
           menu = await menuOrStop(); tries.push(menu?.title ?? menu);
         }

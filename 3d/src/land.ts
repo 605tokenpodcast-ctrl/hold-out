@@ -583,11 +583,13 @@ export class Land {
         }
         // #261: what a campfire has melted: bare wet ground by its stones, then grey slush, out to a ragged edge the snow slopes down to.
         if (dist < 45.0) {
-          vec3 ml = meltAt(vWP.xz, (g1 - 0.5) * 1.5 + (gH - 0.7) * 0.6);
+          float chunk = texture2D(uDrift, vWP.xz * 0.9).r - 0.5; vec3 ml = meltAt(vWP.xz, (g1 - 0.5) + chunk * 1.3);
           if (ml.x > 0.0) {
-            float bare = smoothstep(0.68, 1.0, ml.x + (g1 - 0.5) * 0.25), slush = smoothstep(0.0, 0.6, ml.x);
-            snow = mix(snow, mix(vec3(0.50, 0.525, 0.55), vec3(0.24, 0.235, 0.23), smoothstep(0.35, 0.9, ml.x + (g1 - 0.5) * 0.5)) * (0.8 + 0.4 * g1), 0.9 * slush); gDrift = gDrift * (1.0 - 0.6 * slush) + ml.yz * 0.22;
-            gMelt = slush * cover; cover *= 1.0 - bare;
+            // The snow ends in a crumbling lip, not in a blur: a narrow wall, rough in hand-sized bites with crumbs on them, dulled where it's gone to wet ice, and a dark foot under it.
+            float bite = chunk * 0.3 + (texture2D(uDrift, vWP.zx * 2.3).r - 0.5) * 0.3 * (1.0 - smoothstep(10.0, 25.0, dist)) + (g1 - 0.5) * 0.2, e = ml.x + bite, soft = 0.03 + 0.012 * dist;
+            float bare = smoothstep(0.5 - soft, 0.5 + soft, e), slush = smoothstep(0.0, 0.5, ml.x + bite * 0.6), wall = smoothstep(0.14, 0.44, e);
+            snow = mix(snow, mix(vec3(0.60, 0.645, 0.69), vec3(0.36, 0.375, 0.39), wall) * (0.8 + 0.4 * g1), 0.85 * slush); gDrift = gDrift * (1.0 - 0.6 * slush) + ml.yz * (0.1 + 0.4 * wall);
+            gMelt = slush * cover * (1.0 + 0.3 * bare * smoothstep(0.75, 0.5, e)); cover *= 1.0 - bare;
           }
         }
         cover *= gBare; gDrift *= cover * gCalm; snow *= 1.0 - 0.17 * max(trod - sunk, 0.0);
@@ -640,7 +642,7 @@ export class Land {
         #if NUM_SPOT_LIGHTS > 0
         { IncidentLight lamp; getSpotLightInfo(spotLights[0], geometryPosition, lamp); sunny *= 1.0 - clamp(dot(lamp.color * diffuseColor.rgb, vec3(0.33)) * saturate(dot(geometryNormal, lamp.direction)) * RECIPROCAL_PI / max(dot(reflectedLight.directDiffuse, vec3(0.33)), 1e-5), 0.0, 1.0); }
         #endif
-        outgoingLight *= 1.0 + gCover * sunny * (0.45 + 0.5 * pow(max(0.0, -dot(to.xz, uSunD.xz)), 3.0)); // snow in the sun is the brightest thing there is, most of all looking toward it
+        outgoingLight *= 1.0 + gCover * min(sunny, smoothstep(0.0, 0.2, dot(reflectedLight.directDiffuse, vec3(0.33)))) * (0.45 + 0.5 * pow(max(0.0, -dot(to.xz, uSunD.xz)), 3.0)); // snow in the sun is the brightest thing there is, most of all looking toward it
         // #171: wet stones and sand shine: the sky at a slant, and the sun.
         if (gWet > 0.01) {
           vec3 n = normalize((vec4(normal, 0.0) * viewMatrix).xyz);

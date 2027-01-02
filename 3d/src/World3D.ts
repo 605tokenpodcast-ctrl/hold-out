@@ -1834,7 +1834,7 @@ export default class World3D implements World {
       const f = list[i];
       if (!f || Math.hypot(f.x - this.me.x, f.z - this.me.z) > 60) { l.intensity = 0; return; }
       l.position.set(f.x, f.y + 0.25, f.z); l.color.set(f.color); l.distance = f.reach * 1.5;
-      l.intensity = f.power * mix(0.12, 1, dark) * less * (1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.04 + Math.random() * 0.03) * (1 + 2.4 * f.flicker));
+      l.intensity = f.power * mix(0.02, 1, dark) * less * (1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.04 + Math.random() * 0.03) * (1 + 2.4 * f.flicker));
     });
     this.you.lamp.getWorldPosition(this.lamp.position);
     // Through your own eyes the beam starts past your hands, or it would blaze on them.
