@@ -1704,7 +1704,7 @@ export default class World3D implements World {
       this.seasonKey = season; this.land.setSeason(g.season); this.setMarks();
       const ice = iceState(g.season); this.land.setIce(ice);
     }
-    const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 2 ? 2 : pace.level < 3 ? 1 : pace.level < 5 ? 0.1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0;
+    const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 2 ? 2 : pace.level < 3 ? 1 : pace.level < 5 ? 0.1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0; wu.uFresh.value = clamp(this.sky.air.snow * 2);
     this.stirWater(r, dt); this.land.surf(r, dt, C.position, this.sky.air.wind, pace.level, this.fast(), this.land.relief.toLake[g.idx(g.tx, g.ty)] < 40);
     if (this.drifts.watch()) this.tracks.shifted();
     this.plants.bake(r); this.plants.lost = this.sky.lost / S; this.sunlight(r);
@@ -1731,7 +1731,7 @@ export default class World3D implements World {
     // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
     // And under close trees they open up a little more, slowly.
     // How far goes by how little of the sky reaches where you are and look (canopy.ts), and by how much of the light is the sky's: under cloud, all of it.
-    const sees = [0, 9, 20].reduce((k, d) => k + overheadAt(this.me.x + Math.sin(this.cam.yaw) * d, this.me.z - Math.cos(this.cam.yaw) * d), 0) / 3; CANOPY.k.value.z = mix(1, 0.6, dark); CANOPY.k.value.w = mix(GIVEN, GIVEN_SNOW, whiteBy(U.snow.value));
+    const sees = [-4, 0, 9, 20].reduce((k, d) => k + overheadAt(this.me.x + Math.sin(this.cam.yaw) * d, this.me.z - Math.cos(this.cam.yaw) * d), 0) / 4; CANOPY.k.value.z = mix(1, 0.6, dark); CANOPY.k.value.w = mix(GIVEN, GIVEN_SNOW, whiteBy(U.snow.value));
     this.wide += (mix(1 / mix(1, sees, mix(0.5, 0.95, this.sky.air.grey)), mix(1.35, 1, ease(0.2, 0.75, open)), dark) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
     // And by a fire on snow they close a little, or the snow round it is one blank glare.
     const hearth = this.fires[0], far = Math.hypot(hearth.position.x - this.camera.position.x, hearth.position.z - this.camera.position.z), lit = Math.min(1, hearth.intensity / 5);

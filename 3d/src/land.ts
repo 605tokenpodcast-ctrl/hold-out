@@ -395,6 +395,8 @@ export class Land {
     uRain: { value: 0 }, uSkim: { value: 0 },
     /** #175: snow blowing low over the ice and open ground, 0..1. */
     uBlow: { value: 0 },
+    /** How thick snow is falling, 0..1: what has just come down lies soft over the wind's ripples and over whatever dropped from the trees. */
+    uFresh: { value: 0 },
     /** 1 for the small things close by, 0 to leave them out on slower devices. */
     uFine: { value: 1 },
     uDepth: { value: null as THREE.Texture | null },
@@ -435,11 +437,11 @@ export class Land {
     this.heath = new Heath(w, h, (x, y) => x >= 0 && y >= 0 && x <= w && y <= h ? R.at(x, y) : this.beyond(x, y), world.seed); this.lean = heathed(tex.lean, this.heath, tex.strewn && { carpet: tex.strewn, lie: fallen(256, this.heath.x0, this.heath.wide, this.heath.high, world.objects.filter((o) => o.type === 'birch')) });
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), this.spec = {
       key: 'ground',
-      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: this.lean }, uHeath: { value: new THREE.Vector4(this.heath.x0 * S, this.heath.x0 * S, this.heath.wide * S, this.heath.high * S) }, uLate: this.late, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uRing: this.wu.uRing, uMelt: FIRES.melt, uAsh: FIRES.ash, uFireNight: FIRES.night, uFleck: FLECKS, uSize: { value: new THREE.Vector2(w * S, h * S) } },
+      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: this.lean }, uHeath: { value: new THREE.Vector4(this.heath.x0 * S, this.heath.x0 * S, this.heath.wide * S, this.heath.high * S) }, uLate: this.late, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uFresh: this.wu.uFresh, uMarks: { value: this.marks }, uRing: this.wu.uRing, uMelt: FIRES.melt, uAsh: FIRES.ash, uFireNight: FIRES.night, uFleck: FLECKS, uSize: { value: new THREE.Vector2(w * S, h * S) } },
       vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
           // Snow heaped on a boulder or a log (rocks.ts) goes where the camera looks through that: straight away from the eye, behind all else, so no side of it is left standing.
           if (uCut > 0.5 && abs(dot(cover, vec4(1.0)) - 2.7) < 0.8) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); float k = max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); wpp.xyz += (at - uEye) * k * k * (1.0 + 300.0 * k); transformed = wpp.xyz; }`,
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing, uHeath; uniform float uLate; varying vec4 vCover; float gH; float gShade; float gWet, gLeafy; float gCover; float gIced = 0.0; float gMelt = 0.0; float gBare = 1.0; float gCalm = 1.0; float gOpen = 1.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND} ${FLECK_GROUND} ${HEATH_GROUND}
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow, uFresh; uniform vec4 uRing, uHeath; uniform float uLate; varying vec4 vCover; float gH; float gShade; float gWet, gLeafy; float gCover; float gIced = 0.0; float gMelt = 0.0; float gBare = 1.0; float gCalm = 1.0; float gOpen = 1.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND} ${FLECK_GROUND} ${HEATH_GROUND}
         vec2 gDx, gDy; float gBluff = 0.0; // (where which side it's painted from changes, how fast the picture goes by can't be told from the dot next to it)
         vec4 cov(sampler2D t, vec2 p, float w, float size) { return w > 0.01 ? gBluff > 0.0 ? textureGrad(t, p, gDx * size, gDy * size) : texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
@@ -582,14 +584,14 @@ export class Land {
         cover *= 1.0 - mix(bare, smoothstep(0.44 - 0.2 * far, 0.66 + 0.008 * dist, bare + (0.43 - c.a) * 1.6 + (g1 - 0.5) * (0.7 + 1.6 * far)), w.z); // (a rock face holds only what lodges on its small steps: here some and there none, never a thin white all over)
         cover *= smoothstep(-0.06, 0.1, vWP.y) * (1.0 - smoothstep(0.55, 0.9, brook) * smoothstep(0.6, 0.35, uSnow));
         cover *= 1.0 - mk.b * 0.55 * (1.0 - smoothstep(0.7, 1.0, uSnow) * 0.6); cover = max(cover, heap * smoothstep(0.02, 0.2, uSnow));
-        snow = vec3(0.92, 0.94, 0.975) * (0.90 + 0.10 * g2 + 0.12 * (fr.a - 0.5) + 0.12 * (fr.r - 0.5));
+        float blown0 = 1.0 - 0.7 * uFresh; snow = vec3(0.92, 0.94, 0.975) * (0.90 + 0.10 * g2 + blown0 * (0.12 * (fr.a - 0.5) + 0.12 * (fr.r - 0.5)) + 0.04 * uFresh);
         // The light falls on one side of the drifts and ripples and not the other: at their own size, again smaller and lying another way, and finest by
         // your feet. Under the trees there are fewer ripples, but clods have dropped from the boughs.
         gDrift = fr.gb * (1.0 - 0.3 * gShade); vec3 face = cross(dFdx(vWP), dFdy(vWP)); float hang = sum > 1.5 && sum < 3.5 ? smoothstep(0.80, 0.92, n.y) * smoothstep(0.32, 0.62, abs(face.y) / max(length(face), 1e-9)) : 0.12 + 0.88 * smoothstep(0.58, 0.80, n.y); // (down the side of a cap or a bank they'd be drawn out in streaks: what lies so steep has slumped smooth)
         if (uSheen > 0.5 && dist < 45.0) {
           const mat2 turn = mat2(0.80, 0.60, -0.60, 0.80);
           vec4 f2 = texture2D(uDrift, turn * vWP.xz * 0.31);
-          gDrift += f2.gb * turn * (0.7 + 1.5 * gShade) * (1.0 - smoothstep(18.0, 45.0, dist)); snow *= 0.94 + 0.12 * f2.a * hang + 0.06 * (1.0 - hang);
+          gDrift += f2.gb * turn * (0.7 + 1.5 * gShade) * (1.0 - smoothstep(18.0, 45.0, dist)); snow *= mix(1.0, 0.94 + 0.12 * f2.a * hang + 0.06 * (1.0 - hang), blown0);
           if (dist < 12.0) gDrift += texture2D(uDrift, vWP.zx * 1.07 + 0.37).bg * 0.6 * (1.0 - smoothstep(5.0, 12.0, dist));
           if (gShade > 0.2 && dist < 14.0) { // small and soft, several together: anything bigger or crisper would be taken for a print
             vec2 at = vWP.xz * 8.3 + (f2.a - 0.5) * 1.6, c = floor(at), k = vec2(c.x * 0.7317 + c.y * 0.1391, c.y * 0.6173 - c.x * 0.2171); float a = h21(k), b = h21(k + 19.7);
@@ -597,9 +599,13 @@ export class Land {
             gDrift -= at / max(r, 0.001) * lump * min(1.0, e) * 0.5; snow *= 1.0 + 0.05 * lump;
           }
         }
-        gDrift *= smoothstep(0.3, 0.8, uSnow) * (1.0 - smoothstep(40.0, 70.0, dist)) * hang;
+        gDrift *= smoothstep(0.3, 0.8, uSnow) * (1.0 - smoothstep(40.0, 70.0, dist)) * hang * (1.0 - 0.4 * uFresh);
         // Needles and bark dropped on it under the trees.
-        snow = mix(snow, vec3(0.16, 0.13, 0.09), gShade * 0.55 * smoothstep(0.6, 0.85, a.a * step(0.01, vCover.x)) * (1.0 - far));
+        // (The ground's own leaves, as big as they are there, showed through as soft dark smudges. Crumbs are small and sharp, and gone in a tint a few strides off.)
+        if (gShade > 0.02 && vCover.x > 0.01 && far < 1.0) {
+          float fine = uSheen > 0.5 ? 1.0 - smoothstep(6.0, 13.0, dist) : 0.0, bit = 0.06; if (fine > 0.0) bit = mix(bit, smoothstep(0.70, 0.78, texture2D(uLitter, mat2(0.80, 0.60, -0.60, 0.80) * vWP.xz * 1.9).a) * smoothstep(0.35, 0.7, g1), fine);
+          snow = mix(snow, vec3(0.16, 0.13, 0.09), gShade * 0.7 * bit * (1.0 - far) * (1.0 - 0.85 * uFresh));
+        }
         // #172: a packed path is trodden down into it, with soft uneven edges for the light to catch.
         float lean = (g2 - 0.5) * 0.35, packed = max(mk.r, ring), trod = smoothstep(0.25, 0.62, packed + lean);
         if (packed > 0.01 && dist < 30.0) {
