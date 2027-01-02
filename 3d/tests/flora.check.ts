@@ -102,7 +102,7 @@ describe('the Blender plants', () => {
     expect([...kinds].sort()).toEqual([0, 1, 2, 3]);
   });
   it('a low cushion or mat stays low, within its metre, its rim on the ground, and looks at its own squares of the picture', () => {
-    for (const [top, side, high, heads, sides, tall] of [[LOW.moss, [LOW.moss, 1], 0.12, 9, 0, 1.5], [LOW.lichen, [LOW.lichenSide, 0.52], 0.15, 17, 22, 0.75], [LOW.red, [LOW.redSide, 0.66], 0.055, 4, 46, 2.7], [LOW.crow, [LOW.crowSide, 0.62], 0.05, 5, 46, 2.3]] as const) {
+    for (const [top, side, high, heads, sides, tall] of [[LOW.moss, [LOW.moss, 1], 0.12, 9, 0, 1.5], [LOW.lichen, [LOW.lichenSide, 0.5], 0.06, 7, 46, 1.9], [LOW.red, [LOW.redSide, 0.66], 0.055, 4, 46, 2.7], [LOW.crow, [LOW.crowSide, 0.62], 0.05, 5, 46, 2.3]] as const) {
       const g = cushion(top, side, high, heads, sides, tall), at = g.attributes.position, uv = g.attributes.uv, n = g.attributes.normal, runs = g.userData.runs as [number, number][], used = new Set<number>(), ix = g.index!.array;
       for (let i = 0; i < at.count; i++) { expect(Math.hypot(at.getX(i), at.getZ(i))).toBeLessThan(0.66); expect(at.getY(i)).toBeGreaterThan(-0.06); expect(at.getY(i)).toBeLessThan(high * (1.3 + tall * 1.3)); expect(n.getY(i), 'lit from above').toBeGreaterThan(0.1); }
       for (let i = 0; i < ix.length; i += 3) used.add(Math.floor((uv.getX(ix[i]) + uv.getX(ix[i + 1]) + uv.getX(ix[i + 2])) / 3 * 4) + 4 * Math.floor((uv.getY(ix[i]) + uv.getY(ix[i + 1]) + uv.getY(ix[i + 2])) / 3 * 2));

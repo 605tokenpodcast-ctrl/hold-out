@@ -10,25 +10,30 @@ def coral(r, h, at, way, l, c, thick, n=4):
         h.stems(p, q, thick * (0.78 ** k), thick * (0.78 ** (k + 1)), c[0] * (1 - f) + c[1] * f * r.uniform(0.9, 1.08, (m, 1)))
         j = np.repeat(np.arange(m), 3 if k in (1, n - 1) else 2); p = q[j]; d = unit(d[j] + r.normal(0, 0.62, (len(j), 3)) * [1, 1, 1])
     e = p + d * (l * 0.16); h.stems(p, e, thick * 0.34, thick * 0.16, c[1] * 1.04)
-def disc(r, n, most=0.47, wave=5, open_=1.0):
-    """Places all over a round patch whose edge wanders. It thins toward its edge, and the ground shows through it here and there."""
-    a, q = r.uniform(0, 2 * np.pi, n), np.sqrt(r.uniform(0, 1, n)); f = r.uniform(0, 6.28, 3); x, y = q * np.cos(a), q * np.sin(a); gap = np.sin(x * 11 + f[0]) * np.sin(y * 12 + f[1]) * 0.6 + np.sin(x * 23 + f[2]) * np.sin(y * 21 + f[0]) * 0.4; keep = gap * open_ + r.normal(0, 0.28, n) < 1.05 - 1.3 * q ** 2.2 * open_; a, q = a[keep], q[keep]; edge = most * (0.86 + 0.07 * np.sin(2 * a + f[0]) + 0.06 * np.sin(wave * a + f[1]) + 0.04 * np.sin(9 * a + f[2])); return np.stack([np.cos(a), np.sin(a)], 1) * (q * edge)[:, None], q
+def disc(r, n, most=0.47, wave=5, open_=1.0, fray=0):
+    """Places all over a round patch whose edge wanders. It thins toward its edge, and the ground shows through it here and there. `fray`: the outer part of it comes apart into single shoots, that share of them left out at the very edge."""
+    a, q = r.uniform(0, 2 * np.pi, n), np.sqrt(r.uniform(0, 1, n)); f = r.uniform(0, 6.28, 3); x, y = q * np.cos(a), q * np.sin(a); gap = np.sin(x * 11 + f[0]) * np.sin(y * 12 + f[1]) * 0.6 + np.sin(x * 23 + f[2]) * np.sin(y * 21 + f[0]) * 0.4; keep = gap * open_ + r.normal(0, 0.28, n) < 1.05 - 1.3 * q ** 2.2 * open_; a, q = a[keep], q[keep]
+    if fray: e = np.clip((q - 0.50) / 0.50, 0, 1); keep = r.random(len(q)) > fray * e * e * (3 - 2 * e); a, q = a[keep], q[keep]
+    edge = most * (0.86 + 0.07 * np.sin(2 * a + f[0]) + 0.06 * np.sin(wave * a + f[1]) + 0.04 * np.sin(9 * a + f[2])); return np.stack([np.cos(a), np.sin(a)], 1) * (q * edge)[:, None], q
 LICHEN = (rgb('#a39c84'), rgb('#ece5cb'))
 def lichen_top(seed):
-    r = np.random.default_rng(seed); h = Heap(); p, q = disc(r, 1500, 0.45); lump = 0.05 * np.sin(p[:, 0] * 23 + 1) * np.sin(p[:, 1] * 19) + 0.03 * np.sin(p[:, 0] * 41) * np.sin(p[:, 1] * 37 + 2); z = 0.16 * (1 - q ** 3) + lump
-    coral(r, h, np.c_[p, z - 0.1], np.c_[p * 0.9 + r.normal(0, 0.25, p.shape), np.full(len(p), 0.8)], 0.050, LICHEN, 0.0062); return deep(h, 0.22)
+    """Reindeer lichen from above: small tufts run together, holes between them, and single stalks out at the edge."""
+    r = np.random.default_rng(seed); h = Heap(); p, q = disc(r, 2100, 0.43, fray=0.95); c = r.uniform(-0.46, 0.46, (60, 2)); own = np.hypot(*(p[:, None] - c[None]).transpose(2, 0, 1)).min(1); on = own < 0.062; p, q, own = p[on], q[on], own[on]; z = 0.10 * (1 - q ** 2) + 0.09 * (1 - (own / 0.062) ** 2)
+    coral(r, h, np.c_[p, z - 0.1], np.c_[p * 0.9 + r.normal(0, 0.45, p.shape), np.full(len(p), 0.7)], 0.046, LICHEN, 0.0066); return deep(h, 0.10)
 def lichen_side(seed):
-    r = np.random.default_rng(seed); h = Heap(); n = 620; x = r.uniform(-0.44, 0.44, n); top = 0.50 * np.sqrt(np.clip(1 - (x / 0.49) ** 2, 0.05, 1)) * (0.82 + 0.18 * np.sin(x * 31 + 1)); y = top * np.sqrt(r.uniform(0.0, 1, n)) * 0.78
-    coral(r, h, np.c_[x, y, r.uniform(-0.1, 0.1, n)], np.c_[x * 1.2 + r.normal(0, 0.3, n), 0.8 + 0 * x, r.normal(0, 0.3, n)], 0.052, LICHEN, 0.0062); return deep(h, 0.45)
-REDS = A([rgb(c) for c in ('#963027', '#7a2a2b', '#a5443a', '#63343a', '#9a4527', '#7c5038', '#66602f')]); EGG = [0.10, 0.42, 0.78, 1.0, 0.92, 0.5]
+    """And from the side: one stalk beside the next, each forked and forked again like a small bare tree, its ends hanging over."""
+    r = np.random.default_rng(seed); h = Heap(); n = 30; x = np.linspace(-0.40, 0.40, n) + r.normal(0, 0.012, n); tall = 0.20 * r.uniform(0.6, 1.1, n) * np.sqrt(np.clip(1 - (x / 0.47) ** 2, 0.1, 1))
+    for i in range(n): coral(r, h, [[x[i], 0, r.normal(0, 0.05)]], [[x[i] * 0.6 + r.normal(0, 0.3), 1, r.normal(0, 0.2)]], tall[i], LICHEN, 0.0105, 5)
+    return deep(h, 0.45)
+REDS = A([rgb(c) for c in ('#963027', '#7a2a2b', '#a5443a', '#63343a', '#9a4527', '#7c5038', '#5e5230', '#41451f')]); EGG = [0.10, 0.42, 0.78, 1.0, 0.92, 0.5]
 def rosette(r, h, p, z, size, n, col, lift=0.55):
     """Leaves round one shoot, broad toward their ends, the veins sunk."""
     m = len(p); j = np.repeat(np.arange(m), n); a = np.tile(np.arange(n) * 2.4, m) + np.repeat(r.uniform(0, 6.28, m), n) + r.normal(0, 0.2, m * n); up = np.repeat(r.uniform(lift * 0.5, lift * 1.4, m), n); d = np.stack([np.cos(a), np.sin(a), up], 1); k = len(j)
     h.leaves(np.c_[p, z][j], d, np.stack([-np.cos(a) * up, -np.sin(a) * up, np.ones(k)], 1) + r.normal(0, 0.22, (k, 3)), np.repeat(size, n) * r.uniform(0.75, 1.15, k), 0.36, spread(r, col[j], 0.24), EGG, curl=r.uniform(0.05, 0.45, k), fold=0.22, edge=(np.where(r.random(k) < 0.35, r.uniform(0.2, 0.7, k), 0), rgb('#4b1a1c')))
 def red_top(seed):
-    r = np.random.default_rng(seed); h = Heap(); p, q = disc(r, 1300, wave=7); n = len(p); t = r.choice(7, n, p=(0.28, 0.16, 0.2, 0.12, 0.12, 0.07, 0.05)); patch = np.sin(p[:, 0] * 9 + 2) * np.sin(p[:, 1] * 8 + 1) > 0
-    rosette(r, h, p[patch], (0.10 * (1 - q ** 2) + r.uniform(0, 0.05, n))[patch], np.full(patch.sum(), 0.056), 5, REDS[t[patch]]); b = ~patch; s, _ = disc(r, 2200, wave=7); s = s[~(np.sin(s[:, 0] * 9 + 2) * np.sin(s[:, 1] * 8 + 1) > 0.15)]
-    rosette(r, h, s, 0.06 + r.uniform(0, 0.10, len(s)), np.full(len(s), 0.031), 5, REDS[r.choice(7, len(s), p=(0.14, 0.2, 0.2, 0.24, 0.06, 0.1, 0.06))], 0.9); return deep(h, 0.30)
+    r = np.random.default_rng(seed); h = Heap(); p, q = disc(r, 1500, wave=7, fray=0.92); n = len(p); t = r.choice(8, n, p=(0.22, 0.15, 0.15, 0.13, 0.08, 0.06, 0.09, 0.12)); patch = np.sin(p[:, 0] * 9 + 2) * np.sin(p[:, 1] * 8 + 1) > 0
+    rosette(r, h, p[patch], (0.10 * (1 - q ** 2) + r.uniform(0, 0.05, n))[patch], np.full(patch.sum(), 0.056), 5, REDS[t[patch]]); b = ~patch; s, _ = disc(r, 2500, wave=7, fray=0.92); s = s[~(np.sin(s[:, 0] * 9 + 2) * np.sin(s[:, 1] * 8 + 1) > 0.15)]
+    rosette(r, h, s, 0.06 + r.uniform(0, 0.10, len(s)), np.full(len(s), 0.031), 5, REDS[r.choice(8, len(s), p=(0.12, 0.19, 0.16, 0.22, 0.05, 0.08, 0.08, 0.10))], 0.9); return deep(h, 0.30)
 def red_side(seed):
     r = np.random.default_rng(seed); h = Heap(); P, D = [], []
     for x in np.linspace(-0.38, 0.38, 24): q = wander(r, (x + r.normal(0, 0.02), 0, r.normal(0, 0.06)), (x * 0.9 + r.normal(0, 0.25), 1, r.normal(0, 0.2)), 0.62 * np.sqrt(1 - (x / 0.48) ** 2) * r.uniform(0.6, 1.05), 9, 0.16); path(h, q, 0.005, 0.0024, rgb('#4b352f')); P.append(q[2:]); D.append(np.gradient(q, axis=0)[2:])
@@ -37,7 +42,7 @@ def red_side(seed):
 GREEN = (rgb('#2c3a14'), rgb('#77813a'), rgb('#a39c52'))
 def moss_top(seed):
     """Feather moss: each shoot lies out flat and branches like a little frond, one over another."""
-    r = np.random.default_rng(seed); h = Heap(); p, q = disc(r, 4200); n = len(p); a = np.arctan2(p[:, 1], p[:, 0]) + r.normal(0, 1.5, n); z = 0.12 * (1 - q ** 2.5) + 0.03 * np.sin(p[:, 0] * 21) * np.sin(p[:, 1] * 17) + r.uniform(0, 0.07, n); l = r.uniform(0.022, 0.048, n); d = np.stack([np.cos(a), np.sin(a), r.uniform(0.2, 1.3, n)], 1); m = 7; t = np.linspace(0.05, 1, m); j = np.repeat(np.arange(n), m); u = np.tile(t, n)[:, None]; at = np.c_[p, z][j] + unit(d)[j] * (l[j][:, None] * u); tone = r.uniform(0.75, 1.15, n)[j][:, None]
+    r = np.random.default_rng(seed); h = Heap(); p, q = disc(r, 4800, fray=0.94); n = len(p); a = np.arctan2(p[:, 1], p[:, 0]) + r.normal(0, 1.5, n); z = 0.12 * (1 - q ** 2.5) + 0.03 * np.sin(p[:, 0] * 21) * np.sin(p[:, 1] * 17) + r.uniform(0, 0.07, n); l = r.uniform(0.022, 0.048, n); d = np.stack([np.cos(a), np.sin(a), r.uniform(0.2, 1.3, n)], 1); m = 7; t = np.linspace(0.05, 1, m); j = np.repeat(np.arange(n), m); u = np.tile(t, n)[:, None]; at = np.c_[p, z][j] + unit(d)[j] * (l[j][:, None] * u); tone = r.uniform(0.75, 1.15, n)[j][:, None] * np.where((r.random(n) < 0.12 + 0.35 * q ** 3)[j][:, None], A([[1.35, 0.92, 0.72]]), 1)
     for s in (-1, 1): b = a[j] + s * 0.95; h.leaves(at, np.stack([np.cos(b), np.sin(b), 0.2 + 0 * b], 1), np.tile(Z, (n * m, 1)), (l[j] * (0.50 - 0.34 * u[:, 0])), 0.17, (GREEN[1] * (1 - u) + GREEN[2] * u) * tone * np.clip(0.30 + 12 * (at[:, 2:] - z[j][:, None] + 0.07 * r.random(n)[j][:, None] - 0.01), 0.25, 1.1), [0.5, 1, 0.8, 0.1], fold=0.3)
     return deep(h, 0.30)
 def crow_top(seed):

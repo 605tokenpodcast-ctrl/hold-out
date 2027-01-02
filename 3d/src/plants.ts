@@ -299,7 +299,7 @@ export class Plants {
     this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.low, 600), small(fern, M.frond, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.cobble, 700));
     this.smallLow.unshift(far(grass, M.turf, 2600), far(moss, M.low, 600), far(fern, M.frond, 700), sapling && far(sapling, young, 420), far(stones, M.cobble, 700));
     this.more = this.small.length;
-    const lichen = cushion(LOW.lichen, [LOW.lichenSide, 0.52], 0.15, 17, 22, 0.75), lingon = lingonberry(), weed = fireweed(), leaves = fallenLeaves();
+    const lichen = cushion(LOW.lichen, [LOW.lichenSide, 0.5], 0.06, 7, 46, 1.9), lingon = lingonberry(), weed = fireweed(), leaves = fallenLeaves();
     for (const [geo, mat, n] of [[upNormals(level(plant('sedge'))), M.turf, 1600], [lichen, M.low, 700], [lingon, M.lingon, 700], [weed, M.fireweed, 260]] as const) { this.small.push(small(geo, mat, n)); this.smallLow.push(geo === lichen || geo === lingon || geo === weed ? far(geo, mat, n) : null); }
     this.small.push(small(leaves, M.lying, LEAF_LOTS)); this.smallLow.push(far(leaves, M.lying, LEAF_LOTS));
     this.small.push(small(shards, M.shard, 500)); this.smallLow.push(far(shards, M.shard, 500));
@@ -924,8 +924,8 @@ export class Plants {
       const grow = this.land.heath.at(x + 0.5, y + 0.5), light = t === Tile.Forest ? 1 - 0.75 * this.land.shade[g.idx(x, y)] / 255 : t === Tile.Bog ? 0.35 : 1, sunk = 1 - 0.9 * ease(0.25, 0.7, snow), deep = 0.01 + 0.14 * snow, late = clamp((g.season - 7) / 8);
       for (let i = 0; i < (DETAIL.least > 1 ? 3 : 8); i++) {
         const q = hashXY(x, y, 1350 + i), p = (q & 255) / 255, lx = x + ((q >>> 8) & 255) / 255, ly = y + ((q >>> 16) & 255) / 255, one = (q >>> 24) / 255, v = 0.8 + 0.4 * ((q >>> 11) & 31) / 31, o = ((q >>> 3) & 31) / 31;
-        const here = 0.5 + 0.5 * Math.sin(lx * 2.3 + 1.9 * Math.sin(ly * 1.7)) * Math.cos(ly * 2.1 - 1.4 * Math.sin(lx * 1.3)), much = light * bare * (0.10 + 2.0 * here ** 4) * (1 - 0.75 * ease(0.1, 0.6, snow)), pale = (t === Tile.Rock ? 0.24 : 0.03) + 0.72 * grow.lichen, red = 0.04 + 0.34 * grow.scrub + 0.10 * grow.crow, dark = 0.03 + 0.55 * grow.crow;
-        if (p < pale * much) { const k = 0.28 + 0.55 * one * one; add(this.more + 1, lx, ly, one * 40, k, k * (0.8 + 0.5 * o) * sunk, 0.02, v * 0.84, v * (0.80 - 0.03 * o), v * (0.68 - 0.14 * o), k * (0.7 + 0.5 * o)); }
+        const here = 0.5 + 0.5 * Math.sin(lx * 2.3 + 1.9 * Math.sin(ly * 1.7)) * Math.cos(ly * 2.1 - 1.4 * Math.sin(lx * 1.3)), much = light * bare * (0.10 + 2.0 * here ** 4) * (1 - 0.75 * ease(0.1, 0.6, snow)), pale = (t === Tile.Rock ? 0.24 : 0.03) + 0.72 * grow.lichen, red = 0.02 + 0.20 * grow.scrub + 0.06 * grow.crow, dark = 0.03 + 0.55 * grow.crow;
+        if (p < pale * much) { const k = 0.34 + 0.42 * one; add(this.more + 1, lx, ly, one * 40, k, k * (0.8 + 0.4 * o) * sunk, 0.01, v * (0.62 - 0.05 * o), v * (0.59 - 0.03 * o), v * (0.47 - 0.09 * o), k * (0.8 + 0.4 * o)); }
         else { // (a mat is two or three patches of it run together; the red ones are wine in one and rust in the next)
           const wine = p > 1 - red * much; if (!wine && !(p > 0.4 && p < 0.4 + dark * much)) continue;
           for (let m = 0; m < 3; m++) {
