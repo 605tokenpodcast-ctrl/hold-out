@@ -35,7 +35,7 @@ const PLAN = {
   birchstump: ['cut', 'bark'].map((n) => ({ name: 'birchstump_' + n, parts: ['', '_shade', '_low'].map((e) => `birchstump_${n}${e}`) })),
   rocks: [['big', 0.2, 0.05], ['mid', 0.25, 0.09], ['small', 0.34, 0.16], ['cobble', 0.32, 0.15]].flatMap(([kind, ...keep]) => [1, 2, 3].map((i) => ({ name: kind + i, keep, parts: [kind + i] }))),
   bow: ['riser', 'limb_up', 'limb_low', 'arrow', 'fork', 'pouch', 'glove_left', 'glove_right'].map((name) => ({ name, turns: name.startsWith('limb'), parts: [name] })),
-  rides: ['plane', 'plane_glass', 'floats', 'skis', 'heli', 'heli_glass', 'rotor', 'tailrotor', 'boat'].map((name) => ({ name, parts: [name] })),
+  rides: ['plane', 'plane_glass', 'prop', 'floats', 'skis', 'ski', 'tailski', 'heli', 'heli_glass', 'rotor', 'tailrotor', 'boat'].map((name) => ({ name, parts: [name] })),
   medic: [{ name: 'headgear', tone: 'medic', keep: [0.5, 0.2], parts: ['helmet', 'goggles', 'chinstrap'] }],
   tools: ['axe', 'hatchet', 'knife', 'saw', 'lash'].map((name) => ({ name, parts: [name] })),
   handtools: ['chisel', 'rod', 'stick', 'whittle', 'radio'].map((name) => ({ name, parts: [name] })),
