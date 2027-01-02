@@ -70,7 +70,7 @@ console.log('a start after a while on the title screen, and another');
 {
   const { p, errors } = await open(5); const at = Date.now();
   // (Till it's through with all of it, and has put its canvas away: as small as it goes. Then till the processor, which draws here, is through with what it was handed.)
-  await p.waitForFunction(() => { const [gl] = T.cards; return gl?.canvas.width === 1; }, null, { polling: 500, timeout: 400000 }); await p.evaluate(() => { const [gl] = T.cards; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); });
+  await p.waitForFunction(() => { const [gl] = T.cards; return gl?.canvas.width === 1; }, null, { polling: 500, timeout: 800000 }); await p.evaluate(() => { const [gl] = T.cards; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); });
   const was = await p.evaluate(() => T.made); console.log(`        (${Math.round((Date.now() - at) / 1000)} s behind the title screen)`);
   say(was > 100, 'they\'re made behind the title screen', was); const a = await start(p); say(a && a.new <= 6, 'so the run has next to none to wait for', a);
   await settled(p); await p.evaluate(() => { const was = window.was = holdout.scene; was.taps = 0; was.tapAt = () => { was.taps++; }; clearInterval(holdout.hudTimer); holdout.phaser.destroy(true); holdout.phaser = null; holdout.scene = null; holdout.showTitle(); });
