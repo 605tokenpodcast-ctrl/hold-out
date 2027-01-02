@@ -17,9 +17,9 @@ describe('creeks', () => {
       for (const [x, y] of tiles(m)) { R.flowAt(x + 0.5, y + 0.5, way); const nx = Math.round(x + way[0]), ny = Math.round(y + way[1]); if (w.tiles[ny * w.w + nx] !== Tile.Creek) continue; all++; if (at(nx, ny) > at(x, y) + 0.02) up++; }
       expect(all).toBeGreaterThan(10); expect(up / all).toBeLessThan(0.06); }
   });
-  it('have banks that join the land round them without a step, and squares cut fine only along them and the shore', () => {
+  it('have banks that join the land round them without a step, and squares cut fine only along them and the shore (and, half as fine, in bogs)', () => {
     for (const { R, w } of maps) { let cut = 0;
-      for (let j = 1; j < w.h * 2 - 1; j++) for (let i = 1; i < w.w * 2 - 1; i++) { if (!R.cuts.has(i, j)) continue; cut++; for (let k = 0; k <= 8; k++) { if (!R.cuts.has(i - 1, j)) expect(Math.abs(R.cuts.point(i, j, 0, k))).toBeLessThan(0.003); if (!R.cuts.has(i + 1, j)) expect(Math.abs(R.cuts.point(i, j, 8, k))).toBeLessThan(0.003); } }
+      for (let j = 1; j < w.h * 2 - 1; j++) for (let i = 1; i < w.w * 2 - 1; i++) { if (!R.cuts.has(i, j)) continue; if (!R.boggy(i, j)) cut++; for (let k = 0; k <= 8; k++) { if (!R.cuts.has(i - 1, j)) expect(Math.abs(R.cuts.point(i, j, 0, k))).toBeLessThan(0.003); if (!R.cuts.has(i + 1, j)) expect(Math.abs(R.cuts.point(i, j, 8, k))).toBeLessThan(0.003); } }
       expect(cut).toBeGreaterThan(50); expect(cut).toBeLessThan(w.w * w.h * 4 * 0.16); }
   });
   it('are drawn where they are: the shape of the ground at every corner, and water where that is under it', () => {

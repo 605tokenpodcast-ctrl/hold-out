@@ -12,6 +12,7 @@ import { DETAIL, groupShape, model, modelReady, ranged } from './models';
 import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
 import { banks, dressBanks, stream, type Squares } from './banks';
+import { Cushions, type Moss } from './bogs';
 import { Stones, creekStones, shoreStones } from './stones';
 import { BODY } from './eye';
 import { Ledges } from './ledges';
@@ -27,6 +28,11 @@ const CHUNK = 16, FINELY = 2; // (and its finely cut squares in so many pieces a
 const GROUND = 5;
 
 export const isLake = (t: number) => t === Tile.Water || t === Tile.Deep;
+
+/** The tiles that have one of these within `r` of them, across and aslant. */
+function about(of: Uint8Array, w: number, h: number, r: number): Uint8Array {
+  const out = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (of[y * w + x]) for (let b = Math.max(0, y - r); b <= Math.min(h - 1, y + r); b++) out.fill(1, b * w + Math.max(0, x - r), b * w + Math.min(w - 1, x + r) + 1); return out;
+}
 
 /** Steps to the nearest tile that passes `is`, up to `max` (8-way). */
 function distance(w: number, h: number, is: (i: number) => boolean, max: number): Float32Array {
@@ -113,7 +119,7 @@ export class Relief {
   /** Which way each creek tile's water runs (x, y), and how fast, 0..1. */
   private flow: Float32Array;
   /** Which tiles are rock that's broken into blocks: none near a creek, a lake or the map's edge, which have a shape of their own there; and those blocks. */
-  private stone: Uint8Array; private ledges: Ledges;
+  private stone: Uint8Array; private peat: Uint8Array; /** Tiles with any of those within so many of them: asked for at every point. */ private byStone: Uint8Array; private byPeat: Uint8Array; private byBrook: Uint8Array; private ledges: Ledges;
   /** The ground's own small shape, finer than its squares: see `carve`. */
   readonly cuts: Cuts;
 
@@ -152,6 +158,10 @@ export class Relief {
     this.stone = new Uint8Array(w * h); for (let y = 3; y < h - 3; y++) for (let x = 3; x < w - 3; x++) {
       const i = y * w + x; let ok = rocky[i] > 0 && toLake[i] >= 6 && !rooted.has(i); for (let b = -4; ok && b < 5; b++) for (let a = -4; ok && a < 5; a++) ok = !this.brook[clamp(y + b, 0, h - 1) * w + clamp(x + a, 0, w - 1)]; this.stone[i] = +ok;
     }
+    // (none near a creek, a lake or broken rock: those squares are cut by other rules)
+    this.peat = new Uint8Array(w * h); const firm = (i: number) => isLake(tiles[i]) || this.brook[i] > 0 || this.stone[i] > 0;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; let ok = tiles[i] === Tile.Bog; for (let b = -4; ok && b < 5; b++) for (let a = -4; ok && a < 5; a++) ok = !firm(clamp(y + b, 0, h - 1) * w + clamp(x + a, 0, w - 1)); this.peat[i] = +ok; }
+    this.cushions = new Cushions(w, h, world.seed | 0, noise); this.byStone = about(this.stone, w, h, 2); this.byPeat = about(this.peat, w, h, 1); this.byBrook = about(this.brook, w, h, 1);
     this.ledges = new Ledges({ height: (x, y) => this.on(this.grid, x, y), slope: (x, y) => this.slope(x, y) }, noise, world.seed | 0);
     this.cuts = new Cuts(w * 2, h * 2, (i, j, out) => this.carve(i, j, out));
     for (const o of world.objects) if (o.type === 'rocks' && this.stony(o.x * 2, o.y * 2)) { const q = hashXY(o.x, o.y, o.id), x = o.x + 0.5 + ((q & 15) / 15 - 0.5) * 0.54, y = o.y + 0.5 + (((q >>> 4) & 15) / 15 - 0.5) * 0.54; this.lies.set(o.y * w + o.x, [x, y, this.ledges.at(x, y)]); } // (where plants.ts puts it)
@@ -232,8 +242,7 @@ export class Relief {
   }
   /** What's cut finer into the half-tile square whose corner is (i, j), if anything: into `out`, metres up at each of its points. */
   private carve(i: number, j: number, out: Float32Array): boolean {
-    const { w, h, brook } = this, tx = i >> 1, ty = j >> 1; let near = false;
-    for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) near ||= tx + a >= 0 && ty + b >= 0 && tx + a < w && ty + b < h && !!brook[(ty + b) * w + tx + a]; const shore = this.lap(i, j, out); if (!near) return shore || this.split(i, j, out); if (!shore) out.fill(0);
+    const near = this.byBrook[(j >> 1) * this.w + (i >> 1)] > 0; const shore = this.lap(i, j, out); if (!near) return shore || this.split(i, j, out) || this.heave(i, j, out); if (!shore) out.fill(0);
     const N = this.bump, way = [0, 0, 0]; let most = shore ? 1 : 0;
     for (let q = 0, k = 0; q <= CUTS; q++) for (let p = 0; p <= CUTS; p++, k++) {
       const x = (i + p / CUTS) / 2, y = (j + q / CUTS) / 2, m = this.inBrook(x, y); if (m < 0.02) continue;
@@ -246,10 +255,22 @@ export class Relief {
     }
     return most > 0.002;
   }
-  /** Whether a square (half tiles) has broken rock in it or close by. */
-  stony(i: number, j: number): boolean {
-    for (let b = -2; b < 3; b++) for (let a = -2; a < 3; a++) { const x = (i >> 1) + a, y = (j >> 1) + b; if (x >= 0 && y >= 0 && x < this.w && y < this.h && this.stone[y * this.w + x]) return true; } return false;
+  /** Whether a square (half tiles) is a bog's, cushions of moss and all (bogs.ts): those are drawn with every other point, which is as fine as they're shaped. */
+  boggy(i: number, j: number): boolean { return this.mossy(i, j) && this.cuts.has(i, j); }
+  private mossy(i: number, j: number): boolean { return this.byPeat[(j >> 1) * this.w + (i >> 1)] > 0; }
+  /** How much of a bog a place is, 0..1: with no edge where its tiles have them. */
+  bog(x: number, y: number): number { return ease(0.40, 0.85, this.sample(this.peat, x, y) + (this.bump.at(x * 0.8 + 17, y * 0.8 + 29) - 0.5) * 0.25); }
+  private cushions: Cushions; private moss: Moss = { up: 0, on: 0, which: 0, wet: 0 };
+  /** What grows there, if it's one; where you've built it has been trodden level, and no water stands there. */
+  mossAt(x: number, y: number): Moss { const [a, b] = this.slope(x, y), m = this.cushions.at(x, y, ease(0.20, 0.10, Math.hypot(a, b)), this.moss), k = this.built.length ? this.rough(x, y) : 1; m.up *= k; m.on *= k; m.wet *= k; return m; }
+  private heave(i: number, j: number, out: Float32Array): boolean {
+    if (!this.mossy(i, j)) return false; let most = 0; const n = CUTS + 1;
+    for (let q = 0; q <= CUTS; q += 2) for (let p = 0; p <= CUTS; p += 2) { const x = (i + p / CUTS) / 2, y = (j + q / CUTS) / 2, m = this.bog(x, y), v = m && m * this.mossAt(x, y).up; out[q * n + p] = v; most = Math.max(most, m); }
+    for (let q = 0; q <= CUTS; q++) for (let p = 0; p <= CUTS; p++) if (p & 1 || q & 1) { const k = q * n + p; out[k] = q & 1 ? p & 1 ? (out[k - n + 1] + out[k + n - 1]) / 2 : (out[k - n] + out[k + n]) / 2 : (out[k - 1] + out[k + 1]) / 2; } // (where its triangles go)
+    return most > 0;
   }
+  /** Whether a square (half tiles) has broken rock in it or close by. */
+  stony(i: number, j: number): boolean { return i >= 0 && j >= 0 && i < this.w * 2 && j < this.h * 2 && this.byStone[(j >> 1) * this.w + (i >> 1)] > 0; }
   /** Where something has been built on it: you chose a level spot, so it's level there. Says which squares that changed. */
   private built: { x: number; y: number; r: number }[] = [];
   /** Where boulders lie on it, each on one block's top: across a step they sank into it, and the snow over them came out in shreds. */
@@ -260,8 +281,8 @@ export class Relief {
   }
   private rough(x: number, y: number): number { let m = 1; for (const b of this.built) { const d = Math.hypot(x - b.x, y - b.y); if (d < b.r + 0.6) m *= ease(b.r, b.r + 0.6, d); } return m; }
   level(list: { x: number; y: number; r: number }[]): [number, number][] {
-    const same = (a: typeof list, b: typeof list) => a.filter((p) => !b.some((q) => q.x === p.x && q.y === p.y && q.r === p.r)), on = list.filter((p) => this.stony(Math.floor(p.x * 2), Math.floor(p.y * 2))), news = [...same(on, this.built), ...same(this.built, on)], out = new Map<number, [number, number]>(); this.built = on;
-    for (const p of news) { const R = p.r + 0.6; for (let j = Math.floor((p.y - R) * 2); j <= (p.y + R) * 2; j++) for (let i = Math.floor((p.x - R) * 2); i <= (p.x + R) * 2; i++) if (this.cuts.has(i, j) && this.stony(i, j)) out.set(j * this.n + i, [i, j]); }
+    const same = (a: typeof list, b: typeof list) => a.filter((p) => !b.some((q) => q.x === p.x && q.y === p.y && q.r === p.r)), on = list.filter((p) => { const i = Math.floor(p.x * 2), j = Math.floor(p.y * 2); return this.stony(i, j) || this.mossy(i, j); }), news = [...same(on, this.built), ...same(this.built, on)], out = new Map<number, [number, number]>(); this.built = on;
+    for (const p of news) { const R = p.r + 0.6; for (let j = Math.floor((p.y - R) * 2); j <= (p.y + R) * 2; j++) for (let i = Math.floor((p.x - R) * 2); i <= (p.x + R) * 2; i++) if (this.cuts.has(i, j) && (this.stony(i, j) || this.mossy(i, j))) out.set(j * this.n + i, [i, j]); }
     for (const [i, j] of out.values()) this.cuts.again(i, j); return [...out.values()];
   }
   /** Bare rock, broken into blocks (ledges.ts). */
@@ -441,14 +462,14 @@ export class Land {
       vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
           // Snow heaped on a boulder or a log (rocks.ts) goes where the camera looks through that: straight away from the eye, behind all else, so no side of it is left standing.
           if (uCut > 0.5 && abs(dot(cover, vec4(1.0)) - 2.7) < 0.8) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); float k = max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); wpp.xyz += (at - uEye) * k * k * (1.0 + 300.0 * k); transformed = wpp.xyz; }`,
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow, uFresh; uniform vec4 uRing, uHeath; uniform float uLate; varying vec4 vCover; float gH; float gShade; float gWet, gLeafy; float gCover; float gIced = 0.0; float gMelt = 0.0; float gBare = 1.0; float gCalm = 1.0; float gOpen = 1.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND} ${FLECK_GROUND} ${HEATH_GROUND}
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow, uFresh; uniform vec4 uRing, uHeath; uniform float uLate; varying vec4 vCover; float gH; float gShade; float gWet, gLeafy; float gCover; float gPool = 0.0; float gIced = 0.0; float gMelt = 0.0; float gBare = 1.0; float gCalm = 1.0; float gOpen = 1.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND} ${FLECK_GROUND} ${HEATH_GROUND}
         vec2 gDx, gDy; float gBluff = 0.0; // (where which side it's painted from changes, how fast the picture goes by can't be told from the dot next to it)
         vec4 cov(sampler2D t, vec2 p, float w, float size) { return w > 0.01 ? gBluff > 0.0 ? textureGrad(t, p, gDx * size, gDy * size) : texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
         float g1 = texture2D(uGrain, vWP.xz * 0.19).r, g2 = texture2D(uGrain, vWP.zx * 0.047 + 0.3).r;
         vec3 n = normalize(vWN);
-        float sum = dot(vCover, vec4(1.0)), brook = clamp(sum - 6.0, 0.0, 1.0), heap = sum > 5.5 ? 0.0 : clamp(sum - 4.0, 0.0, 1.0), sunk = sum < 1.5 ? clamp((sum - 1.0) * 2.5, 0.0, 1.0) : 0.0, steep = sum > 5.5 ? 0.0 : sum > 1.5 && sum < 3.5 ? max(sum - 2.0, 0.0) : smoothstep(0.88, 0.7, n.y) * smoothstep(0.1, 0.0, sunk) * (1.0 - heap); // snow heaped on boulders stays snow however steep it is: it says how steep the ground under it is (rocks.ts); and where moose have trodden it down (yard3d.ts) the sides of that are snow; and so is what the wind has banked up (#277, drifts.ts), all of it
+        float sum = dot(vCover, vec4(1.0)), bog = step(8.5, sum), brook = clamp(sum - 6.0 - 3.0 * bog, 0.0, 1.0), heap = sum > 5.5 ? 0.0 : clamp(sum - 4.0, 0.0, 1.0), sunk = sum < 1.5 ? clamp((sum - 1.0) * 2.5, 0.0, 1.0) : 0.0, steep = sum > 5.5 ? 0.0 : sum > 1.5 && sum < 3.5 ? max(sum - 2.0, 0.0) : smoothstep(0.88, 0.7, n.y) * smoothstep(0.1, 0.0, sunk) * (1.0 - heap); // snow heaped on boulders stays snow however steep it is: it says how steep the ground under it is (rocks.ts); and where moose have trodden it down (yard3d.ts) the sides of that are snow; and so is what the wind has banked up (#277, drifts.ts), all of it
         // Four covers, the one standing higher at each spot winning, so leaves lie on grass and pebbles poke through sand.
         vec2 p = vWP.xz;
         // A slope is too steep to be painted from above: its stones would be drawn out down it like grass. It's painted from the nearest of sixteen ways to the one it faces (way: how that lies on the ground, for the light on each stone), with a ragged edge where two meet.
@@ -474,17 +495,17 @@ export class Land {
           float gap = smoothstep(0.0, 0.07, (0.5 - g1) * 1.1 + (0.5 - texture2D(uGrain, vWP.xz * 0.43 + 0.6).r) * 0.65 + (g2 - 0.5) * 0.35) * (1.0 - smoothstep(20.0, 45.0, dist)) * (1.0 - steep) * w.y;
           w.x += gap * 0.9; w.y -= gap * 0.9; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.070, 0.052, 0.026), gap * 0.9);
         }
-        float mossy = w.x > 0.01 ? smoothstep(0.44, 0.60, g2 * 0.8 + (0.5 - abs(mk.a - 0.45)) * 0.34 + (g1 - 0.5) * 0.25 - mk.b * 0.5 - 0.045) * (1.0 - steep) : 0.0, thick = mossy;
+        float mossy = w.x > 0.01 ? smoothstep(0.44, 0.60, g2 * 0.8 + (0.5 - abs(mk.a - 0.45)) * 0.34 + (g1 - 0.5) * 0.25 - mk.b * 0.5 - 0.045) * (1.0 - steep) : 0.0; mossy = max(mossy, bog * smoothstep(8.6, 9.0, sum) * smoothstep(9.30, 9.12, sum)); float thick = mossy;
         bool plain = dist > (uSheen > 0.5 ? 70.0 : 22.0) && gBluff < 0.5; // from there on a picture is all one colour, and the growth on it (heath.ts) is what you see
         vec3 sx3 = dFdx(vWP), sy3 = dFdy(vWP);
         vec2 onMoss = turned * 1.45, onTurf = turned * 1.55; vec4 a = mossy > 0.99 ? vec4(0.0) : plain ? vec4(0.419, 0.405, 0.376, 0.339) : cov(uLitter, p, w.x, 0.52);
         if (mossy > 0.01) { // it stands a few centimetres up from the litter, which lies in its shade along the edge
           vec4 mo = plain ? vec4(0.439, 0.448, 0.345, 0.433) : texture2D(uMoss, onMoss); float over = clamp((mossy * 2.0 - 1.0 + (mo.a - a.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0); a.rgb *= 1.0 - 0.22 * mossy;
-          a = mossy > 0.99 ? mo : mix(a, mo, over); mossy *= over; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.112, 0.102, 0.036), mossy * w.x);
+          a = mossy > 0.99 ? mo : mix(a, mo, over); mossy *= over; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.112, 0.102, 0.036), mossy * w.x * (1.0 - bog));
         }
         // Reindeer lichen, pale as old bone, and mats of bearberry gone scarlet lie among the moss wherever the trees let light in.
         float bone = 0.0; // (in cushions a foot or so across, on the moss: painted by the grain's own edges it came out as mint-white slivers)
-        if (w.x > 0.01 && mk.a < 0.75) {
+        if (w.x > 0.01 && mk.a < 0.75 && bog < 0.5) {
           float here = w.x * (1.0 - steep) * (1.0 - mk.b) * smoothstep(0.75, 0.35, mk.a), red = here * smoothstep(0.44, 0.34, g1 + (g2 - 0.5) * 0.5);
           bone = here * min(1.0, mossy * 1.3) * smoothstep(0.60, 0.78, vnoise(vWP.xz * 2.3 + 5.0) * 0.75 + vnoise(vWP.xz * 7.1) * 0.25 + (g1 - 0.5) * 0.5);
           diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.20, 0.185, 0.095), 0.7 * bone), vec3(0.17, 0.052, 0.026), 0.6 * red);
@@ -541,7 +562,7 @@ export class Land {
         }
         if (uSheen > 0.5 && dist < 40.0 && w.w > 0.01) gLie += way * ((gBluff > 0.0 ? textureGrad(uLean, vec3(shore, 3.0), gDx * 0.78, gDy * 0.78).rg : textureGrad(uLean, vec3(shore, 3.0), sx3.xz * 0.78, sy3.xz * 0.78).rg) - 0.502) * w.w * 1.7 * (1.0 - smoothstep(14.0, 40.0, dist)), lumps -= d.a * w.w * (1.0 - smoothstep(14.0, 40.0, dist)); // and by each stone of the shore
         // What the open land is covered with (heath.ts): under your feet it only tints the ground's own pictures, and from a few strides off it's what you see.
-        float open = (w.y + w.x * smoothstep(0.85, 0.5, mk.a)) * (1.0 - mk.b); vec2 tuft = vec2(0.5, 0.0); float off = smoothstep(7.0, 20.0, dist) * open;
+        float open = (w.y + w.x * smoothstep(0.85, 0.5, mk.a)) * (1.0 - mk.b) * (1.0 - 0.75 * bog); vec2 tuft = vec2(0.5, 0.0); float off = smoothstep(7.0, 20.0, dist) * open;
         if (open > 0.02 && uSnow < 0.75) {
           vec2 q = (vWP.xz - uHeath.xy) / uHeath.zw; vec4 he = vec4(texture(uLean, vec3(q, 4.0)).rg, texture(uLean, vec3(q, 5.0)).rg);
           float g3 = plain && uSheen < 0.5 ? 0.0 : texture2D(uGrain, vWP.zx * 0.67 + 0.1).r - 0.5, a1 = g1 - 0.5, a2 = g2 - 0.5;
@@ -573,7 +594,8 @@ export class Land {
         diffuseColor.rgb *= 1.0 - 0.56 * wet;
         // #171: how far up the small waves have just wetted it, for its shine.
         gWet = smoothstep(0.17 + 0.05 * sin(uTime * 0.6 + vWP.x * 0.35 + vWP.z * 0.28) + 0.05 * (g1 - 0.5), 0.03, vWP.y) * smoothstep(-0.10, 0.0, vWP.y);
-        gWet = max(gWet, smoothstep(0.1, 0.5, brook) * smoothstep(0.95, 0.75, brook)); diffuseColor.rgb *= 1.0 - 0.42 * gWet;
+        gWet = max(gWet, (1.0 - 0.7 * bog) * smoothstep(0.1, 0.5, brook) * smoothstep(0.95, 0.75, brook)); diffuseColor.rgb *= 1.0 - 0.42 * gWet;
+        float pool = bog * smoothstep(0.40, 0.56, brook + (0.35 - gH) * 0.35 + (g1 - 0.5) * 0.2); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.010, 0.008, 0.005), 0.9 * pool); gLie *= 1.0 - pool; // (a bog's water: black, and still)
         gShade = mk.a * smoothstep(0.0, 0.3, vWP.y);
         float cover = 0.0; vec3 snow = vec3(0.0);
         // Snow settles in the hollows first, last on steep and under-the-trees ground.
@@ -669,15 +691,15 @@ export class Land {
         // #170: rain darkens the open ground and stands in its low spots.
         diffuseColor.rgb *= 1.0 - 0.4 * uRained * (1.0 - cover) * (1.0 - wet);
         gWet = max(gWet, uRained * (0.25 + 0.6 * smoothstep(0.55, 0.3, g2)) * smoothstep(-0.05, 0.05, vWP.y));
-        gCover = cover * (1.0 - 0.6 * ash); gLeafy = w.x; gWet = max(gWet, 0.35 * gMelt) * (1.0 - cover) * (0.12 + 0.33 * (w.z + w.w) + 0.45 * w.x * (1.0 - mossy)); // rock, stones and fallen leaves shine, grass and moss hardly
+        gCover = cover * (1.0 - 0.6 * ash); gLeafy = w.x; gWet = max(gWet, 0.35 * gMelt) * (1.0 - cover) * (0.12 + 0.33 * (w.z + w.w) + 0.45 * w.x * (1.0 - mossy)); gPool = pool * (1.0 - cover); gWet *= 1.0 - gPool; // rock, stones and fallen leaves shine, grass and moss hardly
         gH = mix(lumps, 0.75, cover); gLie = gLie * (1.0 - cover) + gDrift + gSlab * (1.0 - 0.7 * cover);
       }`,
       // The covers' relief is in their pictures (gLie). (Never from how gH differs from dot to dot: that comes two dots square, as dark specks along every leaf.)
-      bump: `normal = normalize(normal - (viewMatrix * vec4(gLie.x, 0.0, gLie.y, 0.0)).xyz);`,
+      bump: `normal = normalize(mix(normal - (viewMatrix * vec4(gLie.x, 0.0, gLie.y, 0.0)).xyz, viewMatrix[1].xyz, gPool));`,
       // The sky is brightest round the sun, so even in the shade a hollow or a drift in the snow has a light side and a dark one.
       // (What's down in a hole has no side of its own, but it's no lighter for that than the slope it's in.)
       glow: `if (gCover > 0.02) outgoingLight *= 1.0 + 0.75 * gCover * mix(min(dot(normalize(vWN).xz, uSunD.xz), 0.0), dot((vec4(normal, 0.0) * viewMatrix).xz, uSunD.xz), gOpen);
-      if (gWet > 0.01 || gCover > 0.4 || gIced > 0.01) {
+      if (gWet > 0.01 || gPool > 0.01 || gCover > 0.4 || gIced > 0.01) {
         vec3 to = uEye - vWP; float d = length(to); to /= d; vec3 halfway = normalize(to + uSunD);
         float sunny = smoothstep(0.0, 0.06, dot(reflectedLight.directDiffuse, vec3(0.33))); // none in the shade
         // Nor in your headlamp's light, which is no sun: lit up like one, snow a stride in front of you burned out to a blank white disc.
@@ -690,6 +712,11 @@ export class Land {
           // (Fallen leaves lie every way, so from no side are they one mirror; and under trees it's the crowns that are mirrored, not the sky: bare wet litter shone at a slant as white as snow.)
           vec3 n = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float slant = 1.0 - max(0.0, dot(n, to)); slant = mix(slant, min(slant, 0.72), gLeafy);
           outgoingLight += gWet * (mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.5) * vOverhead * vOverhead * (0.006 + (0.2 + 0.35 * uRained) * pow(slant, 4.0)) * (0.3 + 1.4 * gH) + uSunC * sunny * 0.8 * pow(max(0.0, dot(n, halfway)), 48.0));
+        }
+        // A bog's pool holds the trees round it upside down, and over them the sky.
+        if (gPool > 0.01) {
+          vec2 away = -normalize(to.xz + 1e-4), tree = (vWP.xz + away * 9.0) * 0.13; float top = 0.12 + 0.75 * textureLod(uGrain, tree, 5.0).r + 0.16 * (textureLod(uGrain, tree * 2.7, 5.0).r - 0.5), f = 1.0 - to.y; f *= f * f * f * f;
+          outgoingLight += gPool * ((0.02 + 0.9 * f) * uSkyC * mix(vec3(0.07, 0.085, 0.05), vec3(1.0), smoothstep(top - 0.05, top + 0.07, to.y)) + uSunC * sunny * pow(max(0.0, halfway.y), 900.0));
         }
         // Ice on the snow: the sky at a slant, and a broad road of light toward the sun or the moon.
         if (gIced > 0.01) {
@@ -1050,7 +1077,17 @@ export class Land {
   /** What `corner` tells, for each point of a finely cut square, row by row. False if it's no such square. */
   points(s: number, out: Float32Array): boolean {
     const at = this.cutOf(s); if (!at) return false; const { position: p, normal: n, cover: v, color: c } = at.g.attributes, N = CUTS, ix = this.holes.get(s)?.[0] ?? (at.g.index!.array as Uint32Array).subarray(...at.runs[0]);
+    if (ix.length < N * N * 6) return this.between(at.g, ix, out);
     for (let b = 0; b <= N; b++) for (let a = 0; a <= N; a++) { const k = ix[(Math.min(b, N - 1) * N + Math.min(a, N - 1)) * 6 + (b === N ? (a === N ? 5 : 1) : a === N ? 2 : 0)], o = (b * (N + 1) + a) * 12; out[o] = p.getY(k); for (let q = 0; q < 3; q++) { out[o + 1 + q] = n.array[k * 3 + q]; out[o + 8 + q] = c.array[k * 3 + q]; } for (let q = 0; q < 4; q++) out[o + 4 + q] = v.array[k * 4 + q]; out[o + 11] = 0; } return true;
+  }
+  /** The same of a square drawn with every other point: those between lie on its triangles. */
+  private between(g: THREE.BufferGeometry, ix: Uint32Array, out: Float32Array): boolean {
+    const { position: p, normal: n, cover: v, color: c } = g.attributes, N = CUTS, E = N / 2;
+    for (let b = 0; b <= N; b++) for (let a = 0; a <= N; a++) {
+      const i = Math.min(E - 1, a >> 1), j = Math.min(E - 1, b >> 1), q = (j * E + i) * 6, x = a / 2 - i, y = b / 2 - j, k = [ix[q], ix[q + 2], ix[q + 1], ix[q + 5]], w = x + y <= 1 ? [1 - x - y, x, y, 0] : [0, 1 - y, 1 - x, x + y - 1], o = (b * (N + 1) + a) * 12;
+      out.fill(0, o, o + 12); for (let t = 0; t < 4; t++) if (w[t]) { out[o] += p.getY(k[t]) * w[t]; for (let z = 0; z < 3; z++) { out[o + 1 + z] += n.array[k[t] * 3 + z] * w[t]; out[o + 8 + z] += c.array[k[t] * 3 + z] * w[t]; } for (let z = 0; z < 4; z++) out[o + 4 + z] += v.array[k[t] * 4 + z] * w[t]; }
+    }
+    return true;
   }
   /** Squares somebody else draws now; of those cut finely, the corners they'd have here. */
   private holes = new Map<number, Uint32Array[] | null>();
@@ -1243,7 +1280,7 @@ export class Land {
 
   /** How much higher (or lower) a body goes there than the ground right under it, metres: over a step in rock you rise as you come to it, and don't jump at its edge. */
   eased(x: number, y: number): number {
-    const R = this.relief; if (!R.stony(Math.floor(x * 2), Math.floor(y * 2))) return 0; const here = R.cuts.at(x, y); let sum = here;
+    const R = this.relief, i = Math.floor(x * 2), j = Math.floor(y * 2); if (!R.stony(i, j) && !R.boggy(i, j)) return 0; const here = R.cuts.at(x, y); let sum = here;
     for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, r = k & 1 ? 0.2 : 0.1; sum += R.cuts.at(x + Math.cos(a) * r, y + Math.sin(a) * r); } return sum / 17 - here;
   }
 

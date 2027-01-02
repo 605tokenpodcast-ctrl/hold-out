@@ -894,7 +894,11 @@ export class Plants {
       if (near.length && kind !== 4 && kind !== 5 && !(this.more && (kind === this.more + 4 || kind === this.more + 5)) && near.some((c) => (c.low === 'all' || c.low && (kind === 3 || this.brush(kind))) && Math.hypot(c.x - x * S, c.z - y * S) < c.r)) { sx *= 0.8; sz *= 0.8; sy *= 0.42; } // grazed down
       this.q.setFromAxisAngle(this.up, turn);
       if (kind === 4 || this.more && (kind === 1 || kind === this.more + 1 || kind > this.more + 10 || kind >= this.more + 4 && kind <= this.more + 8)) { const R = this.land.relief, e = 0.25; this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set(R.at(x - e, y) - R.at(x + e, y), 4 * e * S / 2, R.at(x, y - e) - R.at(x, y + e)).normalize())); }
-      this.m.compose(this.p.set(x * S, this.land.relief.at(x, y) - sink, y * S), this.q, this.sc.set(sx, sy, sz));
+      let up = this.land.relief.at(x, y); if (this.land.relief.boggy(Math.floor(x * 2), Math.floor(y * 2))) { const R = this.land.relief;
+        // In its pools little stands: sedge here and there, few stems close together. (A tuft is blades round an empty middle, which shows on water.)
+        if (!this.brush(kind) && kind !== 4 && kind !== 5 && R.mossAt(x, y).wet > 0.4) { if (kind !== 0 && kind !== this.more + 10 || Math.abs(turn * 97) % 1 > 0.45) return; sx *= 0.34; sz *= 0.34; sy *= 1.15; }
+        const e = Math.min(0.2, 0.17 * sx); up = Math.min(up, R.at(x - e, y), R.at(x + e, y), R.at(x, y - e), R.at(x, y + e)); } // (a tuft as wide as that on a cushion of moss no wider stood on air all round its edge)
+      this.m.compose(this.p.set(x * S, up - sink, y * S), this.q, this.sc.set(sx, sy, sz));
       mats[kind].push(...this.m.elements); cols[kind].push(r, gr, b);
     };
     for (let y = y0; y < y0 + 4; y++) for (let x = x0; x < x0 + 4; x++) {
@@ -960,7 +964,7 @@ export class Plants {
       }
       if (this.more) this.undergrowth(x, y, t, lush, snow, add);
     }
-    const k = y0 / 4 * 1000 + x0 / 4; if (heaps.length) this.heaps.set(k, moundsOn(this.land.relief, heaps)); else this.heaps.delete(k);
+    const k = y0 / 4 * 1000 + x0 / 4; const lie = heaps.filter((m) => !this.land.relief.boggy(Math.floor(m.x * 2), Math.floor(m.y * 2))); if (lie.length) this.heaps.set(k, moundsOn(this.land.relief, lie)); else this.heaps.delete(k); // (a bog's cushions are humps enough, and one laid over them would cut through)
     return mats.map((m, i) => Float32Array.from([...m, ...cols[i]]));
   }
 
