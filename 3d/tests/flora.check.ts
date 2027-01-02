@@ -7,7 +7,7 @@ vi.mock('../src/models', async (real) => {
   const m = await real<typeof import('../src/models')>(), read = (n: string) => m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url)))), kept = { flora: read('flora'), spruce: read('spruce'), wild: read('wild') };
   return { ...m, model: (n: 'flora' | 'wild' | 'spruce') => kept[n] };
 });
-const { LOW, REED_SNOW, SQUARE, cushion, ferns, redBerries, floraMats, fallenLeaves, fireweed, birchCrown, leaved, level, drift, lingonberry, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
+const { LOW, REED_SNOW, SQUARE, cushion, ferns, redBerries, floraMats, fallenLeaves, fireweed, birchCrown, leaved, skirted, level, drift, lingonberry, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
 
 /** Which squares of the picture a shape's triangles look at, by their middles (their edges lie right on a square's). */
 const squares = (g: THREE.BufferGeometry) => {
@@ -101,6 +101,15 @@ describe('the Blender plants', () => {
       for (let i = 0; i < p.count; i++) { expect(Number.isFinite(p.getX(i) + p.getY(i) + p.getZ(i))).toBe(true); if (i < 2000) expect(Math.hypot(n.getX(i), n.getY(i), n.getZ(i))).toBeCloseTo(1, 1); }
       for (let i = 0; i < ix.count; i++) expect(ix.getX(i)).toBeLessThan(p.count);
     }
+  });
+  it('a fern near you is made shoot by shoot, as large as the one in strips, and a tuft has dead blades lying round its foot, near to only', () => {
+    const size = (g: THREE.BufferGeometry, [at, n]: [number, number]) => { const b = new THREE.Box3(), v = new THREE.Vector3(), ix = g.index!, p = g.attributes.position; for (let i = at; i < at + n; i++) b.expandByPoint(v.fromBufferAttribute(p, ix.getX(i))); return b; };
+    const strips = ferns(), fine = ferns(13, 7, true), runs = fine.userData.runs as [number, number][], a = size(strips, (strips.userData.runs as [number, number][])[0]), b = size(fine, runs[0]);
+    expect(runs[0][1] / 3).toBeGreaterThan(2000); expect(runs[0][1] / 3).toBeLessThan(2500); for (const side of ['x', 'y', 'z'] as const) { expect(b.max[side]).toBeLessThan(a.max[side] + 0.1); expect(b.max[side] - b.min[side]).toBeGreaterThan((a.max[side] - a.min[side]) * 0.7); } expect(b.min.y).toBeGreaterThan(-0.05);
+    const was = level(plant('grass')), n = was.attributes.position.count, old = was.userData.runs as [number, number][], now = skirted(level(plant('grass')), SQUARE.grass), to = now.userData.runs as [number, number][], marks = now.attributes.aSkirt, p = now.attributes.position, ix = now.index!;
+    expect(to[0][1] - old[0][1]).toBe(7 * 12); expect(to.slice(1).map((r) => r[1])).toEqual(old.slice(1).map((r) => r[1]));
+    for (let i = 0; i < p.count; i++) { expect(marks.getX(i)).toBe(i < n ? 0 : 1); if (i >= n) { expect(p.getY(i)).toBeGreaterThan(0); expect(p.getY(i)).toBeLessThan(0.12); } }
+    for (let i = to[1][0]; i < ix.count; i++) expect(ix.getX(i), 'none of it further off').toBeLessThan(n);
   });
   it('a patch for open ground far off is a few flat cards, feet in the ground, over as much ground as it stands for', () => {
     for (const [squares, n, wide, high] of [[[SQUARE.fescue, SQUARE.sedge], 7, 2.3, 0.72], [[SQUARE.bushFar], 5, 1.7, 0.6]] as const) {

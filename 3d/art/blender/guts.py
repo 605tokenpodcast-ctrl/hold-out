@@ -63,7 +63,7 @@ def gut(p):
 # The web between the loops: a sheet sagging from one to the next, a little under their tops.
 def _web():
     from scipy.ndimage import gaussian_filter, maximum_filter
-    h, n, x0 = 0.004, 260, -0.52; g = np.zeros((n, n)); m = np.zeros((n, n)); ix = np.clip(((P[:, [0, 2]] - x0) / h).round().astype(int), 0, n - 1); np.maximum.at(g, (ix[:, 0], ix[:, 1]), P[:, 1]); g = maximum_filter(g, 9); m = (g > 0).astype(float); w = gaussian_filter(m, 4.5); z = gaussian_filter(g, 4.5) / np.maximum(w, 0.05); t = w * 2.1 - 0.95; z = np.where(w > 0.02, z, 0) * np.clip(t, 0, 1) + 0.055 * np.minimum(gaussian_filter(m, 9) * 2.1 - 0.95, 0)          # (its edge goes down into the ground)
+    h, n, x0 = 0.004, 260, -0.52; g = np.zeros((n, n)); m = np.zeros((n, n)); ix = np.clip(((P[:, [0, 2]] - x0) / h).round().astype(int), 0, n - 1); np.maximum.at(g, (ix[:, 0], ix[:, 1]), P[:, 1]); g = maximum_filter(g, 9); m = (g > 0).astype(float); w = gaussian_filter(m, 4.5); z = gaussian_filter(g, 4.5) / np.maximum(w, 0.05); t = w * 6 - 5; z = np.where(w > 0.02, z, 0) * np.clip(t, 0, 1) + 0.08 * np.maximum(t, -0.55) * (t < 0)          # (it goes into the ground before the outermost loops)
     from scipy.interpolate import RegularGridInterpolator; c = x0 + np.arange(n) * h; return RegularGridInterpolator((c, c), z - 0.0095, bounds_error=False, fill_value=-0.055)
 WEB = _web()
 def web(p): return (p[:, 1] - WEB(p[:, [0, 2]]) - 0.004 * noise(p, 45, 4)) * 0.6

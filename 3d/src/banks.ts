@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { S, clamp, ease, mix } from './kit';
+import { mossTone } from './bogs';
 import { CUTS, type Relief } from './land';
 import { tiered } from './models';
 import { stirred, type Lain } from './stones';
@@ -35,9 +36,10 @@ export function banks(R: Relief, i0: number, j0: number, size: number, skip?: Re
       [sx, sy] = R.slope(x, y); sx += (C.fine(a + 1, b) - C.fine(a - 1, b)) / K; sy += (C.fine(a, b + 1) - C.fine(a, b - 1)) / K; const l = 1 / Math.sqrt(1 + sx * sx + sy * sy);
       made[k] = v = put(x, y, h + C.point(i, j, p, q), -sx * l, l, -sy * l);
     } return v; };
-    STEPS.forEach((e, n) => { const idx = all[n]; for (let q = 0; q < N; q += e) for (let p = 0; p < N; p += e) { const a = point(p, q), b = point(p + e, q), c = point(p, q + e), d = point(p + e, q + e); idx.push(a, c, b, b, c, d); } });
+    const least = R.boggy(i, j) ? 2 : 1;
+    STEPS.forEach((s, n) => { const e = Math.max(s, least), idx = all[n]; for (let q = 0; q < N; q += e) for (let p = 0; p < N; p += e) { const a = point(p, q), b = point(p + e, q), c = point(p, q + e), d = point(p + e, q + e); idx.push(a, c, b, b, c, d); } });
     // A hem where it meets a plain square, so no light shows through the join.
-    const hem = (to: [number, number], f: (k: number) => number) => { if (is(...to) && to[0] >= i0 && to[1] >= j0 && to[0] < i0 + size && to[1] < j0 + size) return; const low = Array.from({ length: N + 1 }, (_, k) => { const a = f(k); return put(at[a * 2], at[a * 2 + 1], pos[a * 3 + 1] - 0.08, nor[a * 3], nor[a * 3 + 1], nor[a * 3 + 2]); }); STEPS.forEach((e, n) => { for (let k = e; k <= N; k += e) { const a = f(k), b = f(k - e); all[n].push(b, low[k - e], a, a, low[k - e], low[k]); } }); };
+    const hem = (to: [number, number], f: (k: number) => number) => { if (is(...to) && to[0] >= i0 && to[1] >= j0 && to[0] < i0 + size && to[1] < j0 + size) return; const low = Array.from({ length: N + 1 }, (_, k) => { if (k % least) return -1; const a = f(k); return put(at[a * 2], at[a * 2 + 1], pos[a * 3 + 1] - 0.08, nor[a * 3], nor[a * 3 + 1], nor[a * 3 + 2]); }); STEPS.forEach((s, n) => { const e = Math.max(s, least); for (let k = e; k <= N; k += e) { const a = f(k), b = f(k - e); all[n].push(b, low[k - e], a, a, low[k - e], low[k]); } }); };
     hem([i - 1, j], (k) => point(0, k)); hem([i, j + 1], (k) => point(k, N)); hem([i + 1, j], (k) => point(N, N - k)); hem([i, j - 1], (k) => point(N - k, 0));
     squares.nth.set(j * W + i, squares.nth.size); all.forEach((l, n) => squares.runs[n].push(l.length));
   }
@@ -51,13 +53,20 @@ export function banks(R: Relief, i0: number, j0: number, size: number, skip?: Re
 /** Where each of them is in its piece: the how manieth it is, and for each step of detail where the corners of that one start (and the last one's end). */
 export interface Squares { nth: Map<number, number>; runs: number[][] }
 
+const TONE = new Float32Array(3);
 /** What they wear, this season. */
 export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N: Noise, damp = 0.25) {
-  const at = g.userData.at as Float32Array, { position: P, normal: M, color, cover } = g.attributes, c = color.array as Float32Array, v = cover.array as Float32Array, D = new Float32Array(48), has = new Float32Array(7); let last = -1;
+  const at = g.userData.at as Float32Array, { position: P, normal: M, color, cover } = g.attributes, c = color.array as Float32Array, v = cover.array as Float32Array, D = new Float32Array(48), has = new Float32Array(7); let last = -1, bog = false;
   for (let k = 0; k < at.length / 2; k++) {
     const x = at[k * 2], y = at[k * 2 + 1], i = Math.min(R.w * 2 - 1, Math.floor(x * 2)), j = Math.min(R.h * 2 - 1, Math.floor(y * 2)), a = x * 2 - i, b = y * 2 - j;
-    if (last !== j * 1000 + i) { last = j * 1000 + i; for (let q = 0; q < 4; q++) corner(i + (q & 1), j + (q >> 1), D, q * 12); }
+    if (last !== j * 1000 + i) { last = j * 1000 + i; bog = R.boggy(i, j); for (let q = 0; q < 4; q++) corner(i + (q & 1), j + (q >> 1), D, q * 12); }
     for (let q = 0; q < 7; q++) has[q] = a + b <= 1 ? D[4 + q] * (1 - a - b) + D[16 + q] * a + D[28 + q] * b : D[40 + q] * (a + b - 1) + D[28 + q] * (1 - a) + D[16 + q] * (1 - b);
+    if (bog || a === 0 && R.boggy(i - 1, j) || b === 0 && R.boggy(i, j - 1) || a === 0 && b === 0 && R.boggy(i - 1, j - 1)) { // (or its last row's)
+      // A bog: moss over all of it, grass and sedge through that on the lawns, and peat where the water stands. (Nine and over: it's moss, and by how much over, how wet; under, how little of it.)
+      const m = R.bog(x, y), moss = R.mossAt(x, y), s1 = N.at(x * 4.1 + 20, y * 4.1), sum = has[0] + has[1] + has[2] + has[3] || 1, turf = mix(0.5, 0.12, moss.on) * (1 - moss.wet), all = 9 + moss.wet * 0.9 * m - 0.4 * (1 - m), k0 = k * 4;
+      mossTone(moss, 0.8 + 0.4 * s1, TONE, 0); for (let q = 0; q < 3; q++) c[k * 3 + q] = mix(has[4 + q], TONE[q], m);
+      v[k0] = mix(has[0] / sum, 1 - turf, m) * all; v[k0 + 1] = mix(has[1] / sum, turf, m) * all; v[k0 + 2] = has[2] / sum * (1 - m) * all; v[k0 + 3] = has[3] / sum * (1 - m) * all; continue;
+    }
     const rock = R.stony(i, j); // (broken rock wears what the ground round it does)
     const h = P.getY(k) - R.creekAt(x, y), m = R.inBrook(x, y), up = M.getY(k), by = ease(0.04, 0.2, m), s1 = N.at(x * 4.1 + 20, y * 4.1), s2 = N.at(x * 1.3, y * 1.3 + 60);
     // Gravel from the water up to where a high stream has left it, here more and there less; above that bare earth wherever it's too steep for turf.
@@ -69,6 +78,11 @@ export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N
       const y0 = P.getY(k) + (s1 - 0.5) * 0.14 + (s2 - 0.5) * 0.12, peat = ease(0.2, 0.06, y0) * mire, soaked = ease(0.24, 0.0, y0) * mire, to = 6 + soaked * 0.75;
       const s3 = N.at(x * 2.6 + 70, y * 2.6 + 10), moss = ease(0.75, 0.3, y0 + (s3 - 0.5) * 0.7) * mire * 0.85, red = ease(0.56, 0.68, N.at(x * 3.4 + 7, y * 3.4 + 90));
       for (let q = 0; q < 3; q++) has[4 + q] = mix(mix(has[4 + q], mix(MOSS[q], RUSTY[q], red) * (0.75 + 0.5 * s1), moss), PEAT[q] * f, peat); v[k * 4] = mix(v[k * 4] / all, 1, peat) * to; for (let q = 1; q < 4; q++) v[k * 4 + q] = v[k * 4 + q] / all * (1 - peat) * to;
+    }
+    if (!by && !mire && R.pits.in(i, j)) {
+      // Where a tree came up with its roots: bare dark soil with stones in it, leaves blown together in the bottom, or a little still water (drawn as a bog's is).
+      const d = R.pits.at(x, y), deep = ease(-0.05, -0.28, d.up), raw = d.bare * (0.75 + 0.25 * ease(0.35, 0.6, s1)), leafy = deep * (1 - d.wet) * ease(0.35, 0.6, s2 * 0.5 + s1 * 0.5), to = d.wet > 0.02 ? 9 + 0.9 * d.wet : 6 + 0.35 * deep * (1 - leafy), k0 = k * 4, t = f * (1 - 0.45 * deep);
+      for (let q = 0; q < 3; q++) has[4 + q] = mix(has[4 + q], mix(EARTH[q], PEAT[q], 0.6 * deep) * t, raw * (1 - 0.6 * leafy)); const own = [0.42 + 0.55 * leafy, 0, 0, 0.58 - 0.55 * leafy]; for (let q = 0; q < 4; q++) v[k0 + q] = mix(v[k0 + q] / all, d.wet > 0.02 ? +(q === 0) : own[q], d.wet > 0.02 ? 1 : raw) * to;
     }
     if (rock) {
       // A face too steep for soil is bare, as the ground's own shader has it elsewhere, and damp and dark, the more so late in the year. Soil and shade lie in the crack at its foot, and its brink is worn clean.

@@ -13,7 +13,8 @@ import { birdSign, birdSignChunk, hareChunk, hareRun, raiderTrail, raidTrail, sc
 import { DRAG, Drag, type Scuff } from './drag';
 import type { Marks, PrintKind } from './fx';
 import { CUTS, type Bed, type Groove, type Grooves } from './grooves';
-import { S, clamp } from './kit';
+import { S, clamp, rand } from './kit';
+import { gutsAt, gutsKind } from './guts';
 import { shelf } from './shelf';
 import { furrowAt, furrows, type Sunk } from './wading';
 
@@ -73,6 +74,17 @@ export function campBy(g: Game): { x: number; y: number } | null {
     if (d < bd) { bd = d; best = st; }
   }
   return best;
+}
+
+
+/** Where you stood to dress one: your prints round the heap, by twos, toes to the work. */
+export function workedAt(g: Game, t: { x: number; y: number }): Print[] {
+  const kind = gutsKind(g), big = kind === 'moose', h = gutsAt(t, kind), r = rand(t.x * 97 + t.y), out: Print[] = [], body = big ? 1.5 : 0.95;
+  for (let i = 0; i < (big ? 15 : 11); i++) {
+    const a = i * 2.4 + r() * 0.5, far = (big ? 1.05 : 0.68) + r() * 0.45, x = h.x + Math.cos(a) * far / S, y = h.y + Math.sin(a) * far / S; if (Math.hypot(x - t.x - 0.5, y - t.y - 0.5) * S < body) continue;
+    const to = a + Math.PI + (r() - 0.5) * 0.7; for (const s of [-1, 1]) { const off = 0.13 + 0.05 * r(), on = (r() - 0.5) * 0.18; out.push({ x: (x + (Math.cos(to) * on - Math.sin(to) * s * off) / S) * PX, y: (y + (Math.sin(to) * on + Math.cos(to) * s * off) / S) * PX, rot: to + s * (0.1 + 0.2 * r()) + Math.PI / 2 }); }
+  }
+  return out;
 }
 
 /** How deep the snow is you're lifting your feet through, 0..1, by how much lies: none where you go `easy` (on snowshoes, or a path you've packed), and none on a crust that bears you. */
@@ -281,7 +293,7 @@ export class Tracks {
   /** Fresh tracks in the chunks round you, a bear's or wolves' prints after a raid, a raider's round what it found. */
   private findSign() {
     const g = this.g, s = g.s, day = g.day, cx0 = Math.floor(s.x / FOG_CHUNK), cy0 = Math.floor(s.y / FOG_CHUNK), snow = snowCover(g.season) > 0.25, raid = this.raid(), rd = s.raider;
-    const key = `${cx0},${cy0},${day},${raid?.minute ?? ''},${snow},${rd ? `${rd.kind}${rd.foundDay}${rd.x},${rd.y}` : ''}`;
+    const key = `${cx0},${cy0},${day},${raid?.minute ?? ''},${snow},${rd ? `${rd.kind}${rd.foundDay}${rd.x},${rd.y}` : ''},${s.guts ? `${s.guts.x},${s.guts.y}` : ''}`;
     if (key === this.signKey) return;
     this.signKey = key; this.sign = [];
     const R = 4, cw = Math.ceil(g.world.w / FOG_CHUNK), ch = Math.ceil(g.world.h / FOG_CHUNK), pair = Math.floor(day / 2);
@@ -292,6 +304,7 @@ export class Tracks {
       if (!runsWorn(g) && hareChunk(g.world, s.seed, chunk, x, y, FOG_CHUNK)) this.sign.push({ kind: 'hare', len: 0.34, prints: hareRun(g.world, x, y, FOG_CHUNK, hash2(s.seed ^ 0x4a3e, chunk)) });
       if (g.season >= 26 && birdSignChunk(s.seed, chunk)) this.sign.push({ kind: 'bird', len: 0.13, prints: birdSign(g.world, x, y, FOG_CHUNK, hash2(s.seed ^ 0xb12d, chunk), (a, b) => !this.tree(a, b)).filter((p) => !p.roost) });
     }
+    if (s.guts && snow) this.sign.push({ kind: 'boot', len: 0.36, prints: workedAt(g, s.guts) });
     if (raid) this.sign.push({ kind: raid.wolves ? 'paw' : 'bear', len: raid.wolves ? 0.17 : 0.34, prints: raidTrail(g.world, raid.x, raid.y, raid.minute) });
     if (rd) {
       const salt = hash2(s.seed ^ 0x7a1d, rd.foundDay * 4096 + rd.x * 64 + rd.y);
