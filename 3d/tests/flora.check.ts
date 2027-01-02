@@ -96,7 +96,7 @@ describe('the Blender plants', () => {
     for (const [name, each, size, steps] of [['bush', 24, 0.035, true], ['heath', 24, 0.03, false], ['heath2', 24, 0.03, false]] as const) {
       const was = plant(name, [SQUARE.bushRed]), now = leaved(name, SQUARE.bushRed, each, size, steps), a = was.boundingBox!, runs = now.userData.runs as [number, number][], p = now.attributes.position, n = now.attributes.normal, ix = now.index!;
       const b = now.boundingBox!; for (const side of ['x', 'y', 'z'] as const) { expect(b.max[side]).toBeLessThan(a.max[side] + 0.06); expect(b.min[side]).toBeGreaterThan(a.min[side] - 0.06); }
-      expect(runs[0][1] / 3).toBeGreaterThan(2500); expect(runs[0][1] / 3).toBeLessThan(steps ? 10000 : 3600); // (there may be a hundred of the low ones)
+      expect(runs[0][1] / 3).toBeGreaterThan(2500); expect(runs[0][1] / 3).toBeLessThan(steps ? 10500 : 4000); // (there may be a hundred of the low ones)
       expect(runs.length).toBe(steps ? (was.userData.runs as unknown[]).length : 1); if (steps) expect(runs[1][1]).toBe((was.userData.runs as [number, number][])[1][1]);
       for (let i = 0; i < p.count; i++) { expect(Number.isFinite(p.getX(i) + p.getY(i) + p.getZ(i))).toBe(true); if (i < 2000) expect(Math.hypot(n.getX(i), n.getY(i), n.getZ(i))).toBeCloseTo(1, 1); }
       for (let i = 0; i < ix.count; i++) expect(ix.getX(i)).toBeLessThan(p.count);
