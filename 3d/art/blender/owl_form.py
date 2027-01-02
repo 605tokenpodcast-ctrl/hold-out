@@ -5,7 +5,7 @@ P0 = dict(plain=0, banded=1, barred=2, flight=3, spotted=4, streaked=5, flight_b
 E, E_R = A([0.0415, 0.012, -0.0815]), 0.0155; LOOK = A([0.13, 0.0, -1.0]) / np.linalg.norm([0.13, 0.0, -1.0])
 def dish(o): m = mirror(o); return m, np.hypot(m[:, 0] - 0.05, (o[:, 1] - 0.008) * 0.96)
 def disc(o): """How far out on the face a place is: 1 at its edge, which goes round both eyes as one."""; return (np.abs(o[:, 0] / 0.114) ** 2.3 + np.abs((o[:, 1] - 0.005) / 0.094) ** 2.3) ** (1 / 2.3)
-O_BODY = Loft([(0, 0.085, 0.03, 0.07, 0.085, 0.06), (0, 0.16, 0.022, 0.106, 0.11, 0.095), (0, 0.25, 0.012, 0.136, 0.13, 0.116), (0, 0.335, 0.004, 0.147, 0.128, 0.123), (0, 0.41, -0.002, 0.13, 0.108, 0.113), (0, 0.47, -0.008, 0.112, 0.09, 0.1)])
+O_BODY = Loft([(0, 0.055, 0.03, 0.06, 0.066, 0.052), (0, 0.085, 0.028, 0.093, 0.094, 0.08), (0, 0.13, 0.024, 0.126, 0.118, 0.108), (0, 0.21, 0.014, 0.156, 0.135, 0.131), (0, 0.29, 0.005, 0.167, 0.136, 0.138), (0, 0.36, -0.001, 0.164, 0.13, 0.131), (0, 0.42, -0.004, 0.148, 0.116, 0.118), (0, 0.48, -0.004, 0.133, 0.104, 0.1)])
 def owl_(p):
     x, y, z = p.T; o = p - OW; m, r = dish(o); oy = o[:, 1]
     d = O_BODY(p)      # breast, belly, and the feathers that hide the neck
@@ -40,15 +40,15 @@ def feathers_of_owl(V, N):
     o = V - OW; y = V[:, 1]; R = disc(o); low = o[:, 2] < -0.04; face = low & (R < 1.0); face |= low & (np.abs(o[:, 0]) < 0.086) & (o[:, 1] < -0.045) & (R < 1.13); k = step(0.42, 0.47, y); back = N[:, 2] > 0.05; L = np.where(back, 0.05, 0.062); L = L * (1 - k) + 0.026 * k; L = np.where(y < 0.12, 0.046, L); n = len(V); L = np.where(low & (R < 1.35), np.minimum(L, 0.026), L)
     cell = np.where(k > 0.5, pick(n, ('barred', 0.45), ('down', 0.55)), np.where(back, pick(n, ('barred', 0.55), ('streaked', 0.45)), pick(n, ('streaked', 0.52), ('down', 0.48)))); D = np.stack([0 * y, -np.ones(n), 0.12 * np.sign(V[:, 2])], 1)
     return L, D + (np.stack([o[:, 0] * 4, -0.35 + 1.6 * step(-0.05, -0.085, o[:, 2]) * step(0.04, 0.07, o[:, 1]), (o[:, 2] + 0.13) * 8], 1) - D) * k[:, None], cell, ~face & (y > 0.05)
-W_TOP, W_TIP = A([0.117, 0.375, 0.024]), A([0.04, 0.045, 0.108])
+W_TOP, W_TIP = A([0.145, 0.375, 0.03]), A([0.058, 0.04, 0.128])
 def owl_wing(p):
     """A folded wing, laid close: its shoulder lost in the breast, drawn to a point over the tail."""
     m = mirror(p); ax = W_TIP - W_TOP; l = np.linalg.norm(ax); ax = ax / l; out = np.cross(ax, A([0, 0.34, 0.94])); out /= np.linalg.norm(out); out *= np.sign(out[0]); wide = np.cross(ax, out); q = m - W_TOP; s = q @ ax; t = np.clip(s / l, 0, 1)
-    w = np.interp(t, [0, 0.1, 0.32, 0.65, 1], [0.056, 0.088, 0.102, 0.072, 0.014]); th = np.interp(t, [0, 0.12, 0.4, 0.75, 1], [0.028, 0.036, 0.034, 0.024, 0.009]); v = q @ wide; return (np.sqrt(((q @ out + 3.2 * v * v) / th) ** 2 + (q @ wide / w) ** 2 + ((s - t * l) / th) ** 2) - 1) * th
+    w = np.interp(t, [0, 0.1, 0.32, 0.65, 1], [0.056, 0.09, 0.106, 0.078, 0.022]); th = np.interp(t, [0, 0.12, 0.4, 0.75, 1], [0.028, 0.036, 0.034, 0.024, 0.009]); v = q @ wide; return (np.sqrt(((q @ out + 3.2 * v * v) / th) ** 2 + (q @ wide / w) ** 2 + ((s - t * l) / th) ** 2) - 1) * th
 def col_wing(p, n):
     y = p[:, 1]; s = noise(p, 60, 4); s2 = noise(p, 28, 6); c = np.tile(rgb('#6b6158'), (len(p), 1)); c = lay(c, '#40372f', step(0.0, 0.8, s) * 0.7); c = lay(c, '#b3aba1', step(0.1, 0.7, s2) * 0.6); c = lay(c, '#3a332d', step(0.24, 0.17, y) * 0.75); return lay(c, '#4a423b', step(0.45, 0.2, n[:, 0] * np.sign(p[:, 0])) * 0.25)
 def down_wing(V, N):
-    t = np.clip((0.41 - V[:, 1]) / 0.33, 0, 1); n = len(V); return 0.036 + 0.03 * t, np.tile(A([0, -1.0, 0.26]), (n, 1)), np.where(t < 0.45, pick(n, ('barred', 0.45), ('streaked', 0.55)), pick(n, ('flight', 0.6), ('flight_barred', 0.4))), (t < 0.46) | ((N[:, 0] * np.sign(V[:, 0]) < 0.42) & (N[:, 2] > -0.2)) | (N[:, 2] > 0.45 - 0.4 * step(0.4, 0.6, t))
+    t = np.clip((0.41 - V[:, 1]) / 0.33, 0, 1); n = len(V); return 0.036 + 0.03 * t, np.tile(A([0, -1.0, 0.26]), (n, 1)), np.where(t < 0.45, pick(n, ('barred', 0.45), ('streaked', 0.55)), pick(n, ('flight', 0.6), ('flight_barred', 0.4))), ((t < 0.46) | ((N[:, 0] * np.sign(V[:, 0]) < 0.42) & (N[:, 2] > -0.2)) | (N[:, 2] > 0.45 - 0.4 * step(0.4, 0.6, t))) & (V[:, 1] > 0.1)
 F_TOES = ((-0.62, 0.8), (-0.08, 1.05), (0.5, 0.92), (2.5, 0.62))
 def owl_foot(p):
     """Feathered to the claws like a snowshoe: a shaggy shank, toes lost in down, and long curved claws out of the ends of them."""
@@ -67,10 +67,10 @@ def col_foot(p, n):
 def flight_rows():
     """The folded wing's own rows, each lying on the next: primaries, secondaries, greater and middle coverts with pale tips."""
     top, tip = A([W_TOP[2], W_TOP[1]]), A([W_TIP[2], W_TIP[1]]); ax = tip - top; l = np.linalg.norm(ax); ax = ax / l; back = A([0.94, 0.34]); out = []
-    wide = lambda s: np.interp(s, [0, 0.1, 0.32, 0.65, 1], [0.056, 0.088, 0.102, 0.072, 0.014]); at_ = lambda s, v: top + ax * s * l + back * v * wide(s)
+    wide = lambda s: np.interp(s, [0, 0.1, 0.32, 0.65, 1], [0.056, 0.09, 0.106, 0.078, 0.022]); at_ = lambda s, v: top + ax * s * l + back * v * wide(s)
     def put(s, v, s1, v1, w, cell, off, k, bright):
         a, e = at_(s, v), at_(s1, v1); d = e - a; out.append((a[0], a[1], np.linalg.norm(d) / 0.88, w, P0[cell], d[1] / max(d[0], 0.05 * abs(d[1])), off, k, bright))
-    for i in range(8): u = i / 7; put(0.42, -0.62 + 1.2 * u, 1.1 - 0.075 * i, -0.4 + 0.9 * u, 0.036, 'flight_barred', 0.0004 * i, 0.8, 1.05)
+    for i in range(8): u = i / 7; put(0.42, -0.62 + 1.2 * u, 1.0 - 0.06 * i, -0.4 + 0.9 * u, 0.036, 'flight_barred', 0.0004 * i, 0.8, 1.05)
     for i in range(9): u = i / 8; put(0.27, -0.75 + 1.5 * u, 0.78 - 0.1 * u, -0.72 + 1.5 * u, 0.04, 'flight_barred', 0.004 + 0.0004 * i, 0.98, 1.15)
     for i in range(10): u = i / 9; put(0.2 + 0.03 * (i % 2), -0.8 + 1.6 * u, 0.5 + 0.05 * (i % 2) + 0.03 * np.sin(u * 3.1), -0.8 + 1.6 * u, 0.036, 'barred', 0.004 + 0.0004 * (i % 2), 0.85, 1.2)
     return out
