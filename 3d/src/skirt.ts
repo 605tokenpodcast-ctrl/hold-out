@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { Cloth, facesOf, type Weave, type Wind } from './drape';
 import { clamp } from './kit';
+import { shares } from './models';
 
 /** How many weights round and down; where it begins and where the hem is (metres over the soles); and where its middle is, behind the joints' own. */
 const ROUND = 24, DOWN = 5, TOP = 1.0, HEM = 0.752, MID = 0.02;
@@ -33,7 +34,7 @@ export function loosen(g: { attributes: Record<string, THREE.BufferAttribute> },
   const P = g.attributes.position, I = g.attributes.skinIndex, W = g.attributes.skinWeight; if (loosed.has(W)) return; loosed.add(W);
   for (let i = from; i < from + many; i++) {
     const k = clamp((P.getY(i) - TOP) / 0.22); if (k >= 1 || Math.abs(P.getX(i)) > 0.26) continue;
-    let sum = 0; const w = [0, 1, 2, 3].map((j) => { const q = W.getComponent(i, j) * (arms.has(I.getComponent(i, j)) ? k * k * (3 - 2 * k) : 1); sum += q; return q; }); if (sum > 0.05) w.forEach((q, j) => W.setComponent(i, j, q / sum));
+    let sum = 0; const w = [0, 1, 2, 3].map((j) => { const q = W.getComponent(i, j) * (arms.has(I.getComponent(i, j)) ? k * k * (3 - 2 * k) : 1); sum += q; return q; }); if (sum > 0.05) W.array.set(shares(w), i * 4);
   }
 }
 

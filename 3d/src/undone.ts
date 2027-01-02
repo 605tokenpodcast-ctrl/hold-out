@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { clamp } from './kit';
-import type { Group } from './models';
+import { shares, type Group } from './models';
 
 const ramp = (a: number, b: number, t: number) => { const k = clamp((t - a) / (b - a)); return k * k * (3 - 2 * k); };
 /**
@@ -82,9 +82,9 @@ export function sweater(g: Group) {
   const longer = (a: THREE.BufferAttribute, fill: (k: number, out: number[]) => void) => { const z = a.itemSize, b = new (a.array.constructor as Float32ArrayConstructor)(all * z), v: number[] = []; b.set(a.array as Float32Array); for (let k = 0; k < more; k++) { v.length = 0; fill(k, v); for (let q = 0; q < z; q++) b[(had + k) * z + q] = v[q] ?? 0; } const o = new THREE.BufferAttribute(b, z, a.normalized); o.name = a.name; return o; };
   /** The coat's own, evened out over the few corners nearest. */
   const like = (a: THREE.BufferAttribute) => (k: number, out: number[]) => { const w = near[k].reduce((s, o) => s + o.w, 0); for (let q = 0; q < a.itemSize; q++) out.push(near[k].reduce((s, o) => s + a.array[o.i * a.itemSize + q] * o.w, 0) / w); };
-  const joints = near.map((list) => { const by = new Map<number, number>(); for (const { i, w } of list) for (let q = 0; q < 4; q++) by.set(A.skinIndex.array[i * 4 + q], (by.get(A.skinIndex.array[i * 4 + q]) ?? 0) + A.skinWeight.array[i * 4 + q] * w); const best = [...by].sort((a, b) => b[1] - a[1]).slice(0, 4), sum = best.reduce((s, b) => s + b[1], 0) || 1; return best.map(([j, w]) => [j, w / sum] as const); });
+  const joints = near.map((list) => { const by = new Map<number, number>(); for (const { i, w } of list) for (let q = 0; q < 4; q++) by.set(A.skinIndex.array[i * 4 + q], (by.get(A.skinIndex.array[i * 4 + q]) ?? 0) + A.skinWeight.array[i * 4 + q] * w); const best = [...by].sort((a, b) => b[1] - a[1]).slice(0, 4), much = shares([0, 1, 2, 3].map((q) => best[q]?.[1] ?? 0)); return much.map((w, q) => [best[q]?.[0] ?? 0, w] as const); });
   const face = (k: number, out: number[]) => { const c = k % COLS, r = Math.floor(k / COLS), a = at[k - (c ? 1 : 0)], b = at[k + (c < COLS - 1 ? 1 : 0)], d = at[k - (r ? COLS : 0)], u = at[k + (r < ROWS - 1 ? COLS : 0)]; n.subVectors(u, d).cross(p.subVectors(b, a)).normalize(); if (n.z > 0) n.negate(); out.push(n.x * 127, n.y * 127, n.z * 127); };
-  for (const k of Object.keys(A)) A[k] = longer(A[k], k === 'position' ? (i, out) => out.push(...at[i].toArray()) : k === 'normal' ? face : k === 'skinIndex' ? (i, out) => joints[i].forEach(([j]) => out.push(j)) : k === 'skinWeight' ? (i, out) => joints[i].forEach(([, w]) => out.push(w * 255)) : k === 'aTone' ? (_, out) => out.push(150, 138, 118) : (_, out) => out.push(...A[k].array.slice(coat.at * A[k].itemSize, (coat.at + 1) * A[k].itemSize)));
+  for (const k of Object.keys(A)) A[k] = longer(A[k], k === 'position' ? (i, out) => out.push(...at[i].toArray()) : k === 'normal' ? face : k === 'skinIndex' ? (i, out) => joints[i].forEach(([j]) => out.push(j)) : k === 'skinWeight' ? (i, out) => joints[i].forEach(([, w]) => out.push(w)) : k === 'aTone' ? (_, out) => out.push(150, 138, 118) : (_, out) => out.push(...A[k].array.slice(coat.at * A[k].itemSize, (coat.at + 1) * A[k].itemSize)));
   if (g.morphs) g.morphs = { position: g.morphs.position.map((m) => longer(m, like(m))), ...(g.morphs.normal ? { normal: g.morphs.normal.map((m) => longer(m, like(m))) } : {}) };
   const ix: number[] = []; for (let r = 0; r < ROWS - 1; r++) for (let c = 0; c < COLS - 1; c++) { const a = had + r * COLS + c, b = a + 1, d = a + COLS, e = d + 1; ix.push(a, d, b, b, d, e); }
   g.parts.push({ name: 'sweater', at: had, corners: more, runs: coat.runs.map(() => ix.length), index: coat.index.map(() => Uint16Array.from(ix)) }); g.corners = all;

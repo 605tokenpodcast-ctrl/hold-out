@@ -157,6 +157,11 @@ export const DETAIL = { least: 0 };
 /** Frees what the graphics card holds of them when a run ends. They're sent to it again when next drawn. */
 export function freeModels() { for (const w of made) { const g = w.deref(); if (g) g.dispose(); else made.delete(w); } for (const t of pictures.values()) t.dispose(); }
 
+/** Shares of a corner's joints as they're kept, in whole parts of 255: what rounding leaves over goes to the one that counts most, so they add up. (One part short, and where the shader takes the corner to be is off by that much of the way from the map's own corner: metres. Its shade came out in hard-edged patches with dark lines round them.) */
+export function shares(w: readonly number[]): number[] {
+  const sum = w.reduce((s, v) => s + v, 0) || 1, out = w.map((v) => Math.round(v / sum * 255)); out[w.indexOf(Math.max(...w))] += 255 - out.reduce((s, v) => s + v, 0); return out;
+}
+
 /** Works out where a corner is after the joints have moved it (for `vmain` in a patch), since light, haze and frost need where it really is. */
 export const JOINTED = `
       #ifdef USE_SKINNING
