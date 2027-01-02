@@ -160,7 +160,7 @@ function builtMat(kind: Built, part: string, w: Look, plain?: { value: number },
 const HAIR: Partial<Record<Built, { nap: number; gleam: number; near: number; sky?: [number, number]; deep?: number; dark?: number }>> = {
   moose: { nap: 0.018, gleam: 0.5, near: 18, sky: [0.24, 0.42] }, deer: { nap: 0.0115, gleam: 0.55, near: 15 }, bear: { nap: 0.018, gleam: 0.6, near: 15, sky: [0.14, 0.45] }, wolf: { nap: 0.012, gleam: 0.45, near: 13 },
   fox: { nap: 0.007, gleam: 0.5, near: 10 }, hare: { nap: 0.007, gleam: 0.45, near: 8, dark: 0.82 },
-  jay: { nap: 0.003, gleam: 0.35, near: 5, dark: 0.75 }, owl: { nap: 0.007, gleam: 0.35, near: 8, dark: 0.7 }, grouse: { nap: 0.004, gleam: 0.35, near: 7, dark: 0.7 },
+  jay: { nap: 0.0045, gleam: 0.35, near: 5, dark: 0.75 }, owl: { nap: 0.007, gleam: 0.35, near: 8, dark: 0.7 }, grouse: { nap: 0.004, gleam: 0.35, near: 7, dark: 0.7 },
 };
 const furShapes = new Map<string, THREE.InstancedBufferGeometry>();
 /** The fur to draw over a hide: its shape, its material, how many layers of it to draw just now (0 for none: too far off, or the pace is short), and what sets that as it's drawn. */

@@ -144,6 +144,8 @@ const RISE = 0.36;
 const RADIO_MS = 5200;
 /** How long the lamps may be late at the first dusk of a run, while their shaders are being made, seconds. */
 const OWED = 8;
+/** How white the country is to the eye, by the depth of its snow (0..1): a first thin fall that leaves grass and bare patches throws back nearly as much of the moon and a fire as deep snow does. */
+export const whiteBy = (snow: number) => ease(0.03, 0.5, snow);
 /** A layer nothing is on but for what's drawn by itself, once (`drawOnly`). */
 const OWN = 9;
 /** A press this short and still is a tap (as in the shared interface). */
@@ -253,7 +255,7 @@ export default class World3D implements World {
     this.pressed = new Pressed(g, this.land, finer); this.land.group.add(this.pressed.group); for (const o of [this.marks, this.grooves]) { o.snow = this.pressed.layer(); this.pressed.ink(o.inks); }
     this.mess = new Mess(g, (x, y) => this.floor(x, y), run, (x, y) => { const i = Math.floor(x), j = Math.floor(y); return !g.inBounds(i, j) || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(i, j)) || (g.objIndex.get(g.idx(i, j)) ?? []).some((o) => g.amountOf(o) > 0) || this.camp.solids.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + 0.3); }, () => this.camp.mats.scan);
     this.far = new FarCountry(g, this.land, this.plants, this.tracks, this.animals, this.camp, (x, y) => this.floor(x, y), () => this.crowns(), this.sky.fog, (x, y, off) => sound.call(off ? 'brush' : 'snap', { x, y }, off ? 0.8 : 0.4));
-    this.far.worn.snow = this.pressed.layer(); this.pressed.ink(this.far.worn.inks); this.press();
+    this.far.worn.snow = this.pressed.layer(); this.pressed.ink(this.far.worn.inks); this.camp.wells.snow = this.pressed.layer(); this.pressed.ink(this.camp.wells.inks); this.press();
     this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev; this.plants.banked = (x, y) => this.drifts.at(x, y); this.plants.onFell = (e, o, way) => this.crash(e, o, way);
     this.you = new Person('you', this.tex); rime(g, 9);
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = !o.userData.small; o.receiveShadow = true; } });
@@ -319,7 +321,7 @@ export default class World3D implements World {
   /** Snow's pushed down for real (pressed.ts) on what has the time for it. */
   private press() {
     if (!this.pressed.set(this.renderer, pace.level, this.fast())) return; const g = this.g, w = g.world.w;
-    this.tracks.loose = this.pressed.on ? (x, y) => loose(g, x, y, (this.land.shade[Math.floor(y) * w + Math.floor(x)] ?? 0) / 255) : null; this.tracks.shifted(); this.far.relay();
+    this.tracks.loose = this.pressed.on ? (x, y) => loose(g, x, y, (this.land.shade[Math.floor(y) * w + Math.floor(x)] ?? 0) / 255) : null; this.tracks.shifted(); this.far.relay(); this.camp.stood(undefined, true);
   }
   /** Metres off at which the ground starts to be drawn coarsely. */
   private fineTo = 0;
@@ -491,7 +493,7 @@ export default class World3D implements World {
   private redraw() { this.pressed.again(); this.plants['baked'] = ''; this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); this.kept.again(); this.rays?.again(); this.sky.clouds.again(); this.land.sea.again(); }
   /** What isn't there when a run starts, for `soon`, the likeliest first: a fire, camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
-    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, pack, floor, bough, view, glint, rain, wick, haze, yard], camp = [...Object.values(c.fire ?? {}), ...this.you.stuffs.all, ...Object.values(c.laid ?? {}), ...Object.values(c.gear ?? {}), ...Object.values(c.ice ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
+    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, ...(this.walls.logs ? [this.walls.logs] : []), pack, floor, bough, view, glint, rain, wick, haze, yard], camp = [...Object.values(c.fire ?? {}), ...this.you.stuffs.all, ...Object.values(c.laid ?? {}), ...Object.values(c.gear ?? {}), ...Object.values(c.ice ?? {}), ...(c.tool ? [c.tool] : []), ...(c.logs ? [c.logs] : []), ...c.all];
     return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.hunt.coming(), ...this.far.coming(), ...rideStuffs(), ...(modelReady('medic') ? [medic] : [])];
   }
   private pxH = 900; private pxFov = 56;
@@ -1715,8 +1717,9 @@ export default class World3D implements World {
     this.wide += (mix(mix(1.2, 1.35, dark), 1, ease(0.2, 0.75, open)) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
     // And by a fire on snow they close a little, or the snow round it is one blank glare.
     const hearth = this.fires[0], far = Math.hypot(hearth.position.x - this.camera.position.x, hearth.position.z - this.camera.position.z), lit = Math.min(1, hearth.intensity / 5);
-    this.glare += (lit * dark * U.snow.value * ease(15, 6, far) - this.glare) * (this.frames ? Math.min(1, dt * 0.8) : 1);
-    this.sky.shot = 2.75 * this.wide * (1 - 0.5 * this.glare) * (1 - mix(0.50, mix(0.24, 0.56, this.sky.moonSheen), dark) * U.snow.value) * (1 - 0.08 * U.snow.value * this.sky.air.grey * (1 - this.sky.storm) * (1 - dark)); r.toneMappingExposure = exposed(this.sky.shot, dark, lit * ease(32, 16, far)); // under cloud snow is lit alike all over: any brighter and its hollows are lost By a full moon on snow an eye closes too, or the night would be as pale as a grey day: a photograph of it has the snow at a little over half of white, and blue.
+    const white = whiteBy(U.snow.value);
+    this.glare += (lit * dark * white * ease(15, 6, far) - this.glare) * (this.frames ? Math.min(1, dt * 0.8) : 1);
+    this.sky.shot = 2.75 * this.wide * (1 - mix(0.5, 0.68, this.sky.moonSheen) * this.glare) * (1 - mix(0.50 * U.snow.value, mix(0.24, 0.56, this.sky.moonSheen) * white, dark)) * (1 - 0.08 * U.snow.value * this.sky.air.grey * (1 - this.sky.storm) * (1 - dark)); r.toneMappingExposure = exposed(this.sky.shot, dark, lit * ease(32, 16, far)); // under cloud snow is lit alike all over: any brighter and its hollows are lost By a full moon on snow an eye closes too, or the night would be as pale as a grey day: a photograph of it has the snow at a little over half of white, and blue.
     this.pressed.draw(r, this.own, C.position, this.tracks.played, this.grooves.till, `${this.drifts.rev}|${this.land.finerRev}`);
     this.frames++;
     // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.

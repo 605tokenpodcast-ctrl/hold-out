@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { cadence, footAt } from '../src/gait';
 import { Person, strideRate } from '../src/people';
+import { JOINTS } from '../src/fingers';
 import { BODY, BONE, BONES, GRIP, bodyShape, loadFigure, unpackFigure } from '../src/figure';
 
 describe('the survivor', () => {
@@ -87,7 +88,7 @@ describe('the survivor', () => {
   });
   it('keeps every joint sound in every pose, walking, running and at work', () => {
     const p = new Person('you'), at = new THREE.Vector3(), look = { thin: 0, hunch: 2, wet: false, headDown: true, frost: false } as const;
-    const each = (st: Parameters<Person['update']>[2]) => { for (let i = 0; i < 30; i++) p.update(1 / 30, i * 33, { ...st, stride: st.stride === null ? null : i * 0.3, work: st.work && { ...st.work, strokes: i / 12 } }); p.root.updateMatrixWorld(true); let bones = 0; p.root.traverse((o) => { if ((o as THREE.Bone).isBone) { bones++; o.getWorldPosition(at); for (const c of at) { expect(Number.isFinite(c)).toBe(true); expect(Math.abs(c)).toBeLessThan(2.6); } expect(at.y).toBeGreaterThan(-0.1); } }); expect(bones).toBe(BONES.length); };
+    const each = (st: Parameters<Person['update']>[2]) => { for (let i = 0; i < 30; i++) p.update(1 / 30, i * 33, { ...st, stride: st.stride === null ? null : i * 0.3, work: st.work && { ...st.work, strokes: i / 12 } }); p.root.updateMatrixWorld(true); let bones = 0; p.root.traverse((o) => { if ((o as THREE.Bone).isBone) { bones++; o.getWorldPosition(at); for (const c of at) { expect(Number.isFinite(c)).toBe(true); expect(Math.abs(c)).toBeLessThan(2.6); } expect(at.y).toBeGreaterThan(-0.1); } }); expect(bones).toBe(BONES.length + 2 * JOINTS); };
     for (const speed of [0, 0.6, 1.4, 3, 6.4]) each({ stride: 0, speed });
     each({ stride: null, speed: 0, look }); each({ stride: null, speed: 0, radio: true });
     for (const tool of ['match', 'ferro', 'bowdrill', 'broom', 'snow', 'stick']) each({ stride: null, speed: 0, work: { tool, strokes: 0 } }); // (and at every job: acts.check.ts)

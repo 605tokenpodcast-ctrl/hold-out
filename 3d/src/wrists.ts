@@ -25,6 +25,8 @@ export class Wrist {
   constructor(private arm: Arm, private grip: { down: number; palm: number }) {}
   /** Nothing held: next time it starts over. */
   rest() { this.fresh = true; this.slant = 0; }
+  /** Seconds left in which it may still change its mind for not much: at the start of a job, on its way to where it'll be working. */
+  settling = 0;
 
   /** How hard it is on the arm with the fist rolled to `a` (from `e1`) and the elbow swung `s`; fills in the rest. */
   private near: THREE.Vector3 | null = null;
@@ -55,14 +57,14 @@ export class Wrist {
     const face = (v: THREE.Vector3) => { e1.copy(v).addScaledVector(ax, -v.dot(ax)); if (e1.lengthSq() < 1e-4) e1.set(ax.y, ax.z, ax.x).cross(ax); e1.normalize(); e2.crossVectors(ax, e1); };
     // The easiest way there is: on from the last one; or quite another, if that's a good deal easier by now.
     const ask = (x: number, y: number) => this.cost(x, y, sh, G, ax, pole, T, most, least); face(this.goal); this.high = 9; ask(0, 0); this.high = el.y; let a = 0, s = this.to, best = ask(a, s);
-    if (this.fresh) best = 1e9; for (let i = 0; i < 8; i++) for (const y of SWINGS) { const v = ask(i * Math.PI / 4, y); if (v < best - (this.fresh ? 0 : 1.2)) { best = v; a = i * Math.PI / 4; s = y; } }
+    if (this.fresh) best = 1e9; for (let i = 0; i < 8; i++) for (const y of SWINGS) { const v = ask(i * Math.PI / 4, y); if (v < best - (this.fresh ? 0 : this.settling > 0 ? 0.25 : 1.2)) { best = v; a = i * Math.PI / 4; s = y; } }
     for (let step = 0.24; step > 0.006; step *= 0.5) for (let n = 0; n < 2; n++) {
       let moved = false; for (const [x, y] of WAYS) { const v = ask(a + x * step, s + y * step); if (v < best - 1e-7) { best = v; a += x * step; s += y * step; moved = true; break; } } if (!moved) break;
     }
     this.goal.copy(e1).multiplyScalar(Math.cos(a)).addScaledVector(e2, Math.sin(a)); this.to = s;
     // And there no quicker than an arm turns.
     if (!this.fresh && dt > 0) { const k = 1 - Math.exp(-dt * 20), r = dt * 12; _g.copy(this.goal); face(this.down); a = clamp(Math.atan2(_g.dot(e2), _g.dot(e1)) * k, -r, r); s = this.swing + clamp((s - this.swing) * k, -r, r); }
-    const settle = () => this.cost(a, s, sh, G, ax, pole, T, most, least, true), quick = this.fresh || dt <= 0; settle(); this.slant += quick ? this.want - this.slant : clamp((this.want - this.slant) * (1 - Math.exp(-dt * 18)), -dt * 8, dt * 8);
+    this.settling -= dt; const settle = () => this.cost(a, s, sh, G, ax, pole, T, most, least, true), quick = this.fresh || dt <= 0; settle(); this.slant += quick ? this.want - this.slant : clamp((this.want - this.slant) * (1 - Math.exp(-dt * 18)), -dt * 8, dt * 8);
     settle(); this.down.copy(dn); this.swing = s; this.fresh = false;
     const c = Math.cos(this.slant), n = Math.sin(this.slant); this.points.copy(dn).multiplyScalar(c).addScaledVector(ax, n); this.thumb.copy(ax).multiplyScalar(c).addScaledVector(dn, -n);
   }

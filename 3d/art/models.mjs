@@ -27,7 +27,7 @@ const PLAN = {
   bear: beast('bear', ['body', 'ear', 'claw'], ['eye', 'nose']), deer: beast('deer', ['body', 'ear', 'hoof'], ['eye']), wolf: beast('wolf', ['body', 'ear', 'claw'], ['eye', 'nose']),
   camp: ['bag', 'blanket', 'pad', 'snowshoe', 'fishraw', 'joint', 'hide'].map((name) => ({ name, parts: [name] })),
   stack: ['hearth', 'chimney'].map((name) => ({ name, parts: [name] })), // (then into camp.bin: blender/stack/3_into_camp.mjs)
-  larder: ['sack', 'sack2', 'sack3', 'jerky1', 'jerky2', 'jerky3', 'strip', 'split1', 'split2', 'split3', 'snarebrush'].map((name) => ({ name, parts: [name] })),
+  larder: ['sack', 'sack2', 'sack3', 'jerky1', 'jerky2', 'jerky3', 'strip', 'slice1', 'slice2', 'slice3', 'split1', 'split2', 'split3', 'snarebrush'].map((name) => ({ name, parts: [name] })),
   fox: beast('fox', ['body', 'ear', 'claw'], ['eye', 'nose'], [0.62, 0.24]), hare: beast('hare', ['body', 'ear'], ['eye'], [0.62, 0.24]), otter: beast('otter', ['body', 'ear'], ['eye', 'nose'], [0.62, 0.24]),
   ...Object.fromEntries(['owl', 'grouse', 'jay', 'loon'].map((n) => [n, [{ name: 'hide', tone: n, keep: [0.45, 0.16], parts: ['body', 'beak', ...(n === 'loon' ? [] : ['feet'])] }, { name: 'wing', tone: n, keep: [0.5, 0.2], parts: ['folded'] }, ...['eye', ...(n === 'owl' ? ['pupil'] : [])].map((name) => ({ name, keep: [0.5, 0.2], parts: [name] })), { name: 'coat', keep: [0.6, 0.3], parts: [['coat', 4]] }, { name: 'wingcoat', keep: [0.6, 0.35], parts: [['wingcoat', 4]] }, { name: 'tail', parts: ['tail'] }, ...(n === 'loon' ? [] : [{ name: 'spread', parts: ['spread'] }])]])),
   // Only ever seen on the wing, so they have no folded ones.

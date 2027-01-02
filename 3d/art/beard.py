@@ -60,10 +60,14 @@ hat = G['cloth']['P'][slice(*(lambda q: (q[0], q[0] + q[1]))(G['cloth']['parts']
 noise3 = lambda q, s, seed: (lambda k: k[cKDTree(R := np.random.default_rng(seed).uniform(-0.15, 0.15, (int(4 * (0.3 / s) ** 2), 3)) + [0, 1.6, 0]).query(q, 3)[1]].mean(-1))(np.random.default_rng(seed + 1).normal(0, 1, int(4 * (0.3 / s) ** 2)))
 
 V_, UV_, N_, C_, J_, W_, parts, roots = [], [], [], [], [], [], [], []
+FAR = (0, 0, 1); EDGE = (1, 0.55, 0.15)
 def locks(name, layers):
-    """Lays the locks of one part, in layers: how many, where (0..1 for every place), long, wide, which pictures, how far out they start, how much they roll, how light."""
+    """Lays the locks of one part, in layers: how many, where (0..1 for every place), long, wide, which pictures, how far out they start, how much they roll, how light.
+    `share`: how much of a layer is drawn near, middling and far. Far off a fifth of the thin locks left bald patches, so a few wide ones are laid for that alone (FAR)."""
+    global r
     tris, cards = [], []; first = sum(map(len, V_))
     for q in layers:
+        kept = r; r = np.random.default_rng(q['many']) if q.get('share') == FAR else r                                                  # (the rest stays as it was, lock for lock)
         k = np.maximum(q['where'], 0); i = r.choice(S, q['many'], replace=False, p=k / k.sum()); i = i[q.get('sort', slice(None))]; m = len(i); p, nn = P[i], N[i]; seg = q.get('seg', 3); L = q['long'][i] * r.uniform(0.72, 1.18, m); w = q['wide'] * r.uniform(0.75, 1.25, m) * (0.7 + 0.3 * np.clip(L / 0.02, 0, 1))
         flow = q['flow'][i]; flow = unit(flow - nn * (flow * nn).sum(1)[:, None]); flow = unit(flow + np.cross(nn, flow) * (r.normal(0, q.get('mess', 0.16), m) + 0.16 * noise3(p, 0.012, 5))[:, None]); out = q['out'] * r.uniform(0.6, 1.35, m); hang = np.array([0, -1.0, 0.0]); X = [p - nn * 0.0012]; at_ = p; curl = r.normal(0, q.get('curl', 0.12), (m, seg))
         for s in range(seg):
@@ -77,26 +81,29 @@ def locks(name, layers):
         tone = np.exp(0.13 * noise3(p, 0.012, 7) + 0.11 * r.normal(0, 1, m)) * q.get('light', 1.0); base = np.array([0.0445, 0.0270, 0.0165]) * tone[:, None]; red = np.clip(r.normal(0.1, 0.25, m) + q.get('red', 0), 0, 1)[:, None]; base = base * (1 - red) + base * [1.5, 1.22, 0.95] * red; base = np.where(r.random(m)[:, None] < q.get('grey', 0.03), base * 0.5 + base.mean(1, keepdims=True) * 1.0, base)
         depth = np.interp(np.linspace(0, 1, seg + 1), [0, 0.35, 1], [q.get('deep', 0.35), 0.8, 1.2]); below = 1 - 0.35 * step(-0.2, -0.8, nn[:, 1]); cc = np.repeat((base * below[:, None])[:, None] * depth[None, :, None], 2, 1)
         K = 2 * (seg + 1); start = first + sum(len(z) for z in cards); g = np.arange(seg)[:, None] * 2 + np.array([[0, 1, 3, 0, 3, 2]]); f = start + np.arange(m)[:, None, None] * K + g.reshape(-1, 3)[None]; tris.append(f.reshape(m, -1, 3)); cards.append(side_.reshape(-1, 3))
-        V_.append(side_.reshape(-1, 3)); UV_.append(uv.reshape(-1, 2)); N_.append(nr.reshape(-1, 3)); C_.append(cc.reshape(-1, 3)); w4 = F['W'][tri[i]].astype(float); best = B[i].argmax(1); J_.append(np.repeat(F['J'][tri[i]][np.arange(m), best], K, 0)); W_.append(np.repeat(F['W'][tri[i]][np.arange(m), best], K, 0)); roots.append(np.repeat(i, K))
-    shares = (1, 0.55, 0.19); runs = [np.concatenate([t[:max(1, round(len(t) * s))].reshape(-1, 3) for t in tris]) for s in shares]; parts.append((name, first, sum(map(len, V_)) - first, runs)); print(name, sum(len(t) for t in tris), 'locks,', [len(q) for q in runs], 'triangles')
+        r = kept; V_.append(side_.reshape(-1, 3)); UV_.append(uv.reshape(-1, 2)); N_.append(nr.reshape(-1, 3)); C_.append(cc.reshape(-1, 3)); w4 = F['W'][tri[i]].astype(float); best = B[i].argmax(1); J_.append(np.repeat(F['J'][tri[i]][np.arange(m), best], K, 0)); W_.append(np.repeat(F['W'][tri[i]][np.arange(m), best], K, 0)); roots.append(np.repeat(i, K))
+    shares = [q.get('share', (1, 0.55, 0.05)) for q in layers]; runs = [np.concatenate([t[:round(len(t) * s[j])].reshape(-1, 3) for t, s in zip(tris, shares)]) for j in range(3)]; parts.append((name, first, sum(map(len, V_)) - first, runs)); print(name, sum(len(t) for t in tris), 'locks,', [len(q) for q in runs], 'triangles')
 
 down = np.tile([0.0, -1.0, 0.0], (S, 1)); lip = (ax < 0.034) & (y > 1.580) & (z < -0.075); chin = step(1.60, 1.56, y) * step(0.05, 0.02, ax); solid = step(0.45, 0.9, wide_); edge = step(0.04, 0.3, thick) * (1 - 0.8 * solid); soft = step(0.25, 0.5, wide_) * (1 - solid)
 be = beardy & ~lip & (y > 1.515) & ~((ax < 0.027) & (y > 1.562) & (z < -0.07)); flow = np.where((z < -0.03)[:, None], down + np.stack([x * 4.0, 0 * x, -0.45 * step(0.05, 0.0, ax)], 1), down + np.stack([0 * x, 0 * x, np.full(S, -0.12)], 1)); long = (0.013 + 0.013 * step(0.25, 1, wide_) + 0.012 * chin) * (0.55 + 0.45 * solid)
 locks('beard', [dict(many=420, seg=2, where=be * solid * thick, long=long * 0.8, wide=0.0102, pics=[0, 1, 2, 3], flow=flow, out=0.45, roll=0.35, rise=0.3, light=0.62, deep=0.5),
                 dict(many=850, where=be * solid * thick, mess=0.22, curl=0.2, long=long, wide=0.0062, pics=[0, 1, 2, 3, 4, 5], flow=flow, out=0.95, roll=0.6, rise=1.0, light=1.0),
                 dict(many=200, seg=2, where=be * solid * thick, long=long * 1.15, wide=0.0085, pics=[6], flow=flow, out=1.3, roll=0.8, rise=1.3, mess=0.35, curl=0.3, light=1.3),
-                dict(many=420, where=be * soft, long=long * 0 + 0.0125, wide=0.0062, pics=[4, 5], flow=flow, out=0.5, roll=0.35, seg=2, rise=0.3, mess=0.28, light=0.9, deep=0.6),
-                dict(many=620, where=be * edge, long=long * 0 + 0.0082, wide=0.0062, pics=[7], flow=flow, out=0.35, roll=0.2, seg=1, rise=0.1, mess=0.3, light=0.95, deep=0.7)])
+                dict(many=420, where=be * soft, long=long * 0 + 0.0125, wide=0.0062, pics=[4, 5], flow=flow, out=0.5, roll=0.35, seg=2, rise=0.3, mess=0.28, light=0.9, deep=0.6, share=EDGE),
+                dict(many=620, where=be * edge, long=long * 0 + 0.0082, wide=0.0062, pics=[7], flow=flow, out=0.35, roll=0.2, seg=1, rise=0.1, mess=0.3, light=0.95, deep=0.7, share=EDGE),
+                dict(many=298, seg=2, where=be * solid * thick, long=long, wide=0.0155, pics=[0, 1, 2, 3], flow=flow, out=0.6, roll=0.25, rise=0.5, light=0.9, deep=0.7, share=FAR)])
 ts = lip & (y < 1.603); tf = np.stack([np.sign(x) * (0.35 + 14 * ax), np.full(S, -0.8), -0.1 + 0 * x], 1)
 locks('tash', [dict(many=110, seg=2, where=ts * thick, long=0.0115 + 0.16 * ax, wide=0.0066, pics=[0, 1, 2, 3], flow=tf, out=0.5, roll=0.35, light=0.7, deep=0.5, least=np.where(ax < 0.024, 1.5862, 1.57)),
                dict(many=170, where=ts * thick, long=0.0115 + 0.2 * ax, wide=0.0046, pics=[3, 4, 5, 5], flow=tf, out=0.85, roll=0.5, light=1.15, red=0.15, least=np.where(ax < 0.024, 1.5848, 1.57)),
-               dict(many=40, seg=2, where=ts * thick, long=0.013 + 0.2 * ax, wide=0.0055, pics=[6], flow=tf, out=1.2, roll=0.6, mess=0.35, light=1.3, least=np.where(ax < 0.024, 1.583, 1.57))])
+               dict(many=40, seg=2, where=ts * thick, long=0.013 + 0.2 * ax, wide=0.0055, pics=[6], flow=tf, out=1.2, roll=0.6, mess=0.35, light=1.3, least=np.where(ax < 0.024, 1.583, 1.57)),
+               dict(many=56, seg=2, where=ts * thick, long=0.0115 + 0.18 * ax, wide=0.009, pics=[0, 1, 2, 3], flow=tf, out=0.6, roll=0.3, light=0.9, deep=0.7, least=np.where(ax < 0.024, 1.5855, 1.57), share=FAR)])
 top = y < rim(P) + 0.010; hr = (behind | side) & ~beardy & top; hf = np.where((z > 0.03)[:, None], down + np.stack([x * 1.5, 0 * x, 0.1 + 0 * x], 1), down + np.stack([0 * x, 0 * x, 0.35 * step(1.655, 1.68, y)], 1)); hl = (0.012 + 0.016 * step(0.3, 1, wide_) + 0.006 * step(1.62, 1.66, y)) * (0.55 + 0.45 * solid)
 locks('locks', [dict(many=230, seg=2, where=hr * solid * thick, long=hl * 0.9, wide=0.0105, pics=[0, 1, 2, 3], flow=hf, out=0.2, roll=0.2, rise=0.2, light=0.6, deep=0.55, hang=0.2, curl=0.06),
                 dict(many=430, seg=2, where=hr * solid * thick, long=hl, wide=0.0066, pics=[0, 1, 2, 3, 4, 5], flow=hf, out=0.42, roll=0.4, rise=0.7, hang=0.3, light=0.95, curl=0.08),
                 dict(many=60, seg=2, where=hr * solid * thick, long=hl * 1.1, wide=0.0085, pics=[6], flow=hf, out=0.7, roll=0.6, rise=1.0, mess=0.3, light=1.25),
-                dict(many=150, where=hr * soft, long=hl * 0 + 0.013, wide=0.0066, pics=[4, 5], flow=hf, out=0.35, roll=0.25, seg=2, rise=0.2, light=0.85, deep=0.6),
-                dict(many=230, where=hr * edge, long=hl * 0 + 0.009, wide=0.0066, pics=[7], flow=hf, out=0.35, roll=0.25, seg=1, rise=0.2, light=0.8)])
+                dict(many=150, where=hr * soft, long=hl * 0 + 0.013, wide=0.0066, pics=[4, 5], flow=hf, out=0.35, roll=0.25, seg=2, rise=0.2, light=0.85, deep=0.6, share=EDGE),
+                dict(many=230, where=hr * edge, long=hl * 0 + 0.009, wide=0.0066, pics=[7], flow=hf, out=0.35, roll=0.25, seg=1, rise=0.2, light=0.8, share=EDGE),
+                dict(many=110, seg=2, where=hr * solid * thick, long=hl, wide=0.019, pics=[0, 1, 2, 3], flow=hf, out=0.3, roll=0.2, rise=0.4, light=0.85, deep=0.7, hang=0.25, curl=0.06, share=FAR)])
 
 # ---- and back into the model
 Vx, Ux, Nx, Cx, Jx, Wx, R = (np.concatenate(q) for q in (V_, UV_, N_, C_, J_, W_, roots)); c = len(Vx); assert c < 65536; size = float(np.abs(Vx).max()); bright = float(Cx.max()); lo, hi = 0.0, 1.0
