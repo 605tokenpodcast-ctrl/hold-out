@@ -63,6 +63,12 @@ class Tree:
             rows = lambda ts: [[(A([0.01, y0 + t * l, 0]) + sd * x * 0.21 * wide, unit(sd * x * 0.9 + A([0, 0.5, 0]) + A([np.sin(a), 0, np.cos(a)]) * 0.3), list(A([1, 1, 1]) * tone * (0.75 + 0.3 * abs(x))), uv('leader', x * 0.21, t * LONG['leader'])) for x in (-1, 0, 1)] for t in ts]
             s.strip('boughs', rows((0, 0.5, 1))); s.strip('boughs_shade', [[r_[0], r_[2]] for r_ in rows((0, 1))])
 
+    def shoot(s, y0, l):
+        """What a young one grew this year: one straight shoot with needles all round it and nothing beside it, drawn to a point. (The picture `leader` is the top of an old tree, with its cones.) Cut from the middle of a bough, where its stem runs bare of side shoots."""
+        for i, part in enumerate(('boughs', 'boughs', 'boughs', 'boughs_shade')):
+            a = 0.3 + i * np.pi / 3; sd = A([np.cos(a), 0, -np.sin(a)]); out = A([np.sin(a), 0, np.cos(a)]); w = 0.030 if i < 3 else 0.036
+            s.strip(part, [[(A([0, y0 + t * l, 0]) + sd * x * w * k, unit(sd * x * 0.8 + out * 0.3 + A([0, 0.55, 0])), list(A([1.0, 1.06, 0.86]) * (0.95 + 0.35 * t)), uv('top2', x * 0.030 * k, 0.13 + 0.32 * t + 0.015 * i)) for x in (-1, 1)] for t, k in ((0, 1.0), (0.75, 0.85), (1, 0.25))])
+
 def whorls(s, y, top, per, gap, holes=(), lonely=0.0, curtains=2, hang=1.0, sides=('side1', 'side2', 'thin'), droop=0.55, club=None, short=1.0, heavy=None, vary=0.18, inner=3):
     """Boughs in yearly storeys from `y` up to `top`: `per` to a storey, `gap` metres between, some missing (`holes`: height, way, half-height; `lonely`: by chance)."""
     r = s.r; turn = r.uniform(0, 6)
@@ -101,14 +107,15 @@ def young():
     """A young one, as high as a child and made here a metre high: yearly storeys of five or six boughs with the stem to be seen between the upper ones, the lowest lying on the ground, short ones between, and a long leader with a few shoots round its foot.
     The boughs are those of the big ones drawn at half their size, as the shoots of a young tree are. Goes into spruce.glb as `young` and, without the short ones and each of the rest but a leaf or two, `young_low`."""
     T = 1.7; s = Tree(45, lambda y: np.interp(y, [0, 0.25, 0.8, 1.3, 1.7], [0.66, 0.70, 0.46, 0.22, 0.06])); r = s.r; turn = 0.0; y = 0.06
-    for i, step in enumerate((0.10, 0.12, 0.15, 0.17, 0.18, 0.19, 0.17, 0.16)):
-        f = y / T; n = (5, 6, 6, 6, 5, 5, 4, 4)[i]; turn += 0.55 + r.uniform(0, 0.3); year = r.uniform(0.86, 1.10)
+    for i, step in enumerate((0.10, 0.12, 0.15, 0.17, 0.18, 0.18, 0.16, 0.14, 0.12)):
+        f = y / T; n = (5, 6, 6, 6, 5, 5, 4, 5, 5)[i]; turn += 0.55 + r.uniform(0, 0.3); year = r.uniform(0.86, 1.10)
         for k in range(n + (2 if i < 6 else 1)):
             between = k >= n; az = turn + k / n * 6.2832 + r.normal(0, 0.20) if not between else r.uniform(0, 6.28); yy = y + (step * r.uniform(0.35, 0.7) if between else r.normal(0, 0.012)); l = s.crown(yy) * year * (r.uniform(0.42, 0.66) if between else r.uniform(0.80, 1.14)); tone = (r.uniform(0.98, 1.26), r.normal(0.0, 0.035))
             s.bough(yy, az, max(l, 0.09), -0.06 + 0.95 * f + r.normal(0, 0.07), 0.34 * (1 - f), 0.34, ('top1', 'top2')[r.integers(2)] if l > 0.50 else 'small', ('side1', 'side2')[r.integers(2)] if l > 0.50 else 'thin', tone, hang=0.62 if l > 0.3 else 0.5, wide=1.12, curtains=1, roll=r.normal(0, 0.14), low=(not between or i > 4) and ('flat' if f > 0.45 else k % 3 == 0 or 'bare'))
         y += step
-    s.leader(1.24, 0.46, 0.38, 1.15)
-    stem = lambda y_, j: (A([np.sin(j * 2.094) * 0.022 * (1.05 - y_ / T), y_, np.cos(j * 2.094) * 0.022 * (1.05 - y_ / T)]), A([np.sin(j * 2.094), 0.2, np.cos(j * 2.094)]), [0.62, 0.46, 0.36], uv('top1', 0.0, 0.1 + 0.3 * y_ / T)); [s.strip(k, [[stem(y_, j) for j in range(4)] for y_ in (-0.05, 1.4)]) for k in ('boughs', 'boughs_low')]
+    s.shoot(1.36, 0.34)
+    # Its stem is coloured from the middle of a cone, the one place on the picture that's brown all over and where no snow was laid: on a drawn stem, as thin as that is, it broke into dashes from a few metres off.
+    stem = lambda y_, j: (A([np.sin(j * 2.094) * 0.022 * (1.05 - y_ / T), y_, np.cos(j * 2.094) * 0.022 * (1.05 - y_ / T)]), A([np.sin(j * 2.094), -0.3, np.cos(j * 2.094)]), [0.25, 0.33, 0.36], [(1675 + 5 * (j % 2)) / N, 1 - (348 + 12 * y_ / T) / N]); [s.strip(k, [[stem(y_, j) for j in range(4)] for y_ in (-0.05, 1.4)]) for k in ('boughs', 'boughs_low')]
     out = {}
     for name, parts in (('young', ('boughs',)), ('young_low', ('boughs_shade', 'boughs_low'))):
         P, Nn, C, U, F = [], [], [], [], []

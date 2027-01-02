@@ -261,8 +261,9 @@ const DUSTED = (most: number, but = '1.0') => `if (uSnow > 0.25 || uRime > 0.0) 
 /** What lies flat on the ground is under the first snow as soon as the ground is: whole patches of it, with leaves and tips still showing through between. */
 const COVERED = `if (uSnow > 0.1 || uRime > 0.0) {
   float n = vnoise(vWP.xz * 7.0) * 0.5 + vnoise(vWP.xz * 29.0) * 0.5, c = smoothstep(n - 0.1, n + 0.1, 1.3 * smoothstep(0.12, 0.34, uSnow) - 0.1);
-  if (stands > 0.0) c *= 1.0 - smoothstep(0.50, 0.62, stands - 0.5 * smoothstep(0.22, 0.6, uSnow) + 0.5 * (n - 0.5)); // (the tallest shoots come up through it, and between them it dips)
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.89, 0.945) * (stands > 0.0 ? 0.70 + 0.6 * min(stands, 0.5) : 1.0), max(c, uRime * 0.45));
+  float soft = clamp(fwidth(stands) * 1.2, 0.06, 0.45);   // (no harder an edge than a pixel can hold, or it glitters as you walk)
+  if (stands > 0.0) c *= 1.0 - smoothstep(0.56 - soft, 0.56 + soft, 0.35 * stands + 0.36 - 0.5 * smoothstep(0.22, 0.6, uSnow) + 1.2 * (n - 0.5)); // (it lies in patches, moss free between them, and only at their edges do single shoots come up through it)
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.89, 0.945) * (stands > 0.0 ? 0.55 + 0.6 * min(stands, 0.5) : 1.0), max(c, uRime * 0.45));
 }`;
 /**
  * Moss from where you stand over it. Its own square of the picture is a metre of it, far too coarse for that: so its shoots come from the photograph trees wear, laid over it at their own size, and the square says only where it's green and where gold.
@@ -282,7 +283,7 @@ if (vLift >= 0.0 && vMapUv.x < 0.25 && vMapUv.y > 0.5) {
   shoots.rgb /= vec3(0.183, 0.192, 0.112); float pale = dot(shoots.rgb, vec3(0.3, 0.6, 0.1)), high = 0.75 * shoots.a + 0.14 * pale;
   diffuseColor.rgb = mix(vColor.rgb * mix(vec3(0.041, 0.050, 0.0075), vec3(0.074, 0.058, 0.0115), vnoise(vWP.xz * 3.1 + 5.0)) * shoots.rgb * (0.12 + 0.62 * min(pale, 2.2)) * (0.45 + 0.75 * shoots.a) * (0.4 + 0.6 * vLift), diffuseColor.rgb, far);
   diffuseColor.a = mix(diffuseColor.a + (high - 0.5) * 1.1, diffuseColor.a, far);
-  if (vLift > 0.0 && high < 0.25 + 0.42 * vLift + 0.4 * rim) discard;
+  if (vLift > 0.0) diffuseColor.a = min(diffuseColor.a, 0.4 + high - (0.25 + 0.42 * vLift + 0.4 * rim));   // (by its alpha and not thrown away outright: so its edge is smoothed, and it glitters less as you walk)
   stands = high * (1.0 - far);
 } else if (vLift >= 0.0 && vMapUv.x > 0.5 && vMapUv.x < 0.75 && vMapUv.y < 0.5) {
   // Bearberry: the middle of its own square, where it's leaf on leaf, there and back again at twice the size it was photographed for; and of what lies higher only some of the leaves, each whole, for each is of one colour.
