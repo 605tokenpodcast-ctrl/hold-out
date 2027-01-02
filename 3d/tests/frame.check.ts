@@ -34,7 +34,7 @@ describe('how it gets into the materials', () => {
   });
   it('a tree\'s picture that is let off its own shadow is another shader than one that isn\'t', () => {
     const a = made(new THREE.MeshLambertMaterial(), 'lambert', 'frame-far', { aloof: 2.2 }), b = made(new THREE.MeshLambertMaterial(), 'lambert', 'frame-far'), c = made(new THREE.MeshLambertMaterial(), 'lambert', 'frame-far', { aloof: 1 });
-    expect(new Set([a, b, c].map((q) => q.M.customProgramCacheKey())).size).toBe(3); expect(a.fragmentShader).toContain('#define ALOOF 2.20'); expect(b.fragmentShader).not.toContain('#define ALOOF');
+    expect(new Set([a, b, c].map((q) => q.M.customProgramCacheKey())).size).toBe(2); expect(a.fragmentShader).toBe(c.fragmentShader); expect([a, c].map((q) => (q.uniforms.uAloof as { value: number }).value)).toEqual([2.2, 1]); expect(a.fragmentShader).toContain('#define ALOOF uAloof'); expect(b.fragmentShader).not.toContain('#define ALOOF');
   });
   it('until a picture has been drawn that way it changes nothing: slower devices and the lake\'s own picture never ask for it', () => {
     new Frame().dispose(); new SunShade().dispose(); expect(O.k.value).toBe(0); expect(O.airK.value).toBe(0); expect(SUN.k.value.toArray()).toEqual([0, 0, 0, 0]);
