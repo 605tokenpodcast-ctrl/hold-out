@@ -640,7 +640,17 @@ export class Land {
         if (uBlow > 0.0) snow = mix(snow * (1.0 - 0.08 * uBlow), vec3(1.04, 1.08, 1.14), blown(vWP.xz) * 0.6 * (1.0 - gShade));
         }
         // #141: trodden ground (round camp, and the routes you walk most) is flattened to bare earth where no snow lies.
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.105, 0.065) * (0.8 + 0.35 * g2), smoothstep(0.3, 0.75, mk.b + 0.3 * (g1 - 0.5)) * 0.8 * (1.0 - wet));
+        float bald = smoothstep(0.3, 0.75, mk.b + 0.3 * (g1 - 0.5)) * (1.0 - wet);
+        if (bald > 0.01) {
+          vec3 soil = vec3(0.15, 0.105, 0.065) * (0.8 + 0.35 * g2); float bits = uSheen > 0.5 ? 1.0 - smoothstep(12.0, 30.0, dist) : 0.0;
+          // Close by it's dark earth with needles and bark crumbled into it, and here and there small stones trodden in to their tops.
+          if (bits > 0.0 && cover < 0.95) {
+            vec2 cq = p * 1.9 + 0.37, pq = p * 1.35 + 0.11; vec4 cr = texture2D(uLitter, cq), pb = texture2D(uGravel, pq); float stone = smoothstep(0.50, 0.60, pb.a) * smoothstep(0.42, 0.56, g1) * bits;
+            vec3 k = cr.rgb * 2.45; soil = mix(soil, soil * vec3(0.66, 0.64, 0.66) * k * k * (0.75 + 0.7 * g1), bits); soil = mix(soil, pb.rgb * vec3(0.27, 0.245, 0.215), 0.9 * stone);
+            gLie = mix(gLie, ((texture(uLean, vec3(cq, 0.0)).rg - 0.502) * 1.3 * (1.0 - stone) + (texture(uLean, vec3(pq, 3.0)).rg - 0.502) * 1.5 * stone) * bits, bald);
+          }
+          diffuseColor.rgb = mix(diffuseColor.rgb, soil, bald * mix(0.8, 0.92, bits));
+        }
         if (gMelt > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.050, 0.041, 0.033) * (0.6 + 0.8 * g1), 0.7 * gMelt) * (1.0 - (0.3 + 0.36 * uFireNight) * gMelt); // wet, and darker by night, when so close to the fire its light would bleach it
         diffuseColor.rgb = mix(diffuseColor.rgb, snow, cover);
         // #264: ash the wind has carried off a cold fire, over the snow or the ground beside it.
