@@ -93,7 +93,7 @@ export class Falling {
           float hw = wet > 0.5 ? 0.0016 * (1.0 + 11.0 * many) : 0.0024 + 0.0060 * other * other + 0.0020 * gale * other, blur = wet > 0.5 ? 0.0 : 0.010 * max(0.0, 1.0 - z / 4.5), wide = sqrt(hw * hw + blur * blur);
           alpha *= (wet > 0.5 ? 0.26 : 1.9 - 0.55 * gale) * hw / wide * min(1.0, hw / wide * 1.4); fuzzy = blur / wide;
           // So does snow: ten flakes to a card from a few steps off on, where one each left the air between you and the trees nearly empty.
-          if (wet < 0.5 && s >= 0.27 && lots > 0.5 && z > 3.2) { many = smoothstep(3.2, 6.0, z); float thin = 0.8 * z / px; alpha *= min(1.0, wide / thin); float half1 = mix(${CLUSTER[0]}, ${CLUSTER[1]}, smoothstep(5.0, 14.0, z)); size = max(wide, thin) / half1; wide = half1; }
+          if (wet < 0.5 && s >= 0.27 && lots > 0.5 && z > 3.2) { many = smoothstep(3.2, 6.0, z); alpha *= 1.0 - 0.78 * min(1.0, 1.4 * gale) * smoothstep(4.0, 13.0, z); /* (a blizzard's further ones are lost in the white) */ float thin = 0.8 * z / px; alpha *= min(1.0, wide / thin); float half1 = mix(${CLUSTER[0]}, ${CLUSTER[1]}, smoothstep(5.0, 14.0, z)); size = max(wide, thin) / half1; wide = half1; }
           gl_Position = card(v, b, wide, wet > 0.5 ? 1.0 + 11.0 * many : 1.0);
         }`,
       fragmentShader: `uniform float uTime; varying vec2 q; varying float alpha, stretch, wet, many, kind, fuzzy, size; varying vec3 c;
