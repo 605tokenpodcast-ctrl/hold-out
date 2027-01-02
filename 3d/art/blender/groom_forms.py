@@ -28,7 +28,9 @@ def wolf():
     import wolf_form as w
     def coat(V, N): L, g = w.coat_wolf(V, N); return L, np.maximum(g, 0.8 * (V[:, 1] > 0.04))
     def back(P): return np.clip(np.maximum(w.saddle(P), 0.8 * step(-0.34, -0.44, P[:, 2]) * step(0.66, 0.78, P[:, 1]) * step(-0.68, -0.62, P[:, 2])) + 0.5 * step(0.43, 0.48, P[:, 2]), 0, 1)
-    def tip(P, col, t, r, own): k = back(P) * (r.random(len(P)) < 0.62); return col * (1 + 0.28 * k[:, None, None]) * (1 - 0.72 * k[:, None] * step(0.5, 0.72, t)[None])[..., None]       # guard hairs of the back: pale below, and black for their last third
+    def tip(P, col, t, r, own):
+        """Guard hairs of the back: pale below and black for their last part. They go by locks, so they show as black streaks over pale grey along the way they lie."""
+        d = w.wolf_flow(P); d = d / np.maximum(np.linalg.norm(d, axis=1), 1e-6)[:, None]; s = sum(noise(P + d * 0.011 * i, 175, 11) for i in range(-6, 7)); s = np.clip(s / s.std(), -2, 2); b = back(P); dark = b * (r.random(len(P)) < 0.5 + 0.35 * s); return col * (1 + b * (0.3 - 0.24 * s))[:, None, None] * (1 - 0.8 * dark[:, None] * step(0.42, 0.66, t)[None])[..., None]
     return dict(dots=0.91, coat=coat, flow=w.wolf_flow, ear=0.014, coats=[under(200000, 0.0015, 9000), guard(200000, 0.0013, 1500, 7000, tip=tip)])
 def fox():
     import small_forms as s
