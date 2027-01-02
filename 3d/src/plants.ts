@@ -86,9 +86,9 @@ const STEP = 1.6;
 export const TURN = 0.25;
 
 /** A spruce's low boughs as single shoots, made once for each of its shapes, and when each of its cards gives way to them. */
-const SHOOTS: { of: unknown; geo: THREE.BufferGeometry; when: THREE.BufferAttribute }[] = [];
+const SHOOTS: { of: unknown; geo: THREE.BufferGeometry; when?: THREE.BufferAttribute }[] = [], YOUNG_ONE = 9;
 const shoots = (v: number, cards: THREE.BufferGeometry) => {
-  const of = model(SPRUCE_MODELS[v]) ?? model('spruce'), kept = SHOOTS[v]; if (kept?.of === of && kept.when.count === cards.attributes.position.count) { cards.setAttribute('aBough', kept.when); return kept.geo; }
+  const of = model(SPRUCE_MODELS[v]) ?? model('spruce'), kept = SHOOTS[v]; if (kept?.of === of && kept.when?.count === cards.attributes.position.count) { cards.setAttribute('aBough', kept.when); return kept.geo; }
   const geo = twigged(cards, 4.3, 60 + v); SHOOTS[v] = { of, geo, when: cards.attributes.aBough as THREE.BufferAttribute }; return geo;
 };
 /** How many spruces at most are drawn twig by twig, and between which distances from your eye (m) their low boughs turn into cards (`twigged`). */
@@ -100,12 +100,12 @@ const HAY: readonly (readonly [number, number, number])[] = [[1, 1, 1], [1.14, 1
 /** How many patches of low grass (`sward` in flora.ts) stand on a tile of open ground between the clumps. */
 const SWARD = 4;
 /** How many low bushes near you can stand leaf by leaf. */
-const NEAR_BRUSH = 110;
+const NEAR_BRUSH = 110, NEAR_YOUNG = 12;
 /** How much low brush a kind of ground carries (dwarf birch and blueberry, knee high), and where it stands thick: in wide drifts. */
 const BRUSHY = (t: Tile, shade: number) => (t === Tile.Bog ? 1.5 : t === Tile.Meadow ? 0.7 : t === Tile.Forest ? 0.75 * (1 - 0.8 * shade) : t === Tile.Rock ? 0.3 : 0);
 export const brushDrift = (x: number, y: number) => clamp(0.5 + 0.9 * Math.sin(x * 0.37 + 2.1 * Math.sin(y * 0.29 + 1)) * Math.cos(y * 0.41 - 1.3 * Math.sin(x * 0.23)));
 /** What one bush of it has turned, in leaf and bare. */
-const brushTone = (q: number): [[number, number, number], [number, number, number]] => { const v = 0.8 + ((q >>> 6) & 15) / 32, rust = ((q >>> 12) & 15) / 15, [r, g, b] = TURNS[(q >>> 9) % TURNS.length]; return [[v * r * (0.95 + 0.1 * rust), v * g * (0.85 + 0.3 * rust), v * b], [v * 1.5, v * 1.15, v * 1.1]]; };
+const brushTone = (q: number): [[number, number, number], [number, number, number]] => { const v = 0.8 + ((q >>> 6) & 15) / 32, rust = ((q >>> 12) & 15) / 15, [r, g, b] = TURNS[(q >>> 9) % TURNS.length]; return [[v * r * (0.95 + 0.1 * rust), v * g * (0.85 + 0.3 * rust), v * b], [v * 1.03, v * 1.0, v * 0.95]]; };
 const TURNS: readonly (readonly [number, number, number])[] = [[1, 0.95, 1], [1, 0.7, 0.9], [1.05, 1.5, 1.1], [0.95, 2.0, 1.2], [0.72, 0.8, 1], [0.85, 1.8, 1.15]];
 /** How a birch stands on a day of the season: in leaf, with its last leaves, bare. */
 export const leafOn = (day: number) => (day > 9 ? 'bare' : day > 4 ? 'thin' : 'full');
@@ -318,14 +318,14 @@ export class Plants {
 
   /** The kinds of thing built in Blender beside the spruce, by the name `modelOf` gives them. */
   private makeFlora() {
-    const Q = SQUARE, birch = BIRCH, bush = (name: string, square: number, berries: boolean, leaves = 0) => this.built(name, 260, [[leaves ? leaved('bush', square, leaves, 0.035) : plant('bush', [square]), 'spray'], ...(berries ? [[redBerries(), 'spray', false]] as [THREE.BufferGeometry, string, boolean][] : [])], BUSH);
+    const Q = SQUARE, birch = BIRCH, bush = (name: string, square: number, berries: boolean, leaves = 0) => this.built(name, 260, [[leaves ? leaved('bush', square, leaves, 0.035, true, square === Q.bushBare) : plant('bush', [square]), 'spray'], ...(berries ? [[redBerries(), 'spray', false]] as [THREE.BufferGeometry, string, boolean][] : [])], BUSH);
     for (const [n, k] of [['birch', ''], ['birch2', '2']]) {
       const as = (name: string, squares: number[], share?: number, reach?: number) => this.built(`${n}_${name}`, 200, [[plant(`birchwood${k}`), 'birch'], [birchCrown(`birchcrown${k}`, squares, share, reach), 'spray']], birch);
       as('full', [Q.leafy, Q.leafy2]); as('thin', [Q.thin, Q.leafy2], 0.85); as('bare', [Q.bare], 0.8, 1.25);
     }
     this.makeSnag();
     this.built('stump', 400, [[wild('stump'), 'dead']]); this.built('birchstump', 200, birchStump());
-    bush('bush_autumn', Q.bushRed, true, 24); bush('bush_berries', Q.bushThin, true, 7); bush('bush_bare', Q.bushBare, false);
+    bush('bush_autumn', Q.bushRed, true, 24); bush('bush_berries', Q.bushThin, true, 7); bush('bush_bare', Q.bushBare, false, 2);
     for (const [n, square] of [['bush_autumn', Q.bushRed], ['bush_berries', Q.bushThin], ['bush_bare', Q.bushBare]] as const) this.kinds.get(n)!.pose = posed(plant('bush', [square])); // (by its cards: single leaves are too small for it)
     this.built('mushroom', 360, [[mushrooms(), 'wild']]);
     this.built('cattail', 160, [[plant('cattail'), 'reed']]);
@@ -351,7 +351,7 @@ export class Plants {
     this.small.push(small(leaves, M.lying, LEAF_LOTS)); this.smallLow.push(far(leaves, M.lying, LEAF_LOTS));
     this.small.push(small(shards, M.shard, 500)); this.smallLow.push(far(shards, M.shard, 500));
     this.smallNear[2] = small(ferns(13, 7, true), M.frond, NEAR_BRUSH / 2);
-    for (const [name, square] of [['heath', SQUARE.bushRed], ['heath', SQUARE.bushBare], ['heath2', SQUARE.bushRed]] as const) { const low = plant(name, [square]); this.small.push(small(low, M.under, 1100)); this.smallLow.push(far(low, M.under, 1100)); if (square === SQUARE.bushRed) this.smallNear[this.small.length - 1] = small(leaved(name, square, 24, 0.030, false), M.lingon, NEAR_BRUSH); }
+    for (const [name, square] of [['heath', SQUARE.bushRed], ['heath', SQUARE.bushBare], ['heath2', SQUARE.bushRed]] as const) { const low = plant(name, [square]); this.small.push(small(low, M.under, 1100)); this.smallLow.push(far(low, M.under, 1100)); this.smallNear[this.small.length - 1] = small(square === SQUARE.bushRed ? leaved(name, square, 24, 0.030, false) : leaved(name, square, 2, 0.022, false, true), square === SQUARE.bushRed ? M.lingon : M.under, square === SQUARE.bushRed ? NEAR_BRUSH : NEAR_BRUSH / 2); }
     for (const [name, n] of [['plumes', 900], ['fescue', 2400]] as const) { const geo = upNormals(skirted(level(plant(name)), SQUARE[name])); this.small.push(small(geo, M.turf, n)); this.smallLow.push(far(geo, M.turf, n)); }
     for (const geo of [cushion(LOW.red, [LOW.redSide, 0.66], 0.055, 4, 46, 2.7, 3), cushion(LOW.crow, [LOW.crowSide, 0.62], 0.05, 5, 46, 2.3)]) { this.small.push(small(geo, M.low, 1300)); this.smallLow.push(far(geo, M.low, 1300)); }
     this.small.push(small(sward(16), M.turf, 3200)); this.smallLow.push(far(sward(7), M.turf, 3200));
@@ -837,7 +837,8 @@ export class Plants {
     if (look !== this.blockKey) { this.blockKey = look; this.blocks.clear(); }
     if (this.blocks.size > 400) this.blocks.clear();
     const R = 15, out = this.small, low = this.smallLow, leaves = this.more > 0 && DETAIL.least > 1 ? this.more + 4 : -1; // slow devices leave out the fallen leaves too far off to tell one from the next
-    const near = this.smallNear; for (const m of [...out, ...low, ...near]) if (m) m.count = 0; out[3].castShadow = !DETAIL.least; // (the young spruces: as high as you, they look adrift without a shadow)
+    const near = this.smallNear; if (!DETAIL.least && !near[3] && this.mats.young && this.more) near[3] = this.inst(SHOOTS[YOUNG_ONE]?.geo ?? (SHOOTS[YOUNG_ONE] = { of: 0, geo: twigged(out[3].geometry, 9, 77, true) }).geo, this.mats.young, NEAR_YOUNG, false, 1);
+    for (const m of [...out, ...low, ...near]) if (m) m.count = 0; out[3].castShadow = !DETAIL.least; if (near[3]) { const q = near[3].geometry; near[3].castShadow = !DETAIL.least; q.userData.runs[0][1] = U.snow.value < 0.25 ? q.userData.bare : q.index!.count; } // (the young spruces: as high as you, they look adrift without a shadow)
     // Nearest first: where there's more than can be drawn, it's the far edge that goes without. (In wide meadows it was the ground at your feet.)
     const blocks: [number, Float32Array[], Float32Array?][] = [];
     for (let by = Math.floor((py - R) / 4); by <= (py + R) / 4; by++) for (let bx = Math.floor((px - R) / 4); bx <= (px + R) / 4; bx++) {
@@ -957,7 +958,7 @@ export class Plants {
         const h = hashXY(x, y, 940 + i), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, k = 0.7 + (h >>> 24) / 255 * 0.7;
         // Ferns in drifts, gone under once the snow is deep; young spruce where there's light.
         if (a < (slow ? 0.10 : 0.14) * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40, o = ((h >>> 10) & 31) / 31, gone = clamp(0.25 * o + 0.8 * straw); add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - 0.35 * gone) * (1 - snow * 0.6), 0.02, v * mix(0.82 + 0.25 * o, 0.62, gone), v * mix(0.92, 0.52, gone), v * mix(0.8, 0.6, gone)); }
-        else if (a > 0.86 + shade * 0.08 + (slow ? 0.055 : 0)) { const v = 0.8 + ((h >>> 3) & 15) / 30, up = k * (0.8 + ((h >>> 5) & 15) / 15); add(3, gx, gy, h % 63 / 10, k * 0.3 + up * 0.5, up, 0.05, ...(this.more ? [v * 0.66, v * 0.66, v * 0.58] as const : [v, v, v * 0.95] as const)); }
+        else if (a > 0.86 + shade * 0.08 + (slow ? 0.055 : 0)) { const v = 0.8 + ((h >>> 3) & 15) / 30, up = k * (0.8 + ((h >>> 5) & 15) / 15); add(3, gx, gy, h % 63 / 10, k * 0.3 + up * 0.5, up, 0.05 + 0.15 * snow * up, ...(this.more ? [v * 0.66, v * 0.66, v * 0.58] as const : [v, v, v * 0.95] as const)); }
       }
       // Along a creek, sedge and fine grass on the very lip of its banks, lying over toward the water and hanging down over it.
       if (this.more) { const R = this.land.relief, M = (u: number, v: number) => R.inBrook(u, v); if (Math.max(M(x + 0.5, y + 0.5), M(x, y), M(x + 1, y), M(x, y + 1), M(x + 1, y + 1)) > 0.03) for (let i = 0; i < (slow ? 9 : 18); i++) {
