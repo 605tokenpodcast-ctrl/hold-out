@@ -35,5 +35,5 @@ export class LampGlow {
   }
   /** One to make its shader with before it first shows (ahead.ts): a picture would wait for it, at nightfall of all times. */
   coming = () => ({ root: new THREE.Group().add(new THREE.Sprite(this.mat)), dispose() { } });
-  dispose() { this.it.removeFromParent(); this.mat.dispose(); this.pic.dispose(); }
+  dispose() { this.it.removeFromParent(); this.it.geometry.dispose(); /* (every sprite's: three.js sends it to the card again for the next run) */ this.mat.dispose(); this.pic.dispose(); }
 }
