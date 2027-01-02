@@ -1,7 +1,7 @@
 /** Shaders made before they're needed: nothing in camp, in a room or on a medic stops the picture when it first shows. */
 import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ASIDE, Ahead, EVERY, hurry, inTurn, may, playedIn, room, type Coming } from '../src/ahead';
+import { ASIDE, Ahead, EVERY, hurry, inTurn, may, playedIn, room, Veils, type Coming } from '../src/ahead';
 import { CampMats } from '../src/camp';
 import { shaderKeeper } from '../src/host';
 import { Build } from '../src/kit';
@@ -118,4 +118,16 @@ describe('how many are made at once', () => {
     } finally { vi.useRealTimers(); }
   });
   it('changes nothing where they are made on the spot', () => { const { gl, sent } = maker(false), was = gl.linkProgram; inTurn(gl); expect(gl.linkProgram).toBe(was); for (let i = 0; i < 40; i++) gl.linkProgram(p(i)); expect(sent).toHaveLength(40); });
+});
+
+describe('what waits out of sight for its shaders', () => {
+  it('comes back as it was once all of them are made, though it was put away twice for its two kinds', () => {
+    const v = new Veils(), cloth = new THREE.Layers(), own = new THREE.Layers(), a = { ready: false, isReady() { return this.ready; } }, b = { ready: false, isReady() { return this.ready; } }; own.enable(3); const was = own.mask;
+    v.put(cloth, [a], 1000); v.put(cloth, [b], 1000); v.put(own, [b], 1000); expect([cloth.mask, own.mask]).toEqual([0, 0]); v.lift(1); expect(cloth.mask).toBe(0);
+    a.ready = true; v.lift(2); expect(cloth.mask).toBe(0); b.ready = true; v.lift(3); expect([cloth.mask, own.mask]).toEqual([1, was]); v.lift(4); expect(cloth.mask).toBe(1);
+  });
+  it('comes back when it has waited long enough, or when it is looked at afresh', () => {
+    const v = new Veils(), one = new THREE.Layers(), never = { isReady: () => false }; v.put(one, [never], 1000); v.lift(999); expect(one.mask).toBe(0); v.lift(1000); expect(one.mask).toBe(1);
+    v.put(one, [never], 5000); v.put(one, [never], 5000); v.clear(); expect(one.mask).toBe(1);
+  });
 });

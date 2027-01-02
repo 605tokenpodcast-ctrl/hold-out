@@ -188,7 +188,7 @@ export class Frame {
     bool inside(vec2 q) { return all(greaterThan(q, vec2(0.0))) && all(lessThan(q, vec2(1.0))); }
     float past(vec3 off, vec3 wide) { vec3 k = abs(off) / wide; return max(k.r, max(k.g, k.b)); }
     void main() {
-      vec4 C = texture2D(from, at); vec3 c = C.rgb; float a2 = C.a * C.a, a4 = a2 * a2, keep = hold * a4 * a4; if (keep <= 0.0) { gl_FragColor = vec4(c, 0.0); return; } // (a streak of rain hides a quarter of what's behind it at the most, and is still to be seen)
+      vec4 C = texture2D(from, at); vec3 c = C.rgb; float a2 = C.a * C.a, a4 = a2 * a2, a8 = a4 * a4, keep = hold * a8 * a8; if (keep <= 0.0) { gl_FragColor = vec4(c, 0.0); return; } // (a streak of rain hides a tenth of what's behind it, and is still to be seen)
       vec3 sum = c, sq = c * c; float z = far(at); vec2 by = at;
       for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { if (i == 0 && j == 0) continue; vec2 q = at + vec2(i, j) * px; vec3 t = texture2D(from, q).rgb; sum += t; sq += t * t; float d = far(q); if (d < z) { z = d; by = q; } } // (an edge goes with what's nearer)
       vec4 W = back * vec4(spot(by, min(z, 2000.0)), 1.0), a = now * W, b = was * W; vec2 here = a.xy / a.w, q = at + (b.xy / b.w - here) * 0.5;

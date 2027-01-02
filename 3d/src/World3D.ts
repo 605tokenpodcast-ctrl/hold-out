@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { Action, Game } from '../../src/sim/game';
 import type { LogEntry, Structure } from '../../src/sim/state';
-import { ASIDE as OWN_TIME, Ahead, cardOf, hurry, playedIn, type Coming } from './ahead';
+import { ASIDE as OWN_TIME, Ahead, cardOf, hurry, Veils, playedIn, type Coming } from './ahead';
 import { Shafts, shaftsShow } from './shafts';
 import { Casts, castNow, finenessOf } from './casts';
 import { HOW, LAMP_SOFT, LAMP_WIDE } from './shade';
@@ -1859,15 +1859,15 @@ export default class World3D implements World {
     this.light(lit); try { ask(); for (const o of kinds) for (const m of [(o as THREE.Mesh).material].flat()) { const p = properties.get(m).currentProgram; if (p) all.add(p); } } finally { this.light(was); if (lit !== was) ask(); }
     hurry(this.renderer, [...all].map((p) => p.program)); return [...all];
   }
-  private knew = -1; private veiled: { mask: THREE.Layers; was: number; of: Program[]; till: number }[] = [];
+  private knew = -1; private veils = new Veils();
   /** What's new in camp shows once its shader is made: a moment late, and not after a stop. */
   private unveil() {
     if (!this.renderer.extensions.has(OWN_TIME)) return;
     if (this.knew !== this.camp.built) {
-      this.knew = this.camp.built; for (const v of this.veiled.splice(0)) v.mask.mask = v.was; // (each thing's own, looked at afresh)
-      if (this.frames) for (const o of oneOfEach(this.camp.group, true)) { const of = this.programs(o, this.lamps()[0].visible); if (of.some((p) => !p.isReady())) this.camp.group.traverse((q) => { if ((q as THREE.Mesh).material === (o as THREE.Mesh).material) { this.veiled.push({ mask: q.layers, was: q.layers.mask, of, till: this.now + OWED * 1000 }); q.layers.mask = 0; } }); }
+      this.knew = this.camp.built; this.veils.clear(); // (each thing's own, looked at afresh)
+      if (this.frames) for (const o of oneOfEach(this.camp.group, true)) { const of = this.programs(o, this.lamps()[0].visible); if (of.some((p) => !p.isReady())) this.camp.group.traverse((q) => { if ((q as THREE.Mesh).material === (o as THREE.Mesh).material) this.veils.put(q.layers, of, this.now + OWED * 1000); }); }
     }
-    if (this.veiled.length) this.veiled = this.veiled.filter((v) => { if (v.till > this.now && v.of.some((p) => !p.isReady())) return true; v.mask.mask = v.was; return false; });
+    this.veils.lift(this.now);
   }
   private lamps(): THREE.Light[] { return [...this.fires, this.lamp]; }
   /** Fires nearest you light the ground; your headlamp shows where you're facing after dark. */

@@ -217,6 +217,8 @@ export function stillOf(mat: THREE.Material): THREE.Material {
 const KEPT = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } as const;
 export const FLEET = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor } as const;
 
+/** Water: its ripples run on, so of the pictures before only some is kept (half, by frame.ts's sums). Once it's ice, set `blendAlpha` to 1. */
+export const STIRRED = { ...FLEET, blendDstAlpha: THREE.ConstantAlphaFactor, blendAlpha: 0.958 } as const;
 /** What walks, flies or is steered, with how far it reaches round a point `up` from its feet, metres: frame.ts looks for it where it was in the picture before, not where the ground was. */
 export interface Mover { of: WeakRef<THREE.Object3D>; r: number; up: number; was: THREE.Matrix4; at: number }
 export const MOVERS = new Set<Mover>();

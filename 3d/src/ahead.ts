@@ -52,6 +52,15 @@ export function inTurn(gl: WebGL2RenderingContext) {
   limits.set(gl, (n) => { most = n; });
   firsts.set(gl, (all) => { const some = [...all].filter((p) => queue.delete(p)), rest = [...queue]; queue.clear(); for (const p of [...some, ...rest]) queue.add(p); });
 }
+/** What's kept out of sight till its shaders are made, or till it has waited long enough. */
+export class Veils {
+  private all: { of: THREE.Layers; was: number; for: { isReady(): boolean }[]; till: number }[] = [];
+  /** (A thing may come up twice, for its material may be there in two kinds: how it was before the first time is how it was.) */
+  put(of: THREE.Layers, wants: { isReady(): boolean }[], till: number) { const had = this.all.find((v) => v.of === of); if (had) had.for.push(...wants); else { this.all.push({ of, was: of.mask, for: [...wants], till }); of.mask = 0; } }
+  /** Shows what has all it waited for. */
+  lift(now: number) { if (this.all.length) this.all = this.all.filter((v) => { if (v.till > now && v.for.some((p) => !p.isReady())) return true; v.of.mask = v.was; return false; }); }
+  clear() { for (const v of this.all.splice(0)) v.of.mask = v.was; }
+}
 /** Something to draw once. */
 interface Speck { root: THREE.Object3D; dispose(): void }
 /** One thing in a speck, and whether the speck can go once it's drawn. */

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { Tile, type World } from '../../src/sim/world';
 import { Noise, hashXY } from '../../src/game/art/noise';
 import { SWELL } from './art/bedrock';
-import { CUT, S, U, patch, clamp, ease, mix, rand, type Patch } from './kit';
+import { CUT, S, STIRRED, U, patch, clamp, ease, mix, rand, type Patch } from './kit';
 import { DETAIL, groupShape, model, modelReady, ranged } from './models';
 import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
@@ -719,7 +719,7 @@ export class Land {
 
   /** The lake's water, or a creek's: one shader for both (`uCreek` says which), as it's the longest there is but the ground's and a run's start waits for each. The lake has none of a creek's corners, and doesn't ask for them. */
   private waterMaterial(creek: number) {
-    return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true }), {
+    return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true, ...STIRRED }), {
       key: 'water', uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } }, vpars: `${SEA_V.pars} attribute vec4 aRun; attribute float aStir; varying vec4 vRun; varying float vStir;`, vmain: `${SEA_V.main} if (uCreek > 0.5) { vRun = aRun; vStir = aStir; } else { vRun = vec4(3.0, 0.0, 0.0, 0.0); vStir = 0.0; }`,
       // (`vRun`: what a creek's water has at each corner (banks.ts): how deep it is, which way it runs, and how fast)
       pars: `varying vec4 vRun; varying float vStir; uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; uniform vec4 uRing;
@@ -944,7 +944,7 @@ export class Land {
     this.shore = new Stones(tex, shoreStones(this.relief), () => 0); this.group.add(this.shore.group);
     const lain = creekStones(this.relief), g = stream(this.relief, lain); if (!g) return;
     this.stones = new Stones(tex, lain, (x, y) => this.relief.creekAt(x, y)); this.group.add(this.stones.group);
-    const mat = this.flowing = this.waterMaterial(1); this.creeks = new THREE.Group(); this.group.add(this.creeks);
+    const mat = this.flowing = this.waterMaterial(1); if (this.wu.uIce.value > 1.5) mat.blendAlpha = 1; this.creeks = new THREE.Group(); this.group.add(this.creeks);
     for (const part of g.userData.parts as THREE.BufferGeometry[]) { const m: THREE.Mesh = ranged(new THREE.Mesh(part, mat), () => this.near(m, 10, 30)); this.creeks.add(m); }
   }
   private eye = new THREE.Vector3();
@@ -1217,7 +1217,7 @@ export class Land {
   /** Whether the ground at a point (tiles) is some of that. */
   finer = (x: number, y: number) => !!this.trodden?.squares.has(Math.floor(y * 2) * this.world.w * 2 + Math.floor(x * 2));
 
-  setIce(state: 'open' | 'thin' | 'solid') { this.wu.uIce.value = state === 'open' ? 0 : state === 'thin' ? 1 : 2; this.stoodBy = null; if (state !== 'solid') for (const m of this.slabs) m.visible = false; }
+  setIce(state: 'open' | 'thin' | 'solid') { this.wu.uIce.value = state === 'open' ? 0 : state === 'thin' ? 1 : 2; for (const m of [this.water.material as THREE.Material, this.flowing]) if (m) m.blendAlpha = state === 'solid' ? 1 : STIRRED.blendAlpha; this.stoodBy = null; if (state !== 'solid') for (const m of this.slabs) m.visible = false; }
 
   /** Where feet go at a point (tiles): the ground, or the ice once the lake has frozen. */
   floor(x: number, y: number, frozen: boolean): number {
