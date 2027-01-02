@@ -1,8 +1,8 @@
 /** How the animals go: a foot that's down stays where it was put, whatever the speed or the turn, and no joint jumps. */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { ALERT, UPRIGHT, seated } from '../src/animals';
-import { Creature, loadBeasts, type Beast } from '../src/beasts';
+import { ALERT, UPRIGHT } from '../src/animals';
+import { Creature, LEGS as HIPS, loadBeasts, seated, type Beast } from '../src/beasts';
 
 const KINDS: Beast[] = ['moose', 'deer', 'bear', 'wolf', 'fox', 'hare', 'otter'], LEGS = ['HL', 'HR', 'FL', 'FR'];
 type Inside = { bones: Record<string, THREE.Bone>; legs: { foot: { down: boolean; z: number }; p: [number, number][]; out0: number }[] };
@@ -60,12 +60,12 @@ describe('how the animals go', () => {
     }
     m.dispose(); expect(far, 'furthest behind the hip').toBeGreaterThan(0.25); expect(low, 'lowest the ball of its foot goes').toBeGreaterThan(-0.015);
   });
-  it('a jay, however far it sits back, has its feet flat on the ground where they were', () => {
-    const m = new Creature('jay'), body = (m as unknown as Inside).bones.body;
-    for (const pitch of [0.05, UPRIGHT, ALERT]) for (const nod of [-pitch, -0.9]) {
+  it.each([['jay', [0.05, UPRIGHT, ALERT]], ['raven', [-0.42, 0.12, 0.3]]] as const)('a %s, however far it sits back or leans, has its feet flat on the ground where they were', (kind, pitches) => {
+    const m = new Creature(kind), body = (m as unknown as Inside).bones.body, [up, back] = HIPS[kind]!;
+    for (const pitch of pitches) for (const nod of [-pitch, -0.9]) {
       m.want.nod = nod; for (let i = 0; i < 240; i++) { m.tuck(0, pitch); m.update(1 / 120, 0); }
       expect(m.look.legs!.value.x, `${pitch} ${nod}`).toBeCloseTo(pitch + body.rotation.x, 3);
-      const [high, on] = seated(pitch), q = new THREE.Vector3(0, 0.042, 0.012).applyAxisAngle(new THREE.Vector3(1, 0, 0), pitch); expect(q.y + high).toBeCloseTo(0.042, 5); expect(q.z - on).toBeCloseTo(0.012, 5);
+      const [high, on] = seated(pitch, kind), q = new THREE.Vector3(0, up, back).applyAxisAngle(new THREE.Vector3(1, 0, 0), pitch); expect(q.y + high).toBeCloseTo(up, 5); expect(q.z - on).toBeCloseTo(back, 5);
     }
     m.dispose();
   });

@@ -11,8 +11,9 @@ import type { Structure } from '../../src/sim/state';
 import { flight, dropAt, EYE, wander, type Quarry, type Shot } from '../../src/sim/hunting';
 import { missed, struck } from '../../src/sim/arrows';
 import { Build, S, isHomely, rand } from '../src/kit';
+import { LEGS } from '../src/beasts';
 import { FULL, Strays, bent, brokeOn, goodArrow, quiverKey, quiverShape, roughArrow, shaftsIn, since, slot, strayAt, strayLies, track, wobble } from '../src/quiver';
-import { Guts, SHY, comeDown, gutHeap, gutsAge, gutsAt, perch, poseRaven, ravenLegs, settled, steamOf } from '../src/guts';
+import { Guts, SHY, comeDown, gutHeap, gutsAge, gutsAt, perch, poseRaven, settled, steamOf } from '../src/guts';
 import { DOORWAY, curtain, frameKey, frameSize, frameState, hangKey, hangs, hideFrame, hung, poleFor, rawMat, robe, swayOf, type Kit } from '../src/hides3d';
 import { flayed } from '../src/kill';
 import { under } from '../src/skinned';
@@ -95,9 +96,11 @@ describe('#295: a kill opened', () => {
     for (let t = 0; t < 3; t += 0.1) expect(comeDown(d, 0.1, SHY.up - 0.5, roll)).toBe(false); expect(d.low).toBe(0); expect(perch(d, 1, 4, 12, 0.3)).toMatchObject({ h: 12 }); for (let t = 0; t < 90; t += 0.1) expect(comeDown(d, 0.1, SHY.up - 0.5, roll), 'and none while you are there').toBe(false);
   });
   it('stands a raven on its feet once it is down, and tucks them away on the wing', () => {
-    const legs = ravenLegs(M), m = { root: new THREE.Group(), want: {}, fly() {}, update() {} } as never as Parameters<typeof poseRaven>[0], d = settled(1), foot = () => { m.root.updateMatrixWorld(true); return new THREE.Box3().setFromObject(m.root, true).min.y; }; m.root.add(legs);
-    const pose = () => poseRaven(m, d, { x: 5, y: 5 }, 1, 4, 0.39, 2, 0.05, 0, (dx, dy) => Math.atan2(-dx, -dy), legs); pose(); expect(legs.visible).toBe(false); expect(m.root.position.y).toBeGreaterThan(10);
-    d.low = 1; for (let i = 0; i < 60; i++) pose(); expect(legs.visible).toBe(true); expect(Math.abs(foot() - 2)).toBeLessThan(0.05);
+    const legs = { at: -1, lean: 9 }, m = { root: new THREE.Group(), want: {}, fly() {}, update() {}, tuck(at: number, lean: number) { Object.assign(legs, { at, lean }); } } as never as Parameters<typeof poseRaven>[0], d = settled(1), [up, back] = LEGS.raven!;
+    const pose = () => poseRaven(m, d, { x: 5, y: 5 }, 1, 4, 0.39, 2, 0.05, 0, (dx, dy) => Math.atan2(-dx, -dy)); pose(); expect(legs.at, 'tucked away').toBe(1); expect(m.root.position.y).toBeGreaterThan(10);
+    // Its legs turn back at the hip by as much as it leans, so its feet are on the ground if its hip stays as high over it, and as far along, as when it stands straight.
+    d.low = 1; for (const peck of [1, 0.1]) { d.peck = peck; for (let i = 0; i < 90; i++) pose(); m.root.updateMatrixWorld(true); const hip = new THREE.Vector3(0, up, back).applyMatrix4(m.root.matrixWorld), p = perch(d, 1, 4, 0, 0.39), y = m.root.rotation.y; expect(legs.at).toBe(0); expect(legs.lean).toBeCloseTo(m.root.rotation.x, 5); expect(hip.y - 2).toBeCloseTo(up, 3); expect(hip.x).toBeCloseTo((5 + p.dx) * S + Math.sin(y) * back, 3); expect(hip.z).toBeCloseTo((5 + p.dy) * S + Math.cos(y) * back, 3); }
+    expect(m.root.rotation.x).toBeCloseTo(0.12, 2);
   });
   it('leaves a groove where it was dragged clear', () => {
     const g = new Game(newGame('drag', 0, [])); g.s.minute = 60 * 1440; const x = g.tx, y = g.ty, c = { x, y, kcal: 9000, kind: 'deer', at: 1 }; g.s.carcass = c as never; g.tileAt = (() => 3) as never;
