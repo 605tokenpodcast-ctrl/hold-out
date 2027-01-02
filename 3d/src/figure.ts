@@ -261,7 +261,7 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THR
     bump: `if (uSheen > 0.5) { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
       if (gRib > 0.0) normal = normalize(mix(normal, nonPerturbedNormal, 0.75));
       // How the threads stand, a pixel over and a pixel up: looked at again there, not taken from the card's own differences, which are one for four pixels and make squares of it.
-      float deep = (gRib > 0.0 ? 0.0032 : 0.0009) * (1.0 - smoothstep(3.0, 8.0, length(vViewPosition)));
+      float deep = (gRib > 0.0 ? 0.0032 : 0.0009) * (1.0 - smoothstep(3.0, 8.0, length(vViewPosition))) * smoothstep(0.25, 0.7, abs(det) / max(length(cross(px, py)), 1e-12)); // (none where a fold's pulled so hard that it's lit as if it faced another way: they came out there as black specks)
       if (deep > 0.0) { vec2 h = vec2(0.0);
         ${medic ? '' : 'if (gRib > 0.0) h = vec2(hatted(vOP + dFdx(vOP), gRib, gFine), hatted(vOP + dFdy(vOP), gRib, gFine)) - hatted(vOP, gRib, gFine); else'}
         { vec2 gx = dFdx(gFlat), gy = dFdy(gFlat); if (max(dot(gx, gx), dot(gy, gy)) < 4e-4) h = vec2(dot(vWeave, texture2D(uWeave, 6.0 * (gFlat + gx))), dot(vWeave, texture2D(uWeave, 6.0 * (gFlat + gy)))) - dot(vWeave, texture2D(uWeave, 6.0 * gFlat));
