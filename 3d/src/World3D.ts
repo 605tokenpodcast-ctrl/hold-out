@@ -520,7 +520,7 @@ export default class World3D implements World {
     this.simmering?.(); this.simmering = null; hushChimney();
     this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
-    this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.soon.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
+    this.tracks.save(); this.canopy?.dispose(); if (CANOPY.map.value === this.canopy) { CANOPY.map.value = null; CANOPY.k.value.z = 0; } this.mess.dispose(); this.room?.dispose(); this.soon.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
     this.land.dispose(); this.kept.dispose(); this.rays?.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.pressed.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.shimmer.dispose(); this.brush.dispose(); this.puffs.dispose(); this.wild.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.beam.dispose(); this.casts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
     for (const o of [this.mark, this.pilot.mesh]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex); freeModels(); freeFur(); freeSkins(); freeRides();
@@ -544,9 +544,9 @@ export default class World3D implements World {
   private overhang() {
     const key = this.plants.woodsKey; if (key === this.overhung) return; this.overhung = key; const { world } = this.g, w = world.w * S, h = world.h * S, { spots, hidden } = this.plants, leaves = { full: 0.45, thin: 0.3, bare: 0.15 }[leafOn(this.g.season)];
     const all = function* (g: Game) { for (const p of spots.values()) if (isTree(p.o.type) && p.o.type !== 'snag' && g.amountOf(p.o) > 0 && !hidden.has(p.o.id)) { const spruce = p.o.type === 'spruce'; yield { x: p.x, z: p.z, h: p.s * (spruce ? 8.6 : 7.6), r: p.s * (spruce ? 1.5 : 1.7), thick: spruce ? 0.85 : leaves }; } };
-    CANOPY.map.value = canopyMap(w, h, all(this.g), (x, z) => this.land.relief.at(x / S, z / S), CANOPY.map.value); CANOPY.k.value.x = 1 / w; CANOPY.k.value.y = 1 / h;
+    CANOPY.map.value = this.canopy = canopyMap(w, h, all(this.g), (x, z) => this.land.relief.at(x / S, z / S), this.canopy); CANOPY.k.value.x = 1 / w; CANOPY.k.value.y = 1 / h;
   }
-  private overhung = '';
+  private overhung = ''; private canopy: THREE.DataTexture | null = null;
   /** Every tree with a crown to cut the light. */
   private *crowns() { for (const p of this.plants.spots.values()) if (isTree(p.o.type) && p.o.type !== 'snag' && this.g.amountOf(p.o) > 0 && !this.plants.hidden.has(p.o.id)) yield { x: p.x, z: p.z, h: p.s * (p.o.type === 'spruce' ? 8.6 : 7), r: p.s * (p.o.type === 'spruce' ? 2 : 1.6) }; }
   private treeOn(x: number, y: number): { x: number; z: number; h: number; /** Where the wind has pushed its trunk to, so high up. */ leans(h: number): { x: number; z: number } } | null {
