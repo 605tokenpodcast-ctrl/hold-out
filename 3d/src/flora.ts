@@ -56,10 +56,21 @@ export function level(geo: THREE.BufferGeometry): THREE.BufferGeometry {
  * A birch's crown: each twig of it (../art/blender/flora2.py) ends in a spray of leaves. `squares`: what the two lots of sprays look at, more than half of them the first. `share`: how many of them
  * there are (0..1), gone by whole cards from all through the crown: a birch lets its leaves go a twig at a time.
  */
-export function birchCrown(name: string, squares: readonly number[], share = 1): THREE.BufferGeometry {
-  const geo = plant(name, squares), ix = geo.index!.array, n = geo.attributes.position.count; if (share >= 1) return geo;
+export function birchCrown(name: string, squares: readonly number[], share = 1, reach = 1): THREE.BufferGeometry {
+  const geo = plant(name, squares), ix = geo.index!.array, n = geo.attributes.position.count; if (share >= 1 && reach === 1) return geo;
   const up = Array.from({ length: n }, (_, i) => i), top = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }; // (a card is what hangs together by its corners)
   for (let i = 0; i < ix.length; i += 3) { up[top(ix[i + 1])] = top(ix[i]); up[top(ix[i + 2])] = top(ix[i]); }
+  if (reach !== 1) { // (each spray grows out from where it's joined to its limb, the lowest edge of its picture)
+    const P = geo.attributes.position, V = geo.attributes.uv, C = geo.attributes.color, foot = new Map<number, [number, number, number, number, number]>();
+    for (let i = 0; i < n; i++) { const t = top(i), v = V.getY(i), f = foot.get(t); if (!f || v > f[4] + 1e-3) foot.set(t, [P.getX(i), P.getY(i), P.getZ(i), 1, v]); else if (v > f[4] - 1e-3) { f[0] += P.getX(i); f[1] += P.getY(i); f[2] += P.getZ(i); f[3]++; } }
+    // (But not past the edge of the picture taken of the tree for far off.)
+    const grow = new Map<number, number>(); for (let i = 0; i < n; i++) {
+      const t = top(i), f = foot.get(t)!, [x, y, z] = [f[0] / f[3], f[1] / f[3], f[2] / f[3]]; let k = grow.get(t) ?? reach * (0.8 + 0.4 * ((t * 0.618034) % 1));
+      while (k > 1 && (Math.hypot(x + (P.getX(i) - x) * k, z + (P.getZ(i) - z) * k) > 2.2 || y + (P.getY(i) - y) * k > 8.8)) k -= 0.05; grow.set(t, Math.max(1, k));
+    }
+    for (let i = 0; i < n; i++) { const t = top(i), f = foot.get(t)!, k = grow.get(t)!; P.setXYZ(i, ...[P.getX(i), P.getY(i), P.getZ(i)].map((v, c) => f[c] / f[3] + (v - f[c] / f[3]) * k) as [number, number, number]); C.setXYZ(i, C.getX(i) * 0.92, C.getY(i) * 0.78, C.getZ(i) * 0.75); }
+    geo.computeBoundingBox(); geo.computeBoundingSphere(); if (share >= 1) return geo;
+  }
   const list: number[] = [], runs = (geo.userData.runs as [number, number][]).map(([at, m]): [number, number] => { const from = list.length; for (let i = at; i < at + m; i += 3) if ((top(ix[i]) * 0.618034) % 1 < share) list.push(ix[i], ix[i + 1], ix[i + 2]); return [from, list.length - from]; });
   return tiered(geo, Uint16Array.from(list), runs);
 }
@@ -272,9 +283,16 @@ export function fireweed(n = 7, few = 4): THREE.BufferGeometry {
 }
 
 /** Snow caught in twigs, stalks and leaves: more on what faces the sky, in clumps. */
-const DUSTED = (most: number, but = '1.0') => `if (uSnow > 0.25 || uRime > 0.0) {
+const DUSTED = (most: number) => `if (uSnow > 0.25 || uRime > 0.0) {
   float clump = smoothstep(0.3, 0.7, vnoise(vWP.xz * 5.0 + vWP.y * 6.0));
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.05), max(smoothstep(0.3, 0.8, uSnow) * (0.25 + 0.75 * clump) * ${most.toFixed(2)} * (1.0 - 0.75 * uShed), uRime * 0.6) * ${but});
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.05), max(smoothstep(0.3, 0.8, uSnow) * (0.25 + 0.75 * clump) * ${most.toFixed(2)} * (1.0 - 0.75 * uShed), uRime * 0.6));
+}`;
+/** The same on twigs and leaves with room between them: crumbs and clumps of it on what's level, and the rest as dark as it was. A little white over all of them made grey paper of them. `more`: how much readier it is to lie. */
+const CRUMBS = (more: string) => `float crumbed = 0.0;
+if (uSnow > 0.15 || uRime > 0.0) {
+  float level = abs(normalize(cross(dFdx(vWP), dFdy(vWP))).y), off = distance(vWP, uEye), crumb = vnoise(vec2(vWP.x * 23.0 + vWP.y * 13.0, vWP.z * 21.0 - vWP.y * 17.0)), fine = off < 8.0 ? vnoise(vec2(vWP.z * 61.0 + vWP.y * 30.0, vWP.x * 57.0)) : 0.5, soft = 0.03 + 0.008 * min(off, 20.0);
+  crumbed = smoothstep(-soft, soft, 0.34 * level + 0.36 * vnoise(vWP.xz * 5.0 + vWP.y * 6.0) + 0.24 * crumb + 0.14 * fine + 0.16 * (${more}) - 1.15 + 0.53 * smoothstep(0.15, 0.7, uSnow)) * (1.0 - 0.75 * uShed);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.94) * (0.86 + 0.2 * crumb), max(crumbed, uRime * 0.6 * smoothstep(0.3, 0.8, 0.5 * crumb + 0.3 * fine + 0.6 * min(1.0, dot(diffuseColor.rgb, vec3(1.3))))));
 }`;
 /** What lies flat on the ground is under the first snow as soon as the ground is: whole patches of it, with leaves and tips still showing through between. */
 const COVERED = `if (uSnow > 0.1 || uRime > 0.0) {
@@ -369,7 +387,7 @@ const TURNING: Partial<Patch> = { color: `{
 }
 // Leaves flash as they turn over: they're paler underneath.
 diffuseColor.rgb *= 1.0 + 0.3 * gTurn;
-${DUSTED(0.6, `(1.0 - 0.8 * ${BARE})`)}` };
+${CRUMBS(`0.3 - 0.7 * ${BARE}`)}` };
 /** Grass and sedge, herbs and low brush, and bulrushes. */
 export const GRASS: Sway = { as: 'low', lean: 0.62 }, HERBS: Sway = { as: 'low', lean: 0.32 }, REEDS: Sway = { as: 'low', lean: 0.26, gives: 0.7 };
 const leaf = (p: { key: string; sway?: Sway; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; map?: Picture; more?: Partial<Patch> }) => patch(
@@ -385,6 +403,17 @@ const drifts = (uReach: { value: THREE.Vector4 }) => leaf({ key: 'drift', sway: 
         { float off = distance(instanceMatrix[3].xz, uMe.xz); transformed *= smoothstep(uReach.z, uReach.w, off) * (1.0 - smoothstep(uReach.x, uReach.y, off)); }
       #endif` } });
 const UNDER = { key: 'under', sway: HERBS, through: 0.8, fade: [20, 29] as [number, number], near: [1.3, 2.6] as [number, number], snow: 0.4 };
+/**
+ * Snow lies in crumbs on them (`CRUMBS`). And a fern doesn't stand through the winter (`uLimp`): the first real snow presses its fronds flat, and lies on them.
+ */
+const CRUMBED = (limp: number): Partial<Patch> => ({
+  uniforms: { uLimp: { value: limp } }, vpars: 'uniform float uLimp;', vmain: `if (uLimp > 0.0) {
+      transformed.y *= 1.0 - uLimp * (0.62 * smoothstep(0.15, 0.4, uSnow) + 0.26 * smoothstep(0.4, 0.8, uSnow));
+      #ifdef USE_INSTANCING
+        wpp = instanceMatrix * vec4(transformed, 1.0);
+      #endif
+    }`, pars: 'uniform float uLimp;', color: `${CRUMBS('uLimp')}
+if (uLimp > 0.0) diffuseColor.a *= 1.0 - uLimp * crumbed;   // (what lies over it is the ground's own snow: not a white frond)` });
 /** What lies on the ground, or close to it. */
 const LYING = { key: 'lying', through: 0, fade: [20, 29] as [number, number], snow: 1, more: { color: `${DUSTED(1)} diffuseColor.rgb *= 1.0 - 0.4 * uRained;` } }; // (rain darkens them as it does the ground they lie on)
 /** Dead grass and bracken raked up over a debris hut (./camp.ts): the same picture, lying still; or its loose leaves, on theirs. */
@@ -397,7 +426,7 @@ export function floraMats(moss: THREE.Texture | null = null): Record<'spray' | '
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
     spray: leaf({ key: 'spray', sway: BIRCH, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { tree: 1.2, full: 0, haze: `step(0.75, ${BARE})`, ...TURNING, ...bitten(0.5), stir: stirred.leaves(0.0023) } }), reed: leaf({ key: 'reed', sway: REEDS, through: 0.6, near: [1.4, 2.8], snow: 0, more: REED_SNOW }),
-    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), fireweed: leaf({ ...UNDER, map: 'fireweed' }), frond: leaf({ ...UNDER, map: 'heath' }), low: leaf({ ...UNDER, near: undefined, key: 'low', map: 'heath', more: { ...MOSSY, color: MOSSY.color + COVERED, uniforms: { uMossy: { value: moss } } } }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: COLLARED }),
+    under: leaf({ ...UNDER, more: CRUMBED(0) }), lingon: leaf({ ...UNDER, map: 'floor', more: CRUMBED(0) }), fireweed: leaf({ ...UNDER, map: 'fireweed', more: CRUMBED(0) }), frond: leaf({ ...UNDER, map: 'heath', more: CRUMBED(1) }), low: leaf({ ...UNDER, near: undefined, key: 'low', map: 'heath', more: { ...MOSSY, color: MOSSY.color + COVERED, uniforms: { uMossy: { value: moss } } } }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], near: [1.3, 2.6], snow: 0.7, more: COLLARED }),
     drift: drifts(REACH), brush: drifts(AFTER), lying: leaf({ ...LYING, map: 'floor' }),
     wild: solid('wild'), dead: solid('dead', undefined, { ...WEATHERED, sway: SNAG, tree: 0.7 }), loose: solid('loose', [18, 28]),
   };
