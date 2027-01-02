@@ -24,6 +24,7 @@ it('mounds are drawn near in full and further off with fewer triangles, all faci
   m.clear(); m.add(c, true); m.add(c, false); m.send();
   const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3();
   for (let i = 0; i < g.drawRange.count; i += 3) { [a, b, d].forEach((v, k) => v.fromBufferAttribute(p, g.index!.getX(i + k))); expect(b.sub(a).cross(d.sub(a)).y).toBeGreaterThan(0); }
+  const v = g.attributes.cover, sum = v.getX(0) + v.getY(0) + v.getZ(0) + v.getW(0); expect(sum).toBeGreaterThan(1.5); expect(sum).toBeLessThan(1.9); // (land.ts: snow, however steep, and it stays where the camera looks through a boulder's or a log's)
   for (let i = 0; i < 400; i++) m.add(c, true); m.send();
   expect(Array.from(g.index!.array).reduce((a, b) => Math.max(a, b), 0)).toBe(600 * each - 1); m.clear(); m.send(); expect(m.mesh.visible).toBe(false);
 });

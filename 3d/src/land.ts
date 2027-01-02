@@ -437,8 +437,8 @@ export class Land {
       key: 'ground',
       uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: this.lean }, uHeath: { value: new THREE.Vector4(this.heath.x0 * S, this.heath.x0 * S, this.heath.wide * S, this.heath.high * S) }, uLate: this.late, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uRing: this.wu.uRing, uMelt: FIRES.melt, uAsh: FIRES.ash, uFireNight: FIRES.night, uFleck: FLECKS, uSize: { value: new THREE.Vector2(w * S, h * S) } },
       vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
-          // Snow heaped on a boulder (rocks.ts) sinks away where the camera looks through that.
-          if (uCut > 0.5 && abs(dot(cover, vec4(1.0)) - 2.5) < 1.0) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); wpp.y -= 2.0 * max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); transformed = wpp.xyz; }`,
+          // Snow heaped on a boulder or a log (rocks.ts) goes where the camera looks through that: straight away from the eye, behind all else, so no side of it is left standing.
+          if (uCut > 0.5 && abs(dot(cover, vec4(1.0)) - 2.7) < 0.8) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); float k = max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); wpp.xyz += (at - uEye) * k * k * (1.0 + 300.0 * k); transformed = wpp.xyz; }`,
       pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing, uHeath; uniform float uLate; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; float gIced = 0.0; float gMelt = 0.0; float gBare = 1.0; float gCalm = 1.0; float gOpen = 1.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND} ${FLECK_GROUND} ${HEATH_GROUND}
         vec2 gDx, gDy; float gBluff = 0.0; // (where which side it's painted from changes, how fast the picture goes by can't be told from the dot next to it)
         vec4 cov(sampler2D t, vec2 p, float w, float size) { return w > 0.01 ? gBluff > 0.0 ? textureGrad(t, p, gDx * size, gDy * size) : texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
@@ -446,7 +446,7 @@ export class Land {
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
         float g1 = texture2D(uGrain, vWP.xz * 0.19).r, g2 = texture2D(uGrain, vWP.zx * 0.047 + 0.3).r;
         vec3 n = normalize(vWN);
-        float sum = dot(vCover, vec4(1.0)), brook = clamp(sum - 6.0, 0.0, 1.0), heap = sum > 5.5 ? 0.0 : clamp(sum - 4.0, 0.0, 1.0), sunk = sum < 1.5 ? clamp((sum - 1.0) * 2.5, 0.0, 1.0) : 0.0, steep = sum > 5.5 ? 0.0 : sum > 1.5 && sum < 3.5 ? sum - 2.0 : smoothstep(0.88, 0.7, n.y) * smoothstep(0.1, 0.0, sunk) * (1.0 - heap); // snow heaped on boulders stays snow however steep it is: it says how steep the ground under it is (rocks.ts); and where moose have trodden it down (yard3d.ts) the sides of that are snow; and so is what the wind has banked up (#277, drifts.ts), all of it
+        float sum = dot(vCover, vec4(1.0)), brook = clamp(sum - 6.0, 0.0, 1.0), heap = sum > 5.5 ? 0.0 : clamp(sum - 4.0, 0.0, 1.0), sunk = sum < 1.5 ? clamp((sum - 1.0) * 2.5, 0.0, 1.0) : 0.0, steep = sum > 5.5 ? 0.0 : sum > 1.5 && sum < 3.5 ? max(sum - 2.0, 0.0) : smoothstep(0.88, 0.7, n.y) * smoothstep(0.1, 0.0, sunk) * (1.0 - heap); // snow heaped on boulders stays snow however steep it is: it says how steep the ground under it is (rocks.ts); and where moose have trodden it down (yard3d.ts) the sides of that are snow; and so is what the wind has banked up (#277, drifts.ts), all of it
         // Four covers, the one standing higher at each spot winning, so leaves lie on grass and pebbles poke through sand.
         vec2 p = vWP.xz;
         // A slope is too steep to be painted from above: its stones would be drawn out down it like grass. It's painted from the nearest of sixteen ways to the one it faces (way: how that lies on the ground, for the light on each stone), with a ragged edge where two meet.
@@ -584,11 +584,11 @@ export class Land {
         snow = vec3(0.92, 0.94, 0.975) * (0.90 + 0.10 * g2 + 0.12 * (fr.a - 0.5) + 0.12 * (fr.r - 0.5));
         // The light falls on one side of the drifts and ripples and not the other: at their own size, again smaller and lying another way, and finest by
         // your feet. Under the trees there are fewer ripples, but clods have dropped from the boughs.
-        gDrift = fr.gb * (1.0 - 0.3 * gShade);
+        gDrift = fr.gb * (1.0 - 0.3 * gShade); float hang = sum > 1.5 && sum < 3.5 ? smoothstep(0.76, 0.9, n.y) : 1.0; // (down the side of a cap they'd be drawn out in streaks)
         if (uSheen > 0.5 && dist < 45.0) {
           const mat2 turn = mat2(0.80, 0.60, -0.60, 0.80);
           vec4 f2 = texture2D(uDrift, turn * vWP.xz * 0.31);
-          gDrift += f2.gb * turn * (0.7 + 1.5 * gShade) * (1.0 - smoothstep(18.0, 45.0, dist)); snow *= 0.94 + 0.12 * f2.a;
+          gDrift += f2.gb * turn * (0.7 + 1.5 * gShade) * (1.0 - smoothstep(18.0, 45.0, dist)); snow *= 0.94 + 0.12 * f2.a * hang + 0.06 * (1.0 - hang);
           if (dist < 12.0) gDrift += texture2D(uDrift, vWP.zx * 1.07 + 0.37).bg * 0.6 * (1.0 - smoothstep(5.0, 12.0, dist));
           if (gShade > 0.2 && dist < 14.0) { // small and soft, several together: anything bigger or crisper would be taken for a print
             vec2 at = vWP.xz * 8.3 + (f2.a - 0.5) * 1.6, c = floor(at), k = vec2(c.x * 0.7317 + c.y * 0.1391, c.y * 0.6173 - c.x * 0.2171); float a = h21(k), b = h21(k + 19.7);
@@ -596,7 +596,7 @@ export class Land {
             gDrift -= at / max(r, 0.001) * lump * min(1.0, e) * 0.5; snow *= 1.0 + 0.05 * lump;
           }
         }
-        gDrift *= smoothstep(0.3, 0.8, uSnow) * (1.0 - smoothstep(40.0, 70.0, dist));
+        gDrift *= smoothstep(0.3, 0.8, uSnow) * (1.0 - smoothstep(40.0, 70.0, dist)) * hang;
         // Needles and bark dropped on it under the trees.
         snow = mix(snow, vec3(0.16, 0.13, 0.09), gShade * 0.55 * smoothstep(0.6, 0.85, a.a * step(0.01, vCover.x)) * (1.0 - far));
         // #172: a packed path is trodden down into it, with soft uneven edges for the light to catch.
