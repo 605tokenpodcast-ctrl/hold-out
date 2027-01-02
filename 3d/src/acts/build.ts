@@ -177,7 +177,7 @@ const raise: Act = {
 };
 /** Snow heaped up: down into it on the right with a shovel, up with the back and the legs, and over onto the heap in front, the last of it shaken off; and at the end the heap's slapped firm with the flat of the blade. `on`: onto a heap begun just now, one that's there already, or up on a roof. */
 const heaping = (scoop: 'build-shovel' | 'build-slab', on_: 'new' | 'heap' | 'roof'): Act => {
-  const long = scoop === 'build-shovel', grip = long ? -0.2 : 0.02, low = long ? 0.42 : 0.2, tip = long ? 0.8 : 0.5, fresh = on_ === 'new', high = on_ === 'roof' ? 0.3 : 0, H = fresh ? 0.44 : 0.7 + high * 1.25, reach = fresh ? 0 : 0.12 + high * 0.15, bend = clamp(1.2 - H, 0, 0.76);
+  const long = scoop === 'build-shovel', grip = 0.02, low = long ? 0.32 : 0.2, tip = long ? 0.8 : 0.5, fresh = on_ === 'new', high = on_ === 'roof' ? 0.3 : 0, H = fresh ? 0.44 : 0.7 + high * 1.25, reach = fresh ? 0 : 0.12 + high * 0.15, bend = clamp(1.2 - H, 0, 0.76);
   return {
     into: 460, beat: 1000, out: 700, least: high ? 2 : 3, most: 3, spot: [-0.05, 0.4, -1.12], flies: 'ice',
     start: [{ at: 0.3, what: 'reach', say: 'cloth', k: 0.8 }], beats: [{ at: 0.12, what: 'dig', say: 'scoop', k: 1, not: 'last' }, { at: 0.36, what: 'pull', say: 'cloth', k: 0.8, not: 'last' }, { at: 0.86, what: 'place', say: 'scoop', k: 0.6, not: 'last' },

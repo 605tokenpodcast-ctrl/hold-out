@@ -40,9 +40,10 @@ export class Wrist {
     f.subVectors(en, el).normalize(); const along = f.dot(ax), flex = Math.atan2(f.dot(pm), f.dot(dn)), all = Math.asin(clamp(along, -1, 1)), lean = clamp(all * 0.7, -least, most), aside = all - lean;
     hg.crossVectors(p, d); q.copy(pm).addScaledVector(f, -pm.dot(f)); b0.copy(hg).addScaledVector(f, -hg.dot(f)).multiplyScalar(-A.sign); const turned = Math.atan2(q2.crossVectors(b0, q).dot(f), q.dot(b0));
     // Clear of the ribs, and of the coat over them.
-    q.subVectors(el, T.at).applyQuaternion(_q); const inside = q.y > -0.3 && q.y < 0.24 ? Math.max(0, 1 - (q.x / 0.25) ** 2 - (q.z / 0.2) ** 2) : 0;
+    q.subVectors(el, T.at).applyQuaternion(_q); let inside = q.y > -0.3 && q.y < 0.24 ? Math.max(0, 1 - (q.x / 0.25) ** 2 - (q.z / 0.2) ** 2) : 0;
+    for (const t of FORE) { q.copy(el).lerp(en, t).sub(T.at).applyQuaternion(_q); if (q.y > -0.34 && q.y < 0.24) inside += Math.max(0, 1 - (q.x / 0.23) ** 2 - (q.z / 0.2) ** 2); }
     if (set) { this.elbow.copy(el); this.wrist.copy(en); this.hinge.copy(hg); this.flex = flex; this.aside = aside; this.turned = turned; this.want = lean; }
-    return (flex / (38 * rad)) ** 2 + (aside / ((aside > 0 ? 24 : 15) * rad)) ** 2 + (s / (70 * rad)) ** 2 + (Math.max(0, Math.abs(turned) - 70 * rad) / (20 * rad)) ** 2 + (Math.max(0, el.y - this.high - 0.03) / 0.13) ** 2 + inside * 9 + (Math.abs(far - len) / 0.02) ** 2 + (this.near ? (1 - dn.dot(this.near)) * 3 : 0);
+    return (flex / (38 * rad)) ** 2 + (aside / ((aside > 0 ? 24 : 15) * rad)) ** 2 + (s / (70 * rad)) ** 2 + (Math.max(0, Math.abs(turned) - 70 * rad) / (20 * rad)) ** 2 + (Math.max(0, el.y - this.high - 0.03) / 0.13) ** 2 + inside * 9 + (Math.abs(far - len) / 0.005) ** 2 + (this.near ? (1 - dn.dot(this.near)) * 3 : 0);
   }
   private want = 0; private goal = V(); private to = 0; /** How high the elbow is where it would hang: it's tiring to hold it up over that. */ private high = 9;
 
@@ -69,5 +70,7 @@ export class Wrist {
     const c = Math.cos(this.slant), n = Math.sin(this.slant); this.points.copy(dn).multiplyScalar(c).addScaledVector(ax, n); this.thumb.copy(ax).multiplyScalar(c).addScaledVector(dn, -n);
   }
 }
+/** Where along the forearm it's looked at. */
+const FORE = [0.3, 0.6];
 const SWINGS = [-0.7, 0, 0.7];
 const WAYS = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7]] as const;
