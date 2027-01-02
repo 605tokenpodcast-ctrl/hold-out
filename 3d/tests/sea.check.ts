@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { presses, trim } from '../src/rides';
-import { BANDS, SEA_U, SIZES, Sea, knots, raised, reach, roused, turns } from '../src/sea';
+import { BANDS, SEA_U, SIZES, Sea, knots, ponds, raised, reach, roused, turns } from '../src/sea';
 import { WAKE, WIDE, Wake } from '../src/wake';
 
 /** All the ups and downs there are in so much wind, and the slopes (squares, on the average), over every wave as long as the biggest picture or less. */
@@ -70,4 +70,12 @@ describe('what goes through the water', () => {
     w.press(boat, true, { x: 82, z: 50 }); expect(WAKE.value.z).toBe(WIDE.craft); w.press([bird], false, { x: 50, z: 50 }); expect(WAKE.value.z).toBe(WIDE.craft); expect(WAKE.value.x).toBe(82);
     const to = [0, 1, 2, 3].map(() => new THREE.Vector4()); expect(w.churned(to)).toBe(1); expect(to[0].x).toBeLessThan(80); expect(w.churned(to), 'once each').toBe(0); w.still(); expect(w.on).toBe(false); expect(WAKE.value.w).toBe(0); w.dispose();
   });
+});
+
+describe('ponds', () => {
+  const n = 200, grid = new Float32Array(n * n).fill(1), wet = (x0: number, y0: number, x1: number, y1: number) => { for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) grid[j * n + i] = -1; };
+  wet(150, 0, n, n); wet(20, 20, 50, 50); wet(20, 90, 110, 180); // the lake, over the edge of the map; a pond; and a lake of its own, 8,100 corners
+  const at = ponds({ grid, n }), of = (x: number, y: number) => at[y * n + x];
+  it('are the small waters that end within the map', () => { expect(of(30, 30)).toBe(1); expect(of(180, 100)).toBe(0); expect(of(60, 130)).toBe(0); });
+  it('give the land the water it lies nearest to, so no shore is half one and half the other', () => { expect(of(55, 35)).toBe(1); expect(of(18, 35)).toBe(1); expect(of(145, 35)).toBe(0); expect(of(60, 86)).toBe(0); });
 });

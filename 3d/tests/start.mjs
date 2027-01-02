@@ -33,16 +33,17 @@ async function start(p) {
   const press = async (q) => { await p.waitForSelector(q, { state: 'attached' }); await p.evaluate((x) => document.querySelector(x).click(), q); };
   await press('#new'); await p.waitForTimeout(100); if (!await p.$('#kpreset')) await press('#new'); await press('#kpreset');
   return p.evaluate(async () => {
-    const had = T.made; T.first = 0; document.querySelector('#go').click(); let told = false; const at = performance.now();
-    while (!holdout.phaser) await new Promise((r) => { setTimeout(r, 1); });
+    const had = T.made; T.first = 0; document.querySelector('#go').click(); let told = false; const at = performance.now(), bar = [];
+    const look = () => { const b = document.querySelector('.fetching'); bar.push(b ? +b.getAttribute('aria-valuenow') : -1); }; look();
+    while (!holdout.phaser) { await new Promise((r) => { setTimeout(r, 1); }); look(); }
     const r = holdout.phaser.renderer, draw = r.renderBufferDirect, step = holdout.phaser.step;
     r.renderBufferDirect = function (c, s, g, m, o, ...a) { T.draws = () => `${m.type} ${m.customProgramCacheKey?.().slice(0, 30)} on ${o.type} ${o.name}`; return draw.call(this, c, s, g, m, o, ...a); };
     // (what's on the canvas can only be read in the same breath as it's drawn)
     const gl = r.getContext(), blank = () => { const px = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, px); return px.every((v, i) => i % 4 === 3 || v < 3); };
     let bare; holdout.phaser.step = function (...a) { step.apply(this, a); if (!T.first) { T.first = performance.now(); T.then = T.made; } if (bare === undefined && !document.querySelector('.fetching.under')) bare = blank(); };
-    while (!T.first) { told ||= !!document.querySelector('.fetching.under'); if (performance.now() - at > 90000) return null; await new Promise((q) => { setTimeout(q, 20); }); }
+    while (!T.first) { told ||= !!document.querySelector('.fetching.under'); look(); if (performance.now() - at > 90000) return null; await new Promise((q) => { setTimeout(q, 20); }); }
     while (bare === undefined && performance.now() - T.first < 60000) await new Promise((q) => { setTimeout(q, 20); });
-    return { new: T.then - had, all: T.then, told, bare };
+    return { new: T.then - had, all: T.then, told, bare, gone: bar.filter((v) => v < 0).length, back: bar.findIndex((v, i) => i && v < bar[i - 1]), ends: bar.at(-1) };
   });
 }
 const settled = (p, ms = 150000) => p.evaluate(async (ms) => { const end = performance.now() + ms; const still = () => holdout.scene.rest && !holdout.scene.settled; while (still() && performance.now() < end) await new Promise((r) => { setTimeout(r, 100); }); return !still(); }, ms);
@@ -56,6 +57,7 @@ console.log('a start at once');
 {
   const { p, errors } = await open(120), run = await start(p), before = run?.all;
   say(run && run.told && run.bare === false, 'the page says that it waits for its shaders, till there is a picture behind it', run);
+  say(run && !run.gone && run.back < 0 && run.ends > 90, 'a bar is there from the press of the button on, and only ever goes forward', run);
   say(await settled(p), 'the rest of them are made as the game goes on');
   const then = await p.evaluate(() => ({ made: T.made, soon: T.soon })); say(before < then.made * 0.75, 'the first picture waits for no more than it needs', { before, all: then.made });
   say(!then.soon.length, 'and nothing halts for one that isn\'t ready', then.soon.slice(0, 6)); say(!errors.length, 'no page errors', errors.slice(0, 3)); await p.context().close();

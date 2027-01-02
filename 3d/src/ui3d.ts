@@ -8,10 +8,11 @@ import { loadGear, loadRaised } from './gear';
 import { loadActs } from './acts/late';
 import { loadModel } from './models';
 import { music } from './music';
-import { loadPhotos, photosReady } from './photos';
+import { fetched, loadPhotos, photosReady } from './photos';
 import { nowAt, pace } from './pace';
 import { cam } from './view3d';
 import { range, rangeButton } from './range';
+import { PARTS, WaitBar, afresh } from './waitbar';
 
 /** The shared screens' words for walking about in 2D, and what they say here. */
 const WORDS: [selector: string, from: RegExp, to: string][] = [
@@ -70,12 +71,11 @@ export class Ui3D extends Ui {
     const isNew = run[0].minute <= START_MINUTE, go = () => { super.start(...run); void loadBeasts().then(loadHands).then(() => loadModel('medic')); };
     const ready = photosReady() && (isNew || beastsReady());
     this.waiting = true;
-    const note = document.createElement('div');
-    note.className = 'fetching'; note.setAttribute('role', 'status'); note.textContent = 'Getting the forest ready…';
-    document.body.append(note);
+    afresh(); const bar = new WaitBar(), on = () => { bar.move(fetched(), PARTS.files); }; on(); document.body.append(bar.el); const tick = setInterval(on, 120);
     // (All there, it's said for as long as the world takes to set up: the page stands still for that second, as if the button did nothing. It has to be drawn first.)
     const seen = ready ? new Promise<void>((r) => { setTimeout(r, 40); }) : isNew ? loadPhotos() : loadPhotos().then(() => Promise.race([Promise.all([loadGear().then(loadBeasts), run[0].inv.toboggan ? loadModel('sled') : null, run[0].structures.length || run[0].iceHoles?.length ? loadRaised() : null, loadActs()]), new Promise<void>((r) => { setTimeout(r, MOMENT); })]));
-    void seen.then(() => { this.waiting = false; try { go(); } finally { note.remove(); } });
+    // (Setting up the world stops the page for a second or more: the bar has to be there as it was left, and go only as the world's own takes over, with the next picture.)
+    void seen.then(() => { clearInterval(tick); bar.move(1, PARTS.world); return new Promise<void>((r) => { setTimeout(r, ready ? 0 : 60); }); }).then(() => { this.waiting = false; try { go(); } finally { requestAnimationFrame(() => { bar.end(false); }); } });
   }
   private waiting = false;
 
